@@ -885,75 +885,134 @@ fn after_a_chord_control_still_works_and_its_release_is_quiet() {
 }
 
 #[test]
-fn the_terminal_is_asked_only_when_keys_key() {
-    use std::cell::Cell;
-    use std::rc::Rc;
-    let asked = Rc::new(Cell::new(0));
-    let asker = |answer: TermCan, asked: &Rc<Cell<u32>>| {
-        let asked = Rc::clone(asked);
-        Box::new(move || {
+fn the_terminal_is_asked_at_launch_only_with_keys_on_and_not_on_windows() {
+    let count_asked = std::cell::Cell::new(0);
+    let ask = |answer: TermCan| {
+        let asked = &count_asked;
+        move || {
             asked.set(asked.get() + 1);
             answer
-        })
+        }
     };
-    // Launch, and keying off: never asked.
-    let (mut tui, said) = rig(Settings::default(), CONSOLE);
-    tui.ask_terminal_when_keying(asker(NO_RELEASES, &asked));
-    assert!(sync(&mut tui).is_empty());
-    tui.handle_event_at(&down('['), false, Instant::now());
-    assert_eq!(asked.get(), 0);
-    // Keying on: asked first, and the keying-on message says what it
-    // found, once.
-    keying(&mut tui);
-    assert_eq!(asked.get(), 1);
-    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
-    assert_eq!(count(&said, "cw-keys-terminal-unproven"), 0);
-    keying(&mut tui);
-    keying(&mut tui);
-    sync(&mut tui);
-    assert_eq!(asked.get(), 1, "asked once in a run");
-    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
-    // A terminal with the protocol: the key flags are pushed.
-    let asked = Rc::new(Cell::new(0));
-    let (mut tui, said) = rig(Settings::default(), CONSOLE);
-    tui.ask_terminal_when_keying(asker(PROTOCOL, &asked));
-    keying(&mut tui);
-    assert_eq!(asked.get(), 1);
-    assert_eq!(count(&said, "cw-keys-terminal-unproven"), 1);
-    assert_eq!(sync(&mut tui), [TermStep::FocusOn, TermStep::PushKeyFlags]);
-    // No keys chosen, the mouse keying: never asked, and the mouse keys.
-    let asked = Rc::new(Cell::new(0));
-    let mut s = with_mouse(Settings::default());
-    s.speech.cw.keys_preset = CwKeys::Off;
-    let (mut tui, _said) = rig(s, CONSOLE);
-    tui.ask_terminal_when_keying(asker(NO_RELEASES, &asked));
-    keying(&mut tui);
-    sync(&mut tui);
-    assert_eq!(asked.get(), 0);
-    assert!(tui.app().cw_mouse_live());
+    // Windows: the console, nothing asked, keys on or off.
+    for keys_on in [true, false] {
+        let mut a = ask(NO_RELEASES);
+        assert_eq!(TermCan::at_launch(true, keys_on, &mut a), Some(CONSOLE));
+    }
+    assert_eq!(count_asked.get(), 0);
+    // Elsewhere, keying by keys on in the saved settings: asked once,
+    // and its answer kept.
+    let mut a = ask(PROTOCOL);
+    assert_eq!(TermCan::at_launch(false, true, &mut a), Some(PROTOCOL));
+    assert_eq!(count_asked.get(), 1);
+    let mut a = ask(NO_RELEASES);
+    assert_eq!(TermCan::at_launch(false, true, &mut a), Some(NO_RELEASES));
+    assert_eq!(count_asked.get(), 2);
+    // Keys off in the saved settings: nothing asked; presumed instead.
+    let mut a = ask(PROTOCOL);
+    assert_eq!(TermCan::at_launch(false, false, &mut a), None);
+    assert_eq!(count_asked.get(), 2);
 }
 
 #[test]
-fn keying_on_by_another_way_asks_before_any_step() {
-    use std::cell::Cell;
-    use std::rc::Rc;
-    let asked = Rc::new(Cell::new(0));
+fn keys_turned_on_later_are_proved_from_the_events() {
+    // Not asked at launch: the protocol is presumed, and a key's release
+    // proves it.
     let (mut tui, said) = rig(Settings::default(), CONSOLE);
-    let counter = Rc::clone(&asked);
-    tui.ask_terminal_when_keying(Box::new(move || {
-        counter.set(counter.get() + 1);
-        NO_RELEASES
-    }));
-    // Keying on without the reader's dispatch (a menu, say).
-    tui.app_mut().dispatch(Command::Action(ActionId::CwKeying));
-    assert!(tui.app().cw_keying_active());
-    assert_eq!(asked.get(), 0);
-    // The next pass asks first: no key flags, and keys cannot key, said
-    // once.
-    assert!(sync(&mut tui).is_empty());
-    assert_eq!(asked.get(), 1);
-    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    tui.presume_term_can();
+    tui.dispatch(Command::Action(ActionId::ToggleEditMode));
+    keying(&mut tui);
+    assert_eq!(count(&said, "cw-keys-terminal-unproven"), 1);
+    assert_eq!(sync(&mut tui), [TermStep::FocusOn, TermStep::PushKeyFlags]);
+    let t = Instant::now();
+    tui.handle_event_at(&down('['), false, t);
+    assert_eq!(closed(&tui), [Input::Dit]);
+    tui.handle_event_at(&up('['), false, t + ms(100));
+    assert_eq!(tui.key_releases(), Releases::Real);
+}
+
+#[test]
+fn presumed_keys_without_releases_are_refused_once() {
+    // A terminal without the protocol sends presses only: the same key
+    // pressed again with no release between refuses keys.
+    let (mut tui, said) = rig(Settings::default(), CONSOLE);
+    tui.presume_term_can();
+    tui.dispatch(Command::Action(ActionId::ToggleEditMode));
+    keying(&mut tui);
+    let before = edited_text(&tui);
+    let t = Instant::now();
+    tui.handle_event_at(&down('['), false, t);
+    assert_eq!(closed(&tui), [Input::Dit]);
+    tui.handle_event_at(&down('['), false, t + ms(400));
+    assert!(closed(&tui).is_empty(), "the contact opened");
+    assert_eq!(tui.key_releases(), Releases::NotReal);
     assert!(!tui.app().cw_keys_live());
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    // The keyboard's repeat goes on: swallowed, nothing typed.
+    tui.handle_event_at(&down('['), false, t + ms(430));
+    assert_eq!(edited_text(&tui), before);
+    // Keying off and on: not said again; the key flags come off.
+    keying(&mut tui);
+    keying(&mut tui);
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    assert!(!sync(&mut tui).contains(&TermStep::PushKeyFlags));
+}
+
+#[test]
+fn turning_keying_off_ends_the_swallow_at_once() {
+    let (mut tui, _said) = editing(Settings::default(), CONSOLE);
+    let t = Instant::now();
+    for i in 0..3 {
+        pair(&mut tui, '[', t + ms(30 * i));
+    }
+    assert_eq!(tui.key_releases(), Releases::NotReal);
+    keying(&mut tui);
+    assert!(!tui.app().cw_keying_active());
+    // A bracket typed at once, well inside the quiet second, types.
+    pair(&mut tui, '[', t + ms(100));
+    assert_eq!(
+        edited_text(&tui).matches('[').count(),
+        1,
+        "{:?}",
+        edited_text(&tui)
+    );
+}
+
+#[test]
+fn a_control_press_that_carries_control_still_keys() {
+    let (mut tui, _said) = rig(Settings::default(), PROTOCOL);
+    keying(&mut tui);
+    let t = Instant::now();
+    prove_control(&mut tui, t);
+    // Some protocol terminals set Control on the Control key's own press.
+    let mods = tui.key_for(ActionId::Quit).modifiers;
+    let ctrl = KeyCode::Modifier(ModifierKeyCode::LeftControl);
+    let press = Event::Key(KeyEvent::new_with_kind(ctrl, mods, KeyEventKind::Press));
+    tui.handle_event_at(&press, false, t + ms(300));
+    assert!(!closed(&tui).is_empty());
+    let release = Event::Key(KeyEvent::new_with_kind(ctrl, mods, KeyEventKind::Release));
+    tui.handle_event_at(&release, false, t + ms(400));
+    assert!(closed(&tui).is_empty());
+}
+
+#[test]
+fn a_control_repeat_between_two_chords_keeps_the_second_chord() {
+    let off = chord_outcome(ActionId::Copy, true, false);
+    let (mut tui, said) = rig(Settings::default(), PROTOCOL);
+    tui.dispatch(Command::Action(ActionId::ToggleEditMode));
+    keying(&mut tui);
+    let t = Instant::now();
+    prove_control(&mut tui, t);
+    control_keys(&mut tui, t + ms(300));
+    let copy = Event::Key(tui.key_for(ActionId::Copy));
+    tui.handle_event_at(&copy, false, t + ms(400));
+    let ctrl = KeyCode::Modifier(ModifierKeyCode::LeftControl);
+    tui.handle_event_at(&key(ctrl, KeyEventKind::Repeat), false, t + ms(450));
+    assert!(closed(&tui).is_empty(), "a repeat keys nothing");
+    let n = texts(&said).len();
+    tui.handle_event_at(&copy, false, t + ms(500));
+    assert_eq!(texts(&said)[n..].to_vec(), off.0, "the second chord copies");
+    assert_eq!(edited_text(&tui), off.1, "nothing typed");
 }
 
 #[test]

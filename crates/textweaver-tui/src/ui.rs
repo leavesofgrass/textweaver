@@ -487,11 +487,6 @@ impl Tui {
     pub fn dispatch(&mut self, cmd: Command) {
         self.needs_draw = true;
         self.user_acted = true;
-        // Keying turning on: the terminal is asked first, if it must be,
-        // so the keying-on message says what keys can do here.
-        if matches!(cmd, Command::Action(ActionId::CwKeying)) && !self.app.cw_keying_active() {
-            self.cw_ask_if_due(true);
-        }
         let effects = self.app.dispatch(cmd);
         self.apply(effects);
     }
@@ -577,7 +572,10 @@ impl Tui {
     }
 
     /// Handles one terminal event, read at `at`. `followed`: another event
-    /// was already waiting behind it when it was read. Morse keying sees
+    /// was known to be waiting behind it when it was read. False also
+    /// when nobody looked (the loop looks only after a chosen key's press
+    /// while releases are unproven), so a release that waited behind some
+    /// other event can be taken as read on time. Morse keying sees
     /// every event first, and an event it takes goes no further, so
     /// keying works in the reader, the editor, a list and the prompt line
     /// alike (the sources spec's R38).
@@ -592,7 +590,8 @@ impl Tui {
     /// behind `event` (the event loop then polls for it once): a press of
     /// a chosen key, with no Control, Alt or system key, while it is not
     /// yet proven whether this terminal's key releases are real. Never
-    /// true while keying is off.
+    /// true while keying is off. Only this look is taken, so "not
+    /// followed" can mean "not looked".
     pub fn wants_look_ahead(&self, event: &Event) -> bool {
         let Event::Key(k) = event else {
             return false;
@@ -628,7 +627,11 @@ impl Tui {
         match event {
             Event::Key(k) => self.cw_key_event(*k, followed, waited, at),
             Event::Mouse(m) => self.cw_mouse_event(m, at),
-            Event::FocusLost => self.app.cw_focus_lost(at),
+            Event::FocusLost => {
+                self.cw.control_down.clear();
+                self.cw.down.clear();
+                self.app.cw_focus_lost(at);
+            }
             Event::Paste(text) => self.paste(text),
             _ => {}
         }
@@ -643,40 +646,28 @@ impl Tui {
         }
     }
 
-    /// Where the terminal must be asked what it can do for keying: it is
-    /// asked through `ask` when keying by keys first turns on, never at
-    /// launch (the question writes to the terminal and waits for its
-    /// answer). Until then the reader presumes the keyboard protocol, so
-    /// the keying-on message never says keys cannot key before it knows.
-    pub fn ask_terminal_when_keying(
-        &mut self,
-        ask: Box<dyn FnMut() -> crate::cw_terminal::TermCan>,
-    ) {
+    /// A terminal that was not asked at launch (keying by keys was off in
+    /// the saved settings), and is never asked once the loop runs: the
+    /// reader presumes the keyboard protocol and proves it from the
+    /// events. A chosen key pressed again with no release between shows
+    /// that no releases come: keys are then refused, and that is said
+    /// once in a run.
+    pub fn presume_term_can(&mut self) {
         self.set_term_can(crate::cw_terminal::TermCan::PROTOCOL);
-        self.cw.ask = Some(crate::cw_terminal::Asker(ask));
+        self.cw.presumed = true;
     }
 
-    /// Asks the terminal, once, when keying by keys is on or `turning_on`.
-    /// When keying is already on and keys cannot key, that is said (once
-    /// in a run).
-    fn cw_ask_if_due(&mut self, turning_on: bool) {
-        if self.cw.ask.is_none()
-            || self.app.settings().speech.cw.keys_preset == textweaver_app::store::CwKeys::Off
-            || !(turning_on || self.app.cw_keying_active())
-        {
-            return;
+    /// The presumed protocol failed: the second press of `n` came with
+    /// no release. The judge is given the pairs that settle "not real",
+    /// so the keys are refused and swallowed until quiet, as after pairs.
+    fn cw_refuse_presumed(&mut self, n: KeyName, at: Instant) {
+        let at_ms = self.cw.ms(at);
+        for _ in 0..textweaver_app::cw_source::PAIRS_TO_REFUSE {
+            self.cw.judge.press(n, at_ms, true);
+            self.cw.judge.after_held(true);
         }
-        let Some(mut ask) = self.cw.ask.take() else {
-            return;
-        };
-        let can = (ask.0)();
-        if self.cw.can == Some(can) {
-            return;
-        }
-        self.set_term_can(can);
-        if !turning_on && !can.release_events {
-            self.cw_say_refused();
-        }
+        self.cw.down.clear();
+        self.cw_follow_verdict();
     }
 
     /// "Keys cannot key here", once in a run.
@@ -695,6 +686,8 @@ impl Tui {
         self.cw.can = Some(can);
         self.cw.judge = ReleaseJudge::new(can.start());
         self.cw.refused.clear();
+        self.cw.presumed = false;
+        self.cw.down.clear();
         self.cw_declare();
     }
 
@@ -727,9 +720,6 @@ impl Tui {
         apply: &mut dyn FnMut(crate::cw_terminal::TermStep) -> std::io::Result<()>,
     ) {
         use crate::cw_terminal::{TermCan, TermStep};
-        // Keying by keys turned on some way other than the keying command
-        // (a menu, say): the terminal is asked now, before any step.
-        self.cw_ask_if_due(false);
         let want = self.cw.wanted(&self.app);
         for step in crate::cw_terminal::steps(self.cw.have, want) {
             let result = apply(step);
@@ -821,6 +811,8 @@ impl Tui {
         {
             for action in [ActionId::CwKeying, ActionId::CwMouseKeying] {
                 if self.app.keymap().chords_for(action).contains(&c) {
+                    // A Control key down as a contact opens first.
+                    self.cw_open_control(at);
                     self.dispatch(Command::Action(action));
                     return;
                 }
@@ -830,6 +822,11 @@ impl Tui {
         let shortcut = k
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER);
+        // With keying off nothing is swallowed: a key typed right after
+        // keying ends types.
+        if !self.app.cw_keying_active() {
+            self.cw.refused.clear();
+        }
         // A shortcut is never swallowed: only a chosen key on its own.
         if let Some(n) = name
             && !shortcut
@@ -840,11 +837,25 @@ impl Tui {
             }
             self.cw.refused.clear();
         }
+        if k.kind == KeyEventKind::Release
+            && let Some(n) = name
+        {
+            self.cw.down.retain(|d| *d != n);
+        }
         if k.kind == KeyEventKind::Press
             && let Some(n) = name
             && !shortcut
             && self.app.cw_key_chosen(n)
         {
+            // Presumed protocol, not yet proven: a second press with no
+            // release between shows that no releases come.
+            if self.cw.presumed && self.cw.judge.verdict() == Releases::Unproven {
+                if self.cw.down.contains(&n) {
+                    self.cw_refuse_presumed(n, at);
+                    return;
+                }
+                self.cw.down.push(n);
+            }
             let at_ms = self.cw.ms(at);
             if self.cw.judge.press(n, at_ms, followed) {
                 self.cw.held = Some((k, n, at));
@@ -901,16 +912,21 @@ impl Tui {
             self.cw_follow_verdict();
         }
         if verdict == KeyVerdict::PassWithoutControl {
-            // Open the Control contacts now; the key keeps its Control.
-            for c in std::mem::take(&mut self.cw.control_down) {
-                self.app
-                    .cw_key(Some(c), KeyPhase::Release, KeyMods::default(), at);
-            }
+            // The key keeps its Control.
+            self.cw_open_control(at);
         }
         if verdict != KeyVerdict::Taken
             && matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat)
         {
             self.handle_key(k);
+        }
+    }
+
+    /// Opens every Control contact now, for a chord.
+    fn cw_open_control(&mut self, at: Instant) {
+        for c in std::mem::take(&mut self.cw.control_down) {
+            self.app
+                .cw_key(Some(c), KeyPhase::Release, KeyMods::default(), at);
         }
     }
 

@@ -9,7 +9,9 @@ use std::collections::VecDeque;
 use std::io;
 use std::time::{Duration, Instant};
 
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use textweaver_app::cw_source::{Input, Releases};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{DocKey, Settings};
@@ -40,6 +42,8 @@ struct StandIn {
     queue: VecDeque<Event>,
     calls: Vec<Call>,
     clock: Instant,
+    /// The key-downs a peek finds while the console holds anything.
+    peeked: Vec<PeekedKey>,
 }
 
 impl StandIn {
@@ -50,6 +54,7 @@ impl StandIn {
             queue: VecDeque::new(),
             calls: Vec::new(),
             clock: Instant::now(),
+            peeked: Vec::new(),
         }
     }
 }
@@ -58,7 +63,10 @@ impl EventSource for StandIn {
     fn peek_console(&mut self, wait: Duration) -> Option<(bool, Vec<PeekedKey>)> {
         self.calls.push(Call::Peek(wait));
         // The console is empty: the wait times out.
-        self.console.then(|| (!self.waiting.is_empty(), Vec::new()))
+        self.console.then(|| {
+            let any = !self.waiting.is_empty();
+            (any, if any { self.peeked.clone() } else { Vec::new() })
+        })
     }
 
     fn poll(&mut self, wait: Duration) -> io::Result<bool> {
@@ -152,8 +160,18 @@ fn closed(tui: &Tui) -> Vec<Input> {
         .collect()
 }
 
+fn mouse(kind: MouseEventKind) -> Event {
+    Event::Mouse(MouseEvent {
+        kind,
+        column: 2,
+        row: 2,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
 /// The bracket keys (the default Morse keys) pressed and let go, with
-/// their releases, and a letter: what a user types with keying off.
+/// their releases, a letter, focus going and coming, a click and a
+/// paste: what a user does with keying off.
 fn typing() -> Vec<Event> {
     vec![
         key('[', KeyEventKind::Press),
@@ -162,6 +180,11 @@ fn typing() -> Vec<Event> {
         key(']', KeyEventKind::Press),
         key('a', KeyEventKind::Release),
         key(']', KeyEventKind::Release),
+        Event::FocusLost,
+        Event::FocusGained,
+        mouse(MouseEventKind::Down(MouseButton::Left)),
+        mouse(MouseEventKind::Up(MouseButton::Left)),
+        Event::Paste("xy".into()),
         Event::Resize(80, 24),
     ]
 }
@@ -192,10 +215,57 @@ fn with_keying_off_the_loop_makes_the_same_calls_as_before() {
         if console {
             assert_eq!(polls, typing().len());
         }
-        assert_eq!(text(&now), text(&before));
-        assert!(text(&now).contains("[a]"), "{:?}", text(&now));
+        // What the loop before keying made of these events, read from
+        // that commit's handler: the keys and the paste type, focus and
+        // the mouse change nothing.
+        assert_eq!(text(&now), "[a]xyLog:\n", "console {console}");
+        assert_eq!(text(&before), "[a]xyLog:\n");
         assert!(closed(&now).is_empty());
     }
+}
+
+#[test]
+fn with_keying_off_the_digit_row_peek_is_used_as_before() {
+    // The console names the key that typed é the 3 key, so it is the
+    // heading level 3 key, not the 2 that the typed character alone
+    // would give on AZERTY.
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("h.md");
+    std::fs::write(&file, "# One\n\nA.\n\n## Two\n\nB.\n\n### Three\n\nC.\n").unwrap();
+    let open = || {
+        let (speech, _log) = recording_service().unwrap();
+        let mut app = App::new(AppConfig {
+            speech,
+            backend_name: "test-recording".into(),
+            ..AppConfig::for_tests()
+        });
+        app.open(&file).unwrap();
+        let mut tui = Tui::with_color_support(app, ColorSupport::TrueColor);
+        tui.set_term_can(TermCan::CONSOLE);
+        tui
+    };
+    let peeked = PeekedKey {
+        ch: 'é',
+        digit: Some((3, false)),
+    };
+    let mut before = open();
+    let mut now = open();
+    let mut old = StandIn::new(true, [key('é', KeyEventKind::Press)]);
+    let mut new = StandIn::new(true, [key('é', KeyEventKind::Press)]);
+    old.peeked = vec![peeked];
+    new.peeked = vec![peeked];
+    let mut state = InputState::default();
+    for _ in 0..2 {
+        pass_as_before(&mut before, &mut old, WAIT).unwrap();
+        input_pass(&mut now, &mut new, WAIT, &mut state).unwrap();
+    }
+    assert_eq!(new.calls, old.calls);
+    assert!(
+        before.app().status_text().contains("Three"),
+        "{}",
+        before.app().status_text()
+    );
+    assert_eq!(now.app().status_text(), before.app().status_text());
 }
 
 #[test]

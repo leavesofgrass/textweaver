@@ -111,17 +111,27 @@ impl TermCan {
         needs_key_flags: true,
     };
 
-    /// What is known at launch without writing to the terminal: the
-    /// console on Windows; elsewhere `None`, and the terminal is asked
-    /// ([`TermCan::ask`]) only when keying by keys turns on.
-    pub fn at_launch() -> Option<Self> {
-        cfg!(windows).then_some(TermCan::CONSOLE)
+    /// What is known at launch, before the event loop starts (the only
+    /// time the terminal may be asked): the console on `windows`, asked
+    /// nothing; elsewhere, when `keys_on` (keying by keys is on in the
+    /// saved settings), the answer of `ask`; otherwise `None`, nothing is
+    /// asked, and the reader presumes the protocol and proves it from the
+    /// events ([`crate::Tui::presume_term_can`]).
+    pub fn at_launch(
+        windows: bool,
+        keys_on: bool,
+        ask: &mut dyn FnMut() -> TermCan,
+    ) -> Option<Self> {
+        if windows {
+            return Some(TermCan::CONSOLE);
+        }
+        keys_on.then(ask)
     }
 
     /// Asks the terminal whether it has the keyboard protocol. This writes
     /// a query and waits for the answer (up to about two seconds where
-    /// none comes), so it is never done at launch, only when keying by
-    /// keys turns on. The time taken is logged when it is slow.
+    /// none comes), so it is done only at launch, before the event loop
+    /// reads anything. The time taken is logged when it is slow.
     pub fn ask() -> Self {
         let started = Instant::now();
         let protocol = ratatui::crossterm::terminal::supports_keyboard_enhancement()
@@ -403,18 +413,11 @@ pub(crate) struct CwTerm {
     /// The event read last had another waiting behind it: the event read
     /// now was waiting, so its read time says nothing of when it came.
     pub(crate) prev_followed: bool,
-    /// Asks the terminal what it can do, once, when keying by keys first
-    /// turns on; `None` once asked, or where nothing needs asking.
-    pub(crate) ask: Option<Asker>,
-}
-
-/// The question to the terminal, kept until keying by keys turns on.
-pub(crate) struct Asker(pub(crate) Box<dyn FnMut() -> TermCan>);
-
-impl std::fmt::Debug for Asker {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Asker")
-    }
+    /// The terminal was not asked: the protocol is presumed until the
+    /// events prove or disprove it.
+    pub(crate) presumed: bool,
+    /// The chosen keys pressed and not yet released, while presumed.
+    pub(crate) down: Vec<KeyName>,
 }
 
 impl Default for CwTerm {
@@ -432,7 +435,8 @@ impl Default for CwTerm {
             declared: None,
             control_down: Vec::new(),
             prev_followed: false,
-            ask: None,
+            presumed: false,
+            down: Vec::new(),
         }
     }
 }

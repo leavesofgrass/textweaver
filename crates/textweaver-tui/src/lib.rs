@@ -331,13 +331,17 @@ pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
         log::warn!("{msg}");
     }
     let mut terminal = ratatui::init();
-    // What this terminal can do for Morse keying. The Windows console is
-    // known without asking; any other terminal is asked only when keying
-    // by keys turns on, never here. Whether its key releases are real is
-    // found out from the events, never taken from the system.
-    match cw_terminal::TermCan::at_launch() {
+    // What this terminal can do for Morse keying, settled here, before the
+    // event loop reads anything: the terminal is never asked after that.
+    // The Windows console is known without asking; another terminal is
+    // asked only when keying by keys is on in the saved settings, and
+    // otherwise the protocol is presumed and proved from the events.
+    // Whether key releases are real is found out from the events, never
+    // taken from the system.
+    let keys_on = tui.app().settings().speech.cw.keys_preset != textweaver_app::store::CwKeys::Off;
+    match cw_terminal::TermCan::at_launch(cfg!(windows), keys_on, &mut cw_terminal::TermCan::ask) {
         Some(can) => tui.set_term_can(can),
-        None => tui.ask_terminal_when_keying(Box::new(cw_terminal::TermCan::ask)),
+        None => tui.presume_term_can(),
     }
     // Pasted text arrives as one event (one undo step), not as keystrokes.
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
