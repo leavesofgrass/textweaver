@@ -302,5 +302,5 @@ settings-applies-os = Applies on { $os } only.
 ## apart from the app. Added to what is said after the row is changed.
 settings-device-list-reading = Still reading the list of devices.
 # $error is the system's words.
-settings-device-list-failed = Cannot read the device list: { $error }. Type the input's name instead.
-settings-device-list-no-answer = No device list yet: no answer in { $seconds } seconds. Type the input's name instead.
+settings-device-list-failed = Cannot read the device list: { $error }. Choose automatic, or connect the device and open Settings again.
+settings-device-list-no-answer = No device list yet: no answer in { $seconds } seconds. Choose automatic, or open Settings again later.

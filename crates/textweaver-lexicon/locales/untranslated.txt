@@ -8,6 +8,8 @@
 # least one language, and that every message a language lacks is listed.
 # See docs/dev/messages.md.
 choice-speech-cw-midi-input-
+cw-keying-midi-failed
+cw-keying-no-midi
 cw-midi-ambiguous
 cw-midi-choice-not-connected
 cw-midi-choice-numbered
