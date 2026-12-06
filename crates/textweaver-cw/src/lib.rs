@@ -39,6 +39,7 @@
 //! - [`keying`]: the keyer and the decoder joined on one virtual clock.
 
 pub mod decode;
+pub mod extended;
 pub mod input;
 pub mod keyer;
 pub mod keying;
