@@ -133,6 +133,8 @@ pub fn frame<B: Backend>(terminal: &mut Terminal<B>, tui: &mut Tui) -> Result<Du
 /// ([`signals`]): apply speech status and housekeeping, draw, wait briefly
 /// for input.
 pub fn run(terminal: &mut DefaultTerminal, tui: &mut Tui) -> anyhow::Result<()> {
+    let mut input = LiveInput;
+    let mut state = InputState::default();
     while !tui.should_quit() && !signals::requested() {
         let wait = frame(terminal, tui)?;
         // The window's title names the document: Alt+Tab and the screen
@@ -143,35 +145,110 @@ pub fn run(terminal: &mut DefaultTerminal, tui: &mut Tui) -> anyhow::Result<()> 
         // Morse keying: the key flags, mouse capture and focus reports are
         // on exactly while keying wants them.
         tui.sync_terminal(&mut cw_terminal::apply_live);
-        // On Windows the loop waits on the console itself, so it can peek
-        // at the physical keys before crossterm reads them (the digit row
-        // on any layout; see `physical`).
-        let ready = match physical::peek_console(wait) {
-            Some((ready, keys)) => {
-                tui.digit_keys_mut().set_pending(keys);
-                ready && event::poll(Duration::ZERO)?
-            }
-            None => event::poll(wait)?,
-        };
-        if ready {
-            let ev = event::read()?;
-            let at = Instant::now();
-            // Whether another event already waits behind this one: the
-            // judge of key releases needs it (a release that came with its
-            // press is not a real release).
-            let followed = event::poll(Duration::ZERO)?;
-            tui.handle_event_at(&ev, followed, at);
-            if let Some(seq) = tui.take_clipboard_sequence() {
-                use std::io::Write as _;
-                let mut out = std::io::stdout();
-                let _ = out.write_all(seq.as_bytes());
-                let _ = out.flush();
-            }
-        } else {
-            tui.flush_held(Instant::now());
+        if input_pass(tui, &mut input, wait, &mut state)?
+            && let Some(seq) = tui.take_clipboard_sequence()
+        {
+            use std::io::Write as _;
+            let mut out = std::io::stdout();
+            let _ = out.write_all(seq.as_bytes());
+            let _ = out.flush();
         }
     }
     Ok(())
+}
+
+/// Where the event loop's input comes from: on Windows the console
+/// itself, peeked for the digit row, then crossterm. [`LiveInput`] is the
+/// real one; a test gives a stand-in.
+pub trait EventSource {
+    /// Waits up to `wait` on the console and peeks at its key-downs
+    /// ([`physical::peek_console`]).
+    fn peek_console(&mut self, wait: Duration) -> Option<(bool, Vec<physical::PeekedKey>)>;
+    /// crossterm's `event::poll`.
+    fn poll(&mut self, wait: Duration) -> std::io::Result<bool>;
+    /// crossterm's `event::read`.
+    fn read(&mut self) -> std::io::Result<event::Event>;
+    /// The time an event is read at.
+    fn now(&mut self) -> Instant {
+        Instant::now()
+    }
+}
+
+/// The real input: the console and crossterm.
+#[derive(Debug, Default)]
+pub struct LiveInput;
+
+impl EventSource for LiveInput {
+    fn peek_console(&mut self, wait: Duration) -> Option<(bool, Vec<physical::PeekedKey>)> {
+        physical::peek_console(wait)
+    }
+
+    fn poll(&mut self, wait: Duration) -> std::io::Result<bool> {
+        event::poll(wait)
+    }
+
+    fn read(&mut self) -> std::io::Result<event::Event> {
+        event::read()
+    }
+}
+
+/// What one pass of the input knows from the pass before it.
+#[derive(Debug, Default)]
+pub struct InputState {
+    /// The look-ahead found an event, so crossterm holds it in its own
+    /// queue while the console may be empty: it is read at once, without
+    /// waiting on the console.
+    buffered: bool,
+}
+
+/// One pass of the event loop's input: waits up to `wait` for an event
+/// and handles it. True when an event was handled.
+///
+/// With keying off this is the loop as it always was: on Windows a wait
+/// on the console (peeking at the digit row), then crossterm's poll and
+/// read; elsewhere crossterm's poll and read. Only while it is not yet
+/// proven whether this terminal's key releases are real, a press of a
+/// chosen key is followed by one zero-time poll: whether another event
+/// already waits behind it (a release that came with its press is not a
+/// real release). When that poll finds one, crossterm holds it in its own
+/// queue and the console may be empty, so the next pass reads it at once
+/// instead of waiting on the console, and keeps the digit keys peeked
+/// before. Nothing is ever left in crossterm's queue behind a wait.
+pub fn input_pass(
+    tui: &mut Tui,
+    src: &mut dyn EventSource,
+    wait: Duration,
+    state: &mut InputState,
+) -> std::io::Result<bool> {
+    let ready = if std::mem::take(&mut state.buffered) {
+        true
+    } else {
+        // On Windows the loop waits on the console itself, so it can peek
+        // at the physical keys before crossterm reads them (the digit row
+        // on any layout; see `physical`).
+        match src.peek_console(wait) {
+            Some((ready, keys)) => {
+                tui.digit_keys_mut().set_pending(keys);
+                ready && src.poll(Duration::ZERO)?
+            }
+            None => src.poll(wait)?,
+        }
+    };
+    if !ready {
+        let now = src.now();
+        tui.flush_held(now);
+        return Ok(false);
+    }
+    let ev = src.read()?;
+    let at = src.now();
+    let followed = tui.wants_look_ahead(&ev)
+        && src.poll(Duration::ZERO).unwrap_or_else(|e| {
+            log::warn!("cannot look for a key's release behind its press: {e}");
+            false
+        });
+    state.buffered = followed;
+    tui.handle_event_at(&ev, followed, at);
+    Ok(true)
 }
 
 /// The whole terminal reader: builds the app from `opts`, opens `file`,
@@ -254,10 +331,14 @@ pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
         log::warn!("{msg}");
     }
     let mut terminal = ratatui::init();
-    // What this terminal can do for Morse keying, asked once, before the
-    // event loop reads anything. Whether its key releases are real is
+    // What this terminal can do for Morse keying. The Windows console is
+    // known without asking; any other terminal is asked only when keying
+    // by keys turns on, never here. Whether its key releases are real is
     // found out from the events, never taken from the system.
-    tui.set_term_can(cw_terminal::TermCan::detect());
+    match cw_terminal::TermCan::at_launch() {
+        Some(can) => tui.set_term_can(can),
+        None => tui.ask_terminal_when_keying(Box::new(cw_terminal::TermCan::ask)),
+    }
     // Pasted text arrives as one event (one undo step), not as keystrokes.
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
     // Save the window's title (xterm's title stack, CSI 22 t), so it comes
@@ -335,8 +416,14 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 /// logged, so the shell is usable and the log says what happened.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
+    // Only a panic on the loop's own thread ends the loop; one on another
+    // thread leaves keying's terminal state alone, so the reader's record
+    // of it stays true.
+    let main = std::thread::current().id();
     std::panic::set_hook(Box::new(move |info| {
-        cw_terminal::restore_now();
+        if std::thread::current().id() == main {
+            cw_terminal::restore_now();
+        }
         let _ = execute!(std::io::stdout(), DisableBracketedPaste);
         log::error!("panic: {info}");
         previous(info);

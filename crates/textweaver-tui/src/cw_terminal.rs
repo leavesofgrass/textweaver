@@ -97,22 +97,45 @@ pub struct TermCan {
 }
 
 impl TermCan {
-    /// Asks the terminal once, at launch, before the event loop reads
-    /// anything. On Windows the console's records include releases, and
-    /// whether they are real is the judge's question; elsewhere it is the
-    /// terminal's answer about the keyboard protocol.
-    pub fn detect() -> Self {
-        if cfg!(windows) {
-            return TermCan {
-                release_events: true,
-                needs_key_flags: false,
-            };
-        }
+    /// The Windows console: its records include releases, and whether they
+    /// are real is the judge's question. Known without asking anything.
+    pub const CONSOLE: TermCan = TermCan {
+        release_events: true,
+        needs_key_flags: false,
+    };
+
+    /// A terminal with the keyboard protocol: releases arrive once the key
+    /// flags are pushed. What the reader presumes until it has asked.
+    pub const PROTOCOL: TermCan = TermCan {
+        release_events: true,
+        needs_key_flags: true,
+    };
+
+    /// What is known at launch without writing to the terminal: the
+    /// console on Windows; elsewhere `None`, and the terminal is asked
+    /// ([`TermCan::ask`]) only when keying by keys turns on.
+    pub fn at_launch() -> Option<Self> {
+        cfg!(windows).then_some(TermCan::CONSOLE)
+    }
+
+    /// Asks the terminal whether it has the keyboard protocol. This writes
+    /// a query and waits for the answer (up to about two seconds where
+    /// none comes), so it is never done at launch, only when keying by
+    /// keys turns on. The time taken is logged when it is slow.
+    pub fn ask() -> Self {
+        let started = Instant::now();
         let protocol = ratatui::crossterm::terminal::supports_keyboard_enhancement()
             .unwrap_or_else(|e| {
                 log::info!("cannot ask the terminal about key releases: {e}");
                 false
             });
+        let took = started.elapsed();
+        if took.as_millis() > 200 {
+            log::info!(
+                "the terminal took {} ms to answer about key releases",
+                took.as_millis()
+            );
+        }
         TermCan {
             release_events: protocol,
             needs_key_flags: protocol,
@@ -217,23 +240,43 @@ fn set_live_state(s: TermState) {
 
 /// Applies one step to the real terminal, the way crossterm does it on
 /// this system (on Windows the console's own calls for the mouse), and
-/// records what is on. A step that turns something off counts as done
-/// even when it fails, so it is never tried again in a loop.
+/// records what is on.
 pub fn apply_live(step: TermStep) -> io::Result<()> {
+    apply_recorded(step, &mut write_live)
+}
+
+/// One step to the real terminal through crossterm, recording nothing.
+fn write_live(step: TermStep) -> io::Result<()> {
     use ratatui::crossterm::execute;
     let mut out = io::stdout();
-    let result = match step {
+    match step {
         TermStep::PushKeyFlags => execute!(out, PushKeyboardEnhancementFlags(key_flags())),
         TermStep::PopKeyFlags => execute!(out, PopKeyboardEnhancementFlags),
         TermStep::MouseOn => execute!(out, EnableMouseCapture),
         TermStep::MouseOff => execute!(out, DisableMouseCapture),
         TermStep::FocusOn => execute!(out, EnableFocusChange),
         TermStep::FocusOff => execute!(out, DisableFocusChange),
-    };
+    }
+}
+
+/// Applies one step through `write` and records what is on, for
+/// [`restore_with`]. A step that turns something off counts as done even
+/// when it fails, so it is never tried again in a loop. [`apply_live`]
+/// is this with the real terminal; a test gives a writer.
+pub fn apply_recorded(
+    step: TermStep,
+    write: &mut dyn FnMut(TermStep) -> io::Result<()>,
+) -> io::Result<()> {
+    let result = write(step);
     if result.is_ok() || step.is_off() {
         set_live_state(step.after(live_state()));
     }
     result
+}
+
+/// What the record says is on in the terminal.
+pub fn recorded() -> TermState {
+    live_state()
 }
 
 /// Turns off whatever of `have` is on, through `apply`, and returns what
@@ -253,7 +296,14 @@ pub fn put_back(have: TermState, apply: &mut dyn FnMut(TermStep) -> io::Result<(
 /// Undoes whatever the reader turned on in the real terminal. For the
 /// exit path and the panic hook, before `ratatui::restore` runs.
 pub fn restore_now() {
-    put_back(live_state(), &mut apply_live);
+    restore_with(&mut write_live);
+}
+
+/// Undoes, through `write`, whatever the record says is on, and clears
+/// the record, so a second call writes nothing. [`restore_now`] is this
+/// with the real terminal; the panic hook and the way out both call it.
+pub fn restore_with(write: &mut dyn FnMut(TermStep) -> io::Result<()>) {
+    put_back(live_state(), &mut |s| apply_recorded(s, write));
 }
 
 /// A crossterm key as a key name, read as its place on a United States
@@ -348,6 +398,23 @@ pub(crate) struct CwTerm {
     pub(crate) failed: TermState,
     /// What was last declared to keying.
     pub(crate) declared: Option<CwFrontend>,
+    /// The Control keys down as contacts: a chord opens them at once.
+    pub(crate) control_down: Vec<KeyName>,
+    /// The event read last had another waiting behind it: the event read
+    /// now was waiting, so its read time says nothing of when it came.
+    pub(crate) prev_followed: bool,
+    /// Asks the terminal what it can do, once, when keying by keys first
+    /// turns on; `None` once asked, or where nothing needs asking.
+    pub(crate) ask: Option<Asker>,
+}
+
+/// The question to the terminal, kept until keying by keys turns on.
+pub(crate) struct Asker(pub(crate) Box<dyn FnMut() -> TermCan>);
+
+impl std::fmt::Debug for Asker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Asker")
+    }
 }
 
 impl Default for CwTerm {
@@ -363,6 +430,9 @@ impl Default for CwTerm {
             have: TermState::default(),
             failed: TermState::default(),
             declared: None,
+            control_down: Vec::new(),
+            prev_followed: false,
+            ask: None,
         }
     }
 }

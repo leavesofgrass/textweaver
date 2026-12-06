@@ -251,10 +251,13 @@ fn a_press_followed_by_another_event_keys_at_its_own_time() {
     assert_eq!(closed(&tui), [Input::Dit]);
     tui.handle_event_at(&up('['), false, t + ms(120));
     assert_eq!(closed(&tui), [Input::Dah]);
-    // The release of the left bracket came 120 ms after its press.
-    assert_eq!(tui.key_releases(), Releases::Real);
+    // That release was already waiting when the press before it was
+    // read: its read time is not when it came, so it proves nothing.
+    assert_eq!(tui.key_releases(), Releases::Unproven);
+    // The right bracket's release came by itself, 125 ms after its press.
     tui.handle_event_at(&up(']'), false, t + ms(130));
     assert!(closed(&tui).is_empty());
+    assert_eq!(tui.key_releases(), Releases::Real);
 }
 
 #[test]
@@ -281,6 +284,11 @@ fn three_pairs_refuse_keyboard_keying_in_words() {
             .collect::<String>()
             .contains("cannot key")
     );
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    // Keying off and on again: not said a second time in the run.
+    keying(&mut tui);
+    keying(&mut tui);
+    assert!(tui.app().cw_keying_active());
     assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
 }
 
@@ -767,6 +775,204 @@ fn failed_key_flags_say_keys_cannot_key() {
     );
     // Focus reports were asked only for the keys, and go with them.
     assert_eq!(sync(&mut tui), [TermStep::FocusOff]);
+    // Keying off and on again: not said a second time in the run.
+    keying(&mut tui);
+    keying(&mut tui);
+    sync(&mut tui);
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+}
+
+/// A Control key pressed and let go: proof that Control key events
+/// arrive, so the Control keys key from the next press.
+fn prove_control(tui: &mut Tui, t: Instant) {
+    let ctrl = KeyCode::Modifier(ModifierKeyCode::LeftControl);
+    tui.handle_event_at(&key(ctrl, KeyEventKind::Press), false, t);
+    tui.handle_event_at(&key(ctrl, KeyEventKind::Release), false, t + ms(80));
+    assert!(tui.app().cw_key_chosen(KeyName::CONTROL_LEFT));
+}
+
+/// Left Control down as a contact.
+fn control_keys(tui: &mut Tui, t: Instant) {
+    let ctrl = KeyCode::Modifier(ModifierKeyCode::LeftControl);
+    tui.handle_event_at(&key(ctrl, KeyEventKind::Press), false, t);
+    assert!(!closed(tui).is_empty(), "Left Control keys");
+}
+
+/// What `action`'s chord does: what it made the reader say, the text,
+/// whether the reader quits or asks to; with `keyed`, keying on, the
+/// Control keys proven, and Left Control down as a contact when the
+/// chord comes.
+fn chord_outcome(action: ActionId, edit: bool, keyed: bool) -> (Vec<String>, String, bool, bool) {
+    let (mut tui, said) = rig(Settings::default(), PROTOCOL);
+    if edit {
+        tui.dispatch(Command::Action(ActionId::ToggleEditMode));
+    }
+    let t = Instant::now();
+    if keyed {
+        keying(&mut tui);
+        prove_control(&mut tui, t);
+        control_keys(&mut tui, t + ms(300));
+    }
+    let chord = Event::Key(tui.key_for(action));
+    let before = texts(&said).len();
+    tui.handle_event_at(&chord, false, t + ms(400));
+    if keyed {
+        // The chord opened the contact at once.
+        assert!(closed(&tui).is_empty(), "{action:?}");
+    }
+    let text = if edit {
+        edited_text(&tui)
+    } else {
+        String::new()
+    };
+    let new = texts(&said)[before..].to_vec();
+    (
+        new,
+        text,
+        tui.should_quit(),
+        tui.app().confirmation_pending(),
+    )
+}
+
+#[test]
+fn control_chords_run_their_commands_while_a_control_key_keys() {
+    // The quit command: asked or done, exactly as with keying off.
+    let off = chord_outcome(ActionId::Quit, false, false);
+    let on = chord_outcome(ActionId::Quit, false, true);
+    assert!(off.2 || off.3, "{off:?}");
+    assert_eq!((on.2, on.3), (off.2, off.3));
+    // Copy, in edit mode: the same words as with keying off, and nothing
+    // typed.
+    let off = chord_outcome(ActionId::Copy, true, false);
+    let on = chord_outcome(ActionId::Copy, true, true);
+    assert_eq!(on.0, off.0);
+    assert_eq!(on.1, off.1, "nothing typed");
+}
+
+#[test]
+fn the_keying_command_runs_while_a_control_key_keys() {
+    let (mut tui, _said) = rig(Settings::default(), PROTOCOL);
+    keying(&mut tui);
+    let t = Instant::now();
+    prove_control(&mut tui, t);
+    control_keys(&mut tui, t + ms(300));
+    let chord = Event::Key(tui.key_for(ActionId::CwKeying));
+    tui.handle_event_at(&chord, false, t + ms(400));
+    assert!(!tui.app().cw_keying_active());
+    assert!(closed(&tui).is_empty());
+}
+
+#[test]
+fn after_a_chord_control_still_works_and_its_release_is_quiet() {
+    let (mut tui, _said) = rig(Settings::default(), PROTOCOL);
+    tui.dispatch(Command::Action(ActionId::ToggleEditMode));
+    keying(&mut tui);
+    let t = Instant::now();
+    prove_control(&mut tui, t);
+    control_keys(&mut tui, t + ms(300));
+    let before = edited_text(&tui);
+    let copy = Event::Key(tui.key_for(ActionId::Copy));
+    tui.handle_event_at(&copy, false, t + ms(400));
+    // Control still down: a second chord is a chord too.
+    tui.handle_event_at(&copy, false, t + ms(500));
+    assert!(closed(&tui).is_empty());
+    let ctrl = KeyCode::Modifier(ModifierKeyCode::LeftControl);
+    tui.handle_event_at(&key(ctrl, KeyEventKind::Release), false, t + ms(600));
+    assert!(closed(&tui).is_empty());
+    assert_eq!(edited_text(&tui), before, "nothing typed");
+    // The next Control press keys again.
+    control_keys(&mut tui, t + ms(900));
+}
+
+#[test]
+fn the_terminal_is_asked_only_when_keys_key() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let asked = Rc::new(Cell::new(0));
+    let asker = |answer: TermCan, asked: &Rc<Cell<u32>>| {
+        let asked = Rc::clone(asked);
+        Box::new(move || {
+            asked.set(asked.get() + 1);
+            answer
+        })
+    };
+    // Launch, and keying off: never asked.
+    let (mut tui, said) = rig(Settings::default(), CONSOLE);
+    tui.ask_terminal_when_keying(asker(NO_RELEASES, &asked));
+    assert!(sync(&mut tui).is_empty());
+    tui.handle_event_at(&down('['), false, Instant::now());
+    assert_eq!(asked.get(), 0);
+    // Keying on: asked first, and the keying-on message says what it
+    // found, once.
+    keying(&mut tui);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    assert_eq!(count(&said, "cw-keys-terminal-unproven"), 0);
+    keying(&mut tui);
+    keying(&mut tui);
+    sync(&mut tui);
+    assert_eq!(asked.get(), 1, "asked once in a run");
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    // A terminal with the protocol: the key flags are pushed.
+    let asked = Rc::new(Cell::new(0));
+    let (mut tui, said) = rig(Settings::default(), CONSOLE);
+    tui.ask_terminal_when_keying(asker(PROTOCOL, &asked));
+    keying(&mut tui);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(count(&said, "cw-keys-terminal-unproven"), 1);
+    assert_eq!(sync(&mut tui), [TermStep::FocusOn, TermStep::PushKeyFlags]);
+    // No keys chosen, the mouse keying: never asked, and the mouse keys.
+    let asked = Rc::new(Cell::new(0));
+    let mut s = with_mouse(Settings::default());
+    s.speech.cw.keys_preset = CwKeys::Off;
+    let (mut tui, _said) = rig(s, CONSOLE);
+    tui.ask_terminal_when_keying(asker(NO_RELEASES, &asked));
+    keying(&mut tui);
+    sync(&mut tui);
+    assert_eq!(asked.get(), 0);
+    assert!(tui.app().cw_mouse_live());
+}
+
+#[test]
+fn keying_on_by_another_way_asks_before_any_step() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    let asked = Rc::new(Cell::new(0));
+    let (mut tui, said) = rig(Settings::default(), CONSOLE);
+    let counter = Rc::clone(&asked);
+    tui.ask_terminal_when_keying(Box::new(move || {
+        counter.set(counter.get() + 1);
+        NO_RELEASES
+    }));
+    // Keying on without the reader's dispatch (a menu, say).
+    tui.app_mut().dispatch(Command::Action(ActionId::CwKeying));
+    assert!(tui.app().cw_keying_active());
+    assert_eq!(asked.get(), 0);
+    // The next pass asks first: no key flags, and keys cannot key, said
+    // once.
+    assert!(sync(&mut tui).is_empty());
+    assert_eq!(asked.get(), 1);
+    assert_eq!(count(&said, "cw-keys-terminal-none"), 1);
+    assert!(!tui.app().cw_keys_live());
+}
+
+#[test]
+fn capturing_the_mouse_says_what_it_changes() {
+    let (mut tui, said) = rig(with_mouse(Settings::default()), CONSOLE);
+    keying(&mut tui);
+    assert!(sync(&mut tui).contains(&TermStep::MouseOn));
+    assert_eq!(count(&said, "cw-mouse-terminal-captured"), 1);
+    // Meaning first: within 40 characters, clicks and the wheel key.
+    let line = en("cw-mouse-terminal-captured");
+    let first: String = line.chars().take(40).collect();
+    assert!(
+        first.contains("Clicks and the wheel go to keying"),
+        "{line}"
+    );
+    assert!(line.contains("screen reader"), "{line}");
+    // Not said again while capture stays on.
+    sync(&mut tui);
+    assert_eq!(count(&said, "cw-mouse-terminal-captured"), 1);
 }
 
 #[test]
