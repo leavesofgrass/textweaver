@@ -165,6 +165,10 @@ impl KeyingLoop {
             out.push(FromKeyer::Source(SourceStatus::HeldTooLong(e.kind)));
         }
         self.core.advance(now);
+        if stop {
+            // The character under way is decoded, not forgotten.
+            self.core.finish(now);
+        }
         let mut tone = *lock(&self.shared.tone);
         for edge in self.core.take_edges() {
             if let Some(s) = &self.sidetone {
@@ -311,6 +315,37 @@ impl std::fmt::Debug for Keying {
         f.debug_struct("Keying")
             .field("shown", &self.shown)
             .finish_non_exhaustive()
+    }
+}
+
+impl Keying {
+    /// Keying ends: every source opens what it holds, the loop runs its
+    /// last pass (the character under way is decoded as it stands, not
+    /// forgotten), and what was decoded and not yet applied is given back.
+    fn finish(&mut self) -> Vec<Decoded> {
+        let now = Instant::now();
+        self.keys.release_all(now);
+        self.mouse.release_all(now);
+        self.midi_sources.clear(now);
+        let _ = self.shared.to_keyer.send(ToKeyer::Stop);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        if let Some(s) = self.stepped.as_mut() {
+            let messages: Vec<ToKeyer> = s.rx.try_iter().collect();
+            // No clock: the pass runs at the latest time it was given.
+            let pass = s.lp.pass(messages, f64::NAN);
+            for o in pass.out {
+                let _ = self.out.send(o);
+            }
+        }
+        self.from_keyer
+            .try_iter()
+            .filter_map(|f| match f {
+                FromKeyer::Decoded(d) => Some(d),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -501,11 +536,15 @@ impl App {
     /// Taken keys and buttons stay taken, so their releases are taken
     /// too. False when keying was off.
     fn cw_keying_end(&mut self) -> bool {
-        let Some(k) = self.cw_keying.take() else {
+        let Some(mut k) = self.cw_keying.take() else {
             return false;
         };
+        let left = k.finish();
         drop(k);
         let _ = self.cw_sources_follow(Instant::now());
+        // Nothing keyed is lost in silence: what was decoded and not yet
+        // typed, the character under way included, is spoken.
+        self.cw_typing_end(left);
         true
     }
 
@@ -1044,6 +1083,7 @@ impl App {
             return Vec::new();
         }
         self.cw_keying_step(now);
+        self.cw_typing_clock(now);
         let got: Vec<FromKeyer> = self
             .cw_keying
             .as_ref()

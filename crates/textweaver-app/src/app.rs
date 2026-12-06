@@ -1643,6 +1643,8 @@ impl App {
     /// thread). The list and prompt models ([`App::list_model`],
     /// [`App::prompt_model`]) follow the effects returned.
     pub fn dispatch(&mut self, cmd: Command) -> Vec<Effect> {
+        // Any command but a tick ends the keyed run (crate::cw_typing).
+        self.cw_typing_command(&cmd);
         let edits_text = matches!(
             cmd,
             Command::Insert(_)

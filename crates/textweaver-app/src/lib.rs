@@ -297,7 +297,7 @@ pub use command::{
 };
 pub use command_list::CommandRow;
 pub use cw_keying::CwAdapterKey;
-pub use cw_typing::{CwStep, CwTarget, CwTyped, FieldEdit, SharedCode};
+pub use cw_typing::{CW_QUEUE_LIMIT, CwStep, CwTarget, CwTyped, FieldEdit, SharedCode};
 pub use dictation::DictationStatus;
 pub use export::{SubtitlePlan, subtitle_plan};
 pub use extra::{extra_bindings, extra_chords, extra_command, extra_lookup};
