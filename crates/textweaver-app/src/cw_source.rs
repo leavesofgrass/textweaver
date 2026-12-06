@@ -410,6 +410,16 @@ impl App {
         let _ = self.cw_sources_follow(Instant::now());
     }
 
+    /// The terminal's "keys cannot key here", for a frontend that found
+    /// it out after keying turned on: `None` when it was said already in
+    /// this run, here or in the keying-on message, so it is said once.
+    pub fn cw_keys_refused_line(&mut self) -> Option<String> {
+        if std::mem::replace(&mut self.cw_input.said_none, true) {
+            return None;
+        }
+        Some(self.msg("cw-keys-terminal-none"))
+    }
+
     /// True while `key` is a live Morse key.
     pub fn cw_key_chosen(&self, key: KeyName) -> bool {
         self.cw_input.keys.chosen(key).is_some()

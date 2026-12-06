@@ -133,6 +133,7 @@ cw-mouse-off
 cw-mouse-on
 cw-mouse-on-swapped
 cw-mouse-set
+cw-mouse-terminal-captured
 cw-mouse-terminal-failed
 cw-not-built-yet
 cw-practice-callsigns-start
