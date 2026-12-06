@@ -37,7 +37,7 @@ cw-char-question = ponto de interrogação
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = Manipulação CW ligada. Manipule Morse para o escrever no cursor; { $key } desliga-a.
+cw-keying-on = Manipulação CW ligada. Manipule Morse para o escrever no cursor.
 cw-keying-off = Manipulação CW desligada.
 cw-keying-ended = Manipulação CW desligada, porque o modo de edição terminou.
 cw-keying-needs-edit = A manipulação CW escreve no modo de edição. Ligue primeiro o modo de edição, com { $key }.

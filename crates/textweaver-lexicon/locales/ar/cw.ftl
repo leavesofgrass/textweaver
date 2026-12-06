@@ -37,7 +37,7 @@ cw-char-question = علامة استفهام
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = الإبراق بـCW يعمل. أبرق بشفرة مورس لتُكتب عند المؤشر؛ { $key } يوقف الإبراق.
+cw-keying-on = الإبراق بـCW يعمل. أبرق بشفرة مورس لتُكتب عند المؤشر.
 cw-keying-off = الإبراق بـCW متوقف.
 cw-keying-ended = الإبراق بـCW متوقف، لأن وضع التحرير انتهى.
 cw-keying-needs-edit = الإبراق بـCW يكتب في وضع التحرير. شغّل وضع التحرير أولًا، بـ{ $key }.

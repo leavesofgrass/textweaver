@@ -2550,6 +2550,12 @@ impl App {
             | A::CwPracticeCharacters
             | A::CwPracticeWords
             | A::CwPracticeProgress => return self.cw_practice_action(a),
+            // Beta 7: named and in the menus; their builders replace this.
+            A::CwPracticeCallsigns
+            | A::CwPracticeDocument
+            | A::CwPracticeMode
+            | A::CwTree
+            | A::CwMouseKeying => return self.cw_not_built_yet(a),
             A::AcceptAllChanges => return self.decide_all(true, None),
             A::RejectAllChanges => return self.decide_all(false, None),
             A::AddComment => return self.prompt(PromptPurpose::CommentText),

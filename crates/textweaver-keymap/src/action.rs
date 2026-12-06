@@ -436,15 +436,29 @@ actions! {
         "Restart speech with the current settings (after the speech engine stopped working)",
         gui ["g:Shift+F8"], term ["g:Shift+F8"], shared [];
     CwPracticeKoch = "cw_practice_koch", Voice,
-        "Morse code practice, Koch method: copy groups of the characters learned so far",
+        "Morse code practice, Koch method: groups of the characters learned so far",
         gui [], term [], shared [];
     CwPracticeCharacters = "cw_practice_characters", Voice,
-        "Morse code practice: copy groups of random characters",
+        "Morse code practice: groups of random characters",
         gui [], term [], shared [];
-    CwPracticeWords = "cw_practice_words", Voice, "Morse code practice: copy random words",
+    CwPracticeWords = "cw_practice_words", Voice, "Morse code practice: random words",
+        gui [], term [], shared [];
+    // Beta 7: no default keys, as the practice commands above have none
+    // (no chord was checked against NVDA or JAWS).
+    CwPracticeCallsigns = "cw_practice_callsigns", Voice,
+        "Morse code practice: made-up call signs",
+        gui [], term [], shared [];
+    CwPracticeDocument = "cw_practice_document", Voice,
+        "Morse code practice: words from the open document, or from the selection",
+        gui [], term [], shared [];
+    CwPracticeMode = "cw_practice_mode", Voice,
+        "Morse code practice: switch between copying what is sent and sending what is shown",
         gui [], term [], shared [];
     CwPracticeProgress = "cw_practice_progress", Voice,
         "Say the Morse code practice progress: the Koch lesson and the latest scores",
+        gui [], term [], shared [];
+    CwTree = "cw_tree", Voice,
+        "Morse code tree: walk the codes by key, hear them, and find a character",
         gui [], term [], shared [];
     CycleVerbosity = "cycle_verbosity", Voice, "Cycle how much textweaver says: low, normal, high",
         gui ["g:Alt+Shift+V"], term ["g:Alt+Shift+V"], shared [];
@@ -832,8 +846,13 @@ actions! {
     // platform (on the Mac terminal, Option+Shift with F7 and F8 are the
     // grammar and lint keys; Alt+Shift+F12 suspends compositing in KDE).
     CwKeying = "cw_keying", Editing,
-        "Turn CW keying on or off: Morse code from a key or paddle is typed at the cursor in edit mode",
+        "Turn CW keying on or off: Morse code from a key or paddle is typed where the keyboard would type",
         gui ["g:Alt+Shift+F11"], term ["g:Alt+Shift+F11"], shared [];
+    // Beta 7: no default key; the keying command's own key turns all
+    // keying off.
+    CwMouseKeying = "cw_mouse_keying", Editing,
+        "Turn Morse keying with the mouse buttons on or off",
+        gui [], term [], shared [];
 
     // View and help
     CyclePreviewFollow = "cycle_preview_follow", View,

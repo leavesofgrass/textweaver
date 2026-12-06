@@ -6,6 +6,7 @@ prompt-comment-text = Kommentar
 prompt-github-token = GitHub-Token für die Komponentenquelle, Eingabe überspringt
 prompt-import-cards = Lernkarten aus Anki-Paket importieren
 prompt-cw-copy = Schreiben Sie, was Sie gehört haben
+prompt-cw-send = Geben Sie, was angezeigt wird
 changes-title = Änderungen und Kommentare
 changes-intro =
     { $n ->
