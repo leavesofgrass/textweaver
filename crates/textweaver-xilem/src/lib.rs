@@ -18,6 +18,8 @@
 //! - [`preview`]: the preview pane beside the editor in edit mode.
 //! - [`widgets`]: the root, panels, buttons, and the live-region announcer.
 //! - [`dialog`]: in-window dialogs: prompts and lists.
+//! - [`cw_input`]: Morse keying from the window's keys, mouse buttons and
+//!   focus; [`cw_typing`]: where keyed text lands in the window.
 //! - [`menus`]: the menus, native on Windows and macOS, from the app's model,
 //!   and the context menu.
 //! - [`clipboard`]: the system clipboard Paste reads (HTML everywhere, RTF
@@ -56,6 +58,7 @@ pub mod caret;
 pub mod clipboard;
 pub mod console;
 pub mod cw_input;
+pub mod cw_typing;
 pub mod dark_mode;
 pub mod dialog;
 pub mod dispatch;

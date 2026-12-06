@@ -698,6 +698,11 @@ pub struct Gui {
     ticker: Option<EventLoopProxy>,
     /// Morse keying's view of the keys and buttons (`cw_input`).
     cw_input: crate::cw_input::CwInput,
+    /// The prompt field's text after keyed Morse text changed it, not yet
+    /// given to the app's prompt model (`cw_typing`). It is given before
+    /// any other prompt key: sending it at once would end the keyed run,
+    /// and the Backspace code could then erase nothing.
+    cw_prompt_unsynced: Option<String>,
     /// Posts answers from other threads (the file chooser's).
     proxy: EventLoopProxy,
     /// The next Open prompt is the typed one (the Open Path key), not the
@@ -3576,6 +3581,7 @@ impl Gui {
     /// the text as typed, or masks it again, and says so; the field
     /// follows, keeping its caret ([`show_secret_in`]).
     fn toggle_shown(&mut self, ctx: &mut DriverCtx<'_>) {
+        self.cw_prompt_sync(ctx);
         let effects = self
             .app
             .dispatch(Command::PromptKey(PromptKey::ToggleShown));
@@ -3791,6 +3797,8 @@ impl Gui {
     /// a secret prompt the field shows stars, so the secret is worked out
     /// from the edit ([`secret_edit`]) and the field drawn again as stars.
     fn prompt_changed(&mut self, ctx: &mut DriverCtx<'_>, field: String) {
+        // The whole field goes to the model, keyed text in it included.
+        self.cw_prompt_unsynced = None;
         // Shown as typed, the field holds the secret itself.
         let Some(model) = self.app.prompt_model().filter(|p| p.is_masked()) else {
             let effects = self
@@ -3861,6 +3869,7 @@ impl Gui {
     /// A key for the app's prompt: the app changes its text (history,
     /// completion), and the field shows it.
     fn prompt_key(&mut self, ctx: &mut DriverCtx<'_>, key: PromptKey) {
+        self.cw_prompt_sync(ctx);
         if self.log {
             crate::log::line(&format!("prompt key {key:?}"));
         }
@@ -4890,6 +4899,13 @@ impl Gui {
                 textweaver_app::ListKey::Char(_) | textweaver_app::ListKey::Backspace
             );
         let effects = self.app.dispatch(Command::ListKey(k));
+        self.list_shown(ctx, filtering, effects);
+    }
+
+    /// After a key in an app list (`filtering`: one that changed its
+    /// filter), typed or keyed in Morse: the dialog shows the list as the
+    /// app has it, and the effects run.
+    fn list_shown(&mut self, ctx: &mut DriverCtx<'_>, filtering: bool, effects: Vec<Effect>) {
         if filtering
             && self.app.list_filter().is_some()
             && matches!(self.dialog, Some(OpenDialog::List(_)))
@@ -5213,6 +5229,7 @@ impl Gui {
     /// dialog opened, or to the document.
     fn close_dialog(&mut self, ctx: &mut DriverCtx<'_>) {
         self.dialog = None;
+        self.cw_prompt_unsynced = None;
         let root = ctx.render_root(self.window_id);
         close_dialog_in(root, &mut self.return_focus);
     }
@@ -5283,6 +5300,182 @@ impl Gui {
         let effects = self.app.dispatch(Command::PromptKey(key));
         self.run_effects(ctx, effects);
         self.refresh(ctx);
+    }
+
+    /// A text field's change, Enter or Escape (`TextAction`): typed, or
+    /// made by keyed Morse text (`cw_typing`), which runs the same code.
+    fn text_action(
+        &mut self,
+        ctx: &mut DriverCtx<'_>,
+        widget_id: WidgetId,
+        t: &masonry::widgets::TextAction,
+    ) {
+        use masonry::widgets::TextAction;
+        if matches!(self.dialog, Some(OpenDialog::Find(_))) {
+            match t {
+                TextAction::Changed(text) => {
+                    let text = text.clone();
+                    self.find_text_changed(ctx, widget_id, text);
+                }
+                TextAction::Entered(_) => self.find_entered(ctx, widget_id),
+                TextAction::Cancelled => self.close_find(ctx),
+            }
+            return;
+        }
+        if let Some(OpenDialog::Qr { copy, link, .. }) = &self.dialog {
+            match t {
+                // Enter in the link's field copies it, as the button.
+                TextAction::Entered(_) => {
+                    if let Some(row) = *copy {
+                        self.join_qr_button(ctx, row);
+                    }
+                }
+                // The link is for reading: an edit is undone.
+                TextAction::Changed(text) if text != link => {
+                    let link = link.clone();
+                    ctx.render_root(self.window_id)
+                        .edit_widget_with_tag(QR_LINK, |mut f| {
+                            TextArea::reset_text(&mut f, &link);
+                        });
+                }
+                TextAction::Changed(_) => {}
+                TextAction::Cancelled => self.answer(ctx, Command::Cancel),
+            }
+            return;
+        }
+        match (t, &self.dialog) {
+            (TextAction::Entered(text), Some(OpenDialog::SettingEdit(..))) => {
+                let text = text.clone();
+                self.setting_edit_answer(ctx, Some(text));
+            }
+            (TextAction::Cancelled, Some(OpenDialog::SettingEdit(..))) => {
+                self.setting_edit_answer(ctx, None);
+            }
+            (TextAction::Entered(text), Some(OpenDialog::Prompt)) => {
+                let text = text.clone();
+                self.prompt_answer(ctx, Some(text));
+            }
+            (TextAction::Cancelled, Some(OpenDialog::Prompt)) => self.prompt_answer(ctx, None),
+            (TextAction::Changed(q), Some(OpenDialog::Prompt)) => {
+                // The app's prompt model follows the field (no echo:
+                // the field says what was typed).
+                let q = q.clone();
+                self.prompt_changed(ctx, q);
+            }
+            (TextAction::Entered(text), _) => {
+                // In the palette, Enter runs the match Up and Down
+                // moved to and announced (the first after typing).
+                let answer = match &self.dialog {
+                    Some(OpenDialog::Palette(ids)) => {
+                        let selected = ctx
+                            .render_root(self.window_id)
+                            .get_widget_with_tag(LIST)
+                            .map_or(0, |w| w.inner().selected());
+                        palette_answer(ids, selected, text)
+                    }
+                    _ => text.clone(),
+                };
+                self.answer(ctx, Command::Answer(answer));
+            }
+            (TextAction::Cancelled, _) => self.answer(ctx, Command::Cancel),
+            (TextAction::Changed(q), Some(OpenDialog::Palette(_))) => {
+                let q = q.clone();
+                self.filter_palette(ctx, &q);
+            }
+            (TextAction::Changed(_), _) => {}
+        }
+    }
+
+    /// Keyed Morse text: the app's queue, taken and handed on in order
+    /// (`cw_typing`), each thing where it lands now. True when anything
+    /// was taken.
+    fn cw_take_typed(&mut self, ctx: &mut DriverCtx<'_>) -> bool {
+        use masonry::widgets::TextAction;
+        use textweaver_app::Confirm;
+        let typed = self.app.take_cw_typed();
+        if typed.is_empty() {
+            return false;
+        }
+        for t in &typed {
+            let open = self.cw_open();
+            let root = ctx.render_root(self.window_id);
+            match crate::cw_typing::route(&mut self.app, root, open, t) {
+                crate::cw_typing::Step::Done => {}
+                crate::cw_typing::Step::Changed { field, text } => {
+                    if matches!(self.dialog, Some(OpenDialog::Prompt)) {
+                        // The prompt model takes it before any other key
+                        // (`cw_prompt_sync`); the field says what it holds.
+                        self.cw_prompt_unsynced = Some(text);
+                    } else {
+                        self.text_action(ctx, field, &TextAction::Changed(text));
+                    }
+                }
+                crate::cw_typing::Step::Entered { field, text } => {
+                    // Enter reads the prompt model: it holds the keyed text
+                    // first.
+                    self.cw_prompt_sync(ctx);
+                    self.text_action(ctx, field, &TextAction::Entered(text));
+                }
+                crate::cw_typing::Step::Cancelled { field } => {
+                    self.text_action(ctx, field, &TextAction::Cancelled);
+                }
+                crate::cw_typing::Step::Command(Command::Confirm(a))
+                    if matches!(self.dialog, Some(OpenDialog::Question { .. })) =>
+                {
+                    // Never Yes: the app's router turns a keyed yes into
+                    // asking again.
+                    let a = if a == Confirm::Yes {
+                        Confirm::Repeat
+                    } else {
+                        a
+                    };
+                    self.answer_question(ctx, a);
+                }
+                crate::cw_typing::Step::Command(Command::ListKey(k))
+                    if matches!(
+                        self.dialog,
+                        Some(OpenDialog::List(_) | OpenDialog::Voices { .. })
+                    ) =>
+                {
+                    self.list_key(ctx, k);
+                }
+                crate::cw_typing::Step::Command(cmd) => self.dispatch(ctx, cmd),
+                crate::cw_typing::Step::Listed(effects) => {
+                    self.list_shown(ctx, true, effects);
+                }
+            }
+        }
+        if self.log {
+            crate::log::line(&format!("keyed: {} handed on", typed.len()));
+        }
+        self.refresh(ctx);
+        true
+    }
+
+    /// What is open, as keyed text needs it (`cw_typing::Open`).
+    fn cw_open(&self) -> crate::cw_typing::Open {
+        use crate::cw_typing::Open;
+        match &self.dialog {
+            None => Open::Nothing,
+            Some(OpenDialog::Prompt | OpenDialog::Palette(_) | OpenDialog::SettingEdit(..)) => {
+                Open::Field
+            }
+            Some(OpenDialog::Find(f)) => Open::Find {
+                find: f.find,
+                with: f.with,
+            },
+            Some(_) => Open::Other,
+        }
+    }
+
+    /// The prompt field's keyed text goes to the app's prompt model, before
+    /// a key that reads it (history, completion, the file browser).
+    fn cw_prompt_sync(&mut self, ctx: &mut DriverCtx<'_>) {
+        if let Some(text) = self.cw_prompt_unsynced.take()
+            && matches!(self.dialog, Some(OpenDialog::Prompt))
+        {
+            self.prompt_changed(ctx, text);
+        }
     }
 
     fn on_key(&mut self, ctx: &mut DriverCtx<'_>, k: &masonry::core::keyboard::KeyboardEvent) {
@@ -5955,80 +6148,7 @@ impl AppDriver for Gui {
             };
             self.answer(ctx, cmd);
         } else if let Some(t) = action.downcast_ref::<masonry::widgets::TextAction>() {
-            use masonry::widgets::TextAction;
-            if matches!(self.dialog, Some(OpenDialog::Find(_))) {
-                match t {
-                    TextAction::Changed(text) => {
-                        let text = text.clone();
-                        self.find_text_changed(ctx, widget_id, text);
-                    }
-                    TextAction::Entered(_) => self.find_entered(ctx, widget_id),
-                    TextAction::Cancelled => self.close_find(ctx),
-                }
-                return;
-            }
-            if let Some(OpenDialog::Qr { copy, link, .. }) = &self.dialog {
-                match t {
-                    // Enter in the link's field copies it, as the button.
-                    TextAction::Entered(_) => {
-                        if let Some(row) = *copy {
-                            self.join_qr_button(ctx, row);
-                        }
-                    }
-                    // The link is for reading: an edit is undone.
-                    TextAction::Changed(text) if text != link => {
-                        let link = link.clone();
-                        ctx.render_root(self.window_id)
-                            .edit_widget_with_tag(QR_LINK, |mut f| {
-                                TextArea::reset_text(&mut f, &link);
-                            });
-                    }
-                    TextAction::Changed(_) => {}
-                    TextAction::Cancelled => self.answer(ctx, Command::Cancel),
-                }
-                return;
-            }
-            match (t, &self.dialog) {
-                (TextAction::Entered(text), Some(OpenDialog::SettingEdit(..))) => {
-                    let text = text.clone();
-                    self.setting_edit_answer(ctx, Some(text));
-                }
-                (TextAction::Cancelled, Some(OpenDialog::SettingEdit(..))) => {
-                    self.setting_edit_answer(ctx, None);
-                }
-                (TextAction::Entered(text), Some(OpenDialog::Prompt)) => {
-                    let text = text.clone();
-                    self.prompt_answer(ctx, Some(text));
-                }
-                (TextAction::Cancelled, Some(OpenDialog::Prompt)) => self.prompt_answer(ctx, None),
-                (TextAction::Changed(q), Some(OpenDialog::Prompt)) => {
-                    // The app's prompt model follows the field (no echo:
-                    // the field says what was typed).
-                    let q = q.clone();
-                    self.prompt_changed(ctx, q);
-                }
-                (TextAction::Entered(text), _) => {
-                    // In the palette, Enter runs the match Up and Down
-                    // moved to and announced (the first after typing).
-                    let answer = match &self.dialog {
-                        Some(OpenDialog::Palette(ids)) => {
-                            let selected = ctx
-                                .render_root(self.window_id)
-                                .get_widget_with_tag(LIST)
-                                .map_or(0, |w| w.inner().selected());
-                            palette_answer(ids, selected, text)
-                        }
-                        _ => text.clone(),
-                    };
-                    self.answer(ctx, Command::Answer(answer));
-                }
-                (TextAction::Cancelled, _) => self.answer(ctx, Command::Cancel),
-                (TextAction::Changed(q), Some(OpenDialog::Palette(_))) => {
-                    let q = q.clone();
-                    self.filter_palette(ctx, &q);
-                }
-                (TextAction::Changed(_), _) => {}
-            }
+            self.text_action(ctx, widget_id, t);
         }
     }
 
@@ -6106,12 +6226,15 @@ impl AppDriver for Gui {
                 .get_widget_with_tag(ANNOUNCER)
                 .is_some_and(|a| a.inner().holding());
         self.run_effects(ctx, effects);
+        // Keyed Morse text waits for the window: taken on every tick, and
+        // a tick that took any is not a quiet one.
+        let keyed = self.cw_take_typed(ctx);
         let signature = tick_signature(&self.app);
         let now = Instant::now();
         let unchanged = self.last_tick.is_some_and(|(s, at)| {
             s == signature && now.saturating_duration_since(at) < REFRESH_AT_LEAST
         });
-        if !(quiet && unchanged) {
+        if !(quiet && !keyed && unchanged) {
             self.refresh(ctx);
             self.last_tick = Some((signature, now));
         }
@@ -6311,6 +6434,9 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     // among them, and the three mouse buttons (`cw_input`), so the row
     // "Keying now" and the spoken lines tell the truth.
     crate::cw_input::declare(&mut app);
+    // Keyed text: the window has fields of its own and takes the app's
+    // queue of keyed things on every tick (`cw_typing`).
+    crate::cw_typing::declare(&mut app);
     startup_phase(opts.log, "settings, app, and color-scheme probe");
     if let Some(scale) = text_scale.and_then(|t| t.join().ok()) {
         theme::set_text_scale(scale);
@@ -6437,6 +6563,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
         )),
         ticker: Some(proxy.clone()),
         cw_input: crate::cw_input::CwInput::new(),
+        cw_prompt_unsynced: None,
         proxy,
         typed_open: false,
         char_keys: None,
