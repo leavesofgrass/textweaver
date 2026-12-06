@@ -300,6 +300,8 @@ pub(crate) enum ListKind {
     Menu,
     /// The file browser; its rows are in `App::browse` (crate::browse).
     Browse,
+    /// A list of "Set up a Morse key" (crate::cw_setup).
+    CwSetup(crate::cw_setup::SetupList),
     /// A batch conversion list: the formats, where the files go, or the
     /// failures.
     #[cfg_attr(not(feature = "publish"), allow(dead_code))]
@@ -598,6 +600,8 @@ pub struct App {
     /// The keys and the mouse as frontends hand them to keying, kept
     /// while keying is off (crate::cw_source).
     pub(crate) cw_input: crate::cw_source::CwInput,
+    /// "Set up a Morse key" while it is open (crate::cw_setup).
+    pub(crate) cw_setup: crate::cw_setup::SetupSlot,
     /// The MIDI inputs keying uses, when a test gave them
     /// (crate::cw_midi); `None` follows the session's rule.
     pub(crate) midi_inputs: Option<std::sync::Arc<crate::cw_midi::MidiInputs>>,
@@ -778,6 +782,7 @@ impl App {
             cw_keying: None,
             cw_typing: crate::cw_typing::CwTyping::default(),
             cw_input: crate::cw_source::CwInput::default(),
+            cw_setup: Default::default(),
             midi_inputs: None,
             device_lists: crate::device_lists::DeviceLists::default(),
             cw_practice: crate::cw_practice::CwPracticeState::default(),
@@ -1853,6 +1858,7 @@ impl App {
                         }
                         Some(ListKind::Authoring(l)) => self.cancel_authoring_list(l),
                         Some(ListKind::Browse) => self.browse_cancelled(),
+                        Some(ListKind::CwSetup(l)) => self.cw_setup_cancelled(l),
                         _ => {
                             let msg = self.msg("common-cancelled");
                             self.say_closed(&msg, Verbosity::Normal, Importance::Routine);
@@ -1897,6 +1903,7 @@ impl App {
         effects.extend(self.voices_tick());
         effects.extend(self.dictation_tick());
         effects.extend(self.cw_keying_tick(now));
+        effects.extend(self.cw_setup_tick(now));
         effects.extend(self.device_lists_tick(now));
         effects.extend(self.batch_tick(now));
         effects.extend(self.audio_tick(now));
@@ -2130,6 +2137,7 @@ impl App {
             Some(ListKind::Recovery) => return self.answer_recovery(n),
             Some(ListKind::Library(l)) => return self.choose_library(&l, n),
             Some(ListKind::Voices) => return self.choose_voice_row(n),
+            Some(ListKind::CwSetup(l)) => return self.cw_setup_choose(l, n),
             Some(ListKind::Authoring(l)) => return self.choose_authoring(l, n),
             Some(ListKind::Study(l)) => return self.choose_study(l, n),
             Some(ListKind::Settings) => return self.choose_setting(n),
@@ -2326,6 +2334,12 @@ impl App {
         if self.session.is_none() && needs_document(a) {
             let open = self.key(ActionId::Open);
             let msg = self.msg_args("app-no-document-open", &args!["key" => open]);
+            self.tell(&msg);
+            return vec![Effect::Redraw];
+        }
+        // Setup never opens over a prompt (crate::cw_setup, R4).
+        if matches!(a, ActionId::CwSetupKey | ActionId::CwChooseInput) && self.mode.is_prompt() {
+            let msg = self.msg("cw-setup-prompt-first");
             self.tell(&msg);
             return vec![Effect::Redraw];
         }
@@ -2564,6 +2578,8 @@ impl App {
                 return self.cw_not_built_yet(a);
             }
             A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
+            A::CwSetupKey => return self.cw_setup_key_command(),
+            A::CwChooseInput => return self.cw_choose_input_command(),
             A::AcceptAllChanges => return self.decide_all(true, None),
             A::RejectAllChanges => return self.decide_all(false, None),
             A::AddComment => return self.prompt(PromptPurpose::CommentText),
@@ -2613,6 +2629,8 @@ impl App {
             A::DifficultWordsToggle => self.difficult_words_toggle(),
             A::BrailleViewToggle => self.braille_view_toggle(),
             A::BrailleGradeToggle => self.braille_grade_toggle(),
+            // Keying stays paused while setup is open (crate::cw_setup, R5).
+            A::CwKeying if self.cw_setup.run.is_some() => return self.cw_setup_keying_paused(),
             A::CwKeying => return self.cw_keying_toggle(),
             // The window's text size and font (the GUI handles them first).
             A::TextLarger

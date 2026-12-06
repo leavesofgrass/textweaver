@@ -853,6 +853,13 @@ actions! {
     CwMouseKeying = "cw_mouse_keying", Editing,
         "Turn Morse keying with the mouse buttons on or off",
         gui [], term [], shared [];
+    // Beta 7: used a few times in an installation's life, so no key.
+    CwSetupKey = "cw_setup_key", Editing,
+        "Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus",
+        gui [], term [], shared [];
+    CwChooseInput = "cw_choose_input", Editing,
+        "Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list",
+        gui [], term [], shared [];
 
     // View and help
     CyclePreviewFollow = "cycle_preview_follow", View,

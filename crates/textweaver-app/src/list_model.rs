@@ -618,7 +618,10 @@ impl App {
                         self.list_intro = None;
                     }
                     let mut view = ListModel::new(title.clone(), items.clone());
-                    if self.list == Some(crate::app::ListKind::Browse) {
+                    if matches!(
+                        self.list,
+                        Some(crate::app::ListKind::Browse | crate::app::ListKind::CwSetup(_))
+                    ) {
                         view = view.with_position_last();
                     }
                     if let Some((columns, descriptions)) = self.command_columns() {
@@ -675,6 +678,9 @@ impl App {
             return vec![Effect::Redraw];
         }
         if let Some(effects) = self.menu_list_key(key) {
+            return effects;
+        }
+        if let Some(effects) = self.cw_setup_list_key(key) {
             return effects;
         }
         if let Some(effects) = self.browse_list_key(key) {

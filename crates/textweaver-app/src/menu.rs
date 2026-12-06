@@ -715,6 +715,8 @@ impl MenuId {
                 Do(A::ReadingLevel),
                 Do(A::ReadingStatistics),
                 Sub(MenuId::CwPractice),
+                Do(A::CwSetupKey),
+                Do(A::CwChooseInput),
                 Sep,
                 Sub(MenuId::Sync),
                 Sub(MenuId::Live),

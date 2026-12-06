@@ -177,6 +177,36 @@ fn the_port_option_takes_an_identity_or_a_name() {
 }
 
 #[test]
+fn only_opens_exactly_the_named_inputs() {
+    let ports = [ctr2(), volt(), port("name#1:X", "X"), port("name#2:X", "X")];
+    let r = resolve(&MidiChoice::Only(vec!["ID-VOLT".into()]), &ports, false);
+    assert_eq!(r.open, vec![(volt(), MidiRole::Any)]);
+    assert_eq!(r.note, None);
+    // Two inputs of one name with no identity of their own: the saved
+    // form names neither for sure, so neither is opened.
+    let r = resolve(&MidiChoice::Only(vec!["name:X".into()]), &ports, true);
+    assert!(r.open.is_empty(), "{:?}", r.open);
+    // One twin named by its full identity: not opened, since its place in
+    // the listing is all that tells it from the other.
+    let r = resolve(&MidiChoice::Only(vec!["name#1:X".into()]), &ports, true);
+    assert!(r.open.is_empty(), "{:?}", r.open);
+    // Both twins named: both opened.
+    let both = vec!["name#1:X".into(), "name#2:X".into()];
+    let r = resolve(&MidiChoice::Only(both), &ports, true);
+    assert_eq!(r.open.len(), 2);
+    // A saved form that names one input only is that input.
+    let one = [ctr2(), port("name:Y", "Y")];
+    let r = resolve(&MidiChoice::Only(vec!["name:Y".into()]), &one, true);
+    assert_eq!(r.open.len(), 1);
+    // A known adapter that is not named is not opened.
+    let r = resolve(&MidiChoice::Only(vec!["ID-GONE".into()]), &ports, false);
+    assert!(r.open.is_empty());
+    assert_eq!(r.note, Some(Unresolved::NoInputs));
+    let r = resolve(&MidiChoice::Only(Vec::new()), &ports, false);
+    assert_eq!(r.note, Some(Unresolved::NoInputs));
+}
+
+#[test]
 fn known_adapter_names() {
     for name in [
         "CTR2-MIDI",

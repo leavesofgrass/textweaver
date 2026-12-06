@@ -181,6 +181,7 @@ mod cw;
 mod cw_keying;
 pub mod cw_midi;
 mod cw_practice;
+mod cw_setup;
 pub mod cw_source;
 mod cw_typing;
 mod details_form;
@@ -296,7 +297,6 @@ pub use command::{
     CaretMove, Command, Confirm, DestructiveVerb, Effect, NoteCommand, PromptPurpose,
 };
 pub use command_list::CommandRow;
-pub use cw_keying::CwAdapterKey;
 pub use cw_typing::{CW_QUEUE_LIMIT, CwStep, CwTarget, CwTyped, FieldEdit, SharedCode};
 pub use dictation::DictationStatus;
 pub use export::{SubtitlePlan, subtitle_plan};

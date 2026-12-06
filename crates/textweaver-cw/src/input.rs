@@ -121,41 +121,6 @@ impl MidiMap {
     }
 }
 
-/// A key a keyboard adapter presses. Kept until the app's old key path
-/// goes (the sources spec's R58); new code uses [`KeyName`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AdapterKey {
-    /// Left Control (VBand and Vail adapters: dit).
-    LeftControl,
-    /// Right Control (dah).
-    RightControl,
-    /// The `[` key (TinyMIDI keyboard mode: dit).
-    LeftBracket,
-    /// The `]` key (dah).
-    RightBracket,
-}
-
-impl AdapterKey {
-    /// The contact the key is, with the paddles swapped when `swap`.
-    pub fn contact(self, swap: bool) -> Input {
-        let input = match self {
-            AdapterKey::LeftControl | AdapterKey::LeftBracket => Input::Dit,
-            AdapterKey::RightControl | AdapterKey::RightBracket => Input::Dah,
-        };
-        swapped(input, swap)
-    }
-
-    /// The same key by its name.
-    pub fn name(self) -> KeyName {
-        match self {
-            AdapterKey::LeftControl => KeyName::CONTROL_LEFT,
-            AdapterKey::RightControl => KeyName::CONTROL_RIGHT,
-            AdapterKey::LeftBracket => KeyName::BRACKET_LEFT,
-            AdapterKey::RightBracket => KeyName::BRACKET_RIGHT,
-        }
-    }
-}
-
 // The merge.
 
 /// The kinds of key source.

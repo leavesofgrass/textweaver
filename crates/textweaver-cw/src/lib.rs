@@ -53,8 +53,8 @@ pub mod training;
 
 pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, decode};
 pub use input::{
-    AdapterKey, ContactMerge, Expired, Held, KeyAdapter, KeyMap, KeyMods, KeyName, KeyNameError,
-    KeyPhase, KeyVerdict, MidiMap, MouseAdapter, MouseButton, PAIR_MS, PAIRS_TO_REFUSE, QUIET_MS,
+    ContactMerge, Expired, Held, KeyAdapter, KeyMap, KeyMods, KeyName, KeyNameError, KeyPhase,
+    KeyVerdict, MidiMap, MouseAdapter, MouseButton, PAIR_MS, PAIRS_TO_REFUSE, QUIET_MS,
     ReleaseJudge, Releases, SourceId, SourceKind, mouse_contact,
 };
 pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, ToneEdge};
