@@ -1103,3 +1103,56 @@ fn a_held_y_after_an_enter_that_opens_a_question_answers_nothing() {
     assert!(app.confirmation_pending(), "the held y answered nothing");
     assert_eq!(count(&said, "Yes needs the keyboard here."), 1);
 }
+
+#[test]
+fn a_keyed_prompt_text_keeps_the_run_and_a_keyboard_one_ends_it() {
+    let (mut app, _said) = rig(Settings::default(), false);
+    app.set_cw_frontend_fields(true);
+    let _ = app.cw_open_prompt(PromptPurpose::Find);
+    let r = app.cw_type_into_field(&CwTyped::Char('a'), "", 0..0, false);
+    assert_eq!(
+        r,
+        FieldEdit::Replace {
+            text: "a".into(),
+            caret: 1
+        }
+    );
+    // Given to the prompt model as a keyed step: the run goes on.
+    let _ = app.cw_prompt_text_keyed("a");
+    assert_eq!(prompt_text(&app), "a");
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "a", 1..1, false);
+    assert_eq!(
+        r,
+        FieldEdit::Replace {
+            text: String::new(),
+            caret: 0
+        }
+    );
+    let _ = app.cw_prompt_text_keyed("");
+    // The same text from the keyboard ends the run.
+    let _ = app.cw_type_into_field(&CwTyped::Char('b'), "", 0..0, false);
+    app.dispatch(Command::PromptKey(PromptKey::SetText("b".into())));
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "b", 1..1, false);
+    assert_eq!(r, FieldEdit::Nothing, "keyboard text is never erased");
+}
+
+#[test]
+fn a_keyboard_edit_back_to_the_same_text_ends_the_run() {
+    let (mut app, _said) = rig(Settings::default(), false);
+    app.set_cw_frontend_fields(true);
+    let r = app.cw_type_into_field(&CwTyped::Char('a'), "x", 1..1, false);
+    assert_eq!(
+        r,
+        FieldEdit::Replace {
+            text: "xa".into(),
+            caret: 2
+        }
+    );
+    // Typed and removed on the keyboard: the field is as before.
+    app.cw_field_edited();
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "xa", 2..2, false);
+    assert_eq!(r, FieldEdit::Nothing, "nothing keyed is left to erase");
+    // A prompt opened over nothing: the call does nothing.
+    assert!(app.cw_prompt_text_keyed("z").is_empty());
+    assert_eq!(prompt_text(&app), "");
+}

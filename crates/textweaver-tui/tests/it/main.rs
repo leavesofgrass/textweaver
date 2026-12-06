@@ -14,6 +14,7 @@ mod braille;
 mod braille_first;
 mod browse;
 mod cw_input_loop;
+mod cw_keyed_text;
 mod cw_sources;
 mod edit;
 mod ending;

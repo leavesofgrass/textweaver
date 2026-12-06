@@ -330,6 +330,10 @@ impl Tui {
         // The show key (F3) shows a secret field's text, and is named as
         // one opens.
         app.set_prompt_show_key(Some(textweaver_app::list_model::show_key()));
+        // Keyed Morse text: the reader draws the app core's prompts, lists
+        // and document on every redraw, and has no field of its own over
+        // them, so what the core types is what the screen shows.
+        app.set_cw_frontend_shows_text(true);
         let theme = Theme::from_theme(&app.reading_theme(), support);
         let theme_key = app.reading_theme_key();
         Tui {
@@ -450,8 +454,14 @@ impl Tui {
     /// Applies speech status and runs the app's housekeeping (autosave,
     /// periodic position saves); true when a redraw is due.
     pub fn tick(&mut self) -> bool {
+        self.tick_at(Instant::now())
+    }
+
+    /// [`tick`](Self::tick) at `now`: the event loop gives the clock's
+    /// time, tests a made one.
+    pub fn tick_at(&mut self, now: Instant) -> bool {
         let redraw = !self.app.poll_speech().is_empty();
-        let effects = self.app.tick(Instant::now());
+        let effects = self.app.tick(now);
         let more = !effects.is_empty();
         self.apply(effects);
         self.refresh_live_status();

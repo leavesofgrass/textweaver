@@ -8,6 +8,7 @@
 mod announcements;
 mod colors_dialog;
 mod cw_sources;
+mod cw_typing;
 mod dialogs;
 mod document_view;
 mod edit_mode;
