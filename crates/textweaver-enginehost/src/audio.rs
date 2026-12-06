@@ -124,6 +124,13 @@ pub fn set_output_device(id: Option<String>) {
     }
 }
 
+/// How many times the output device or its buffer size was chosen
+/// ([`set_output_device`], [`set_output_buffer_ms`]). A watcher that
+/// holds no player compares two readings.
+pub fn output_choice_changes() -> u64 {
+    OUTPUT_DEVICE_CHANGES.load(Ordering::Acquire)
+}
+
 /// The output device chosen with [`set_output_device`], if any.
 pub fn output_device() -> Option<String> {
     OUTPUT_DEVICE
@@ -440,9 +447,11 @@ impl Player {
     /// [`lost`](Self::lost).
     #[cfg(feature = "playback")]
     fn device(backend: BackendId, feed: Arc<Feed>, sample_rate: u32) -> Result<Self, SpeechError> {
-        Self::open_device(backend, sample_rate, move |rate| FeedSource {
-            reader: FeedReader::new(feed),
-            rate,
+        Self::open_device(backend, sample_rate, output_buffer_ms(), move |rate| {
+            FeedSource {
+                reader: FeedReader::new(feed),
+                rate,
+            }
         })
     }
 
@@ -458,16 +467,28 @@ impl Player {
         sample_rate: u32,
         next: impl FnMut() -> f32 + Send + 'static,
     ) -> Result<Self, SpeechError> {
+        Self::start_generator_buffered(backend, sample_rate, output_buffer_ms(), next)
+    }
+
+    /// [`start_generator`](Self::start_generator) with a buffer of
+    /// `buffer_ms` milliseconds for this output alone (0: the audio
+    /// library's own size). The process-wide size is neither read nor
+    /// changed.
+    pub fn start_generator_buffered(
+        backend: BackendId,
+        sample_rate: u32,
+        buffer_ms: u32,
+        next: impl FnMut() -> f32 + Send + 'static,
+    ) -> Result<Self, SpeechError> {
         #[cfg(feature = "playback")]
         {
-            Self::open_device(backend, sample_rate, move |rate| GeneratorSource {
-                next,
-                rate,
+            Self::open_device(backend, sample_rate, buffer_ms, move |rate| {
+                GeneratorSource { next, rate }
             })
         }
         #[cfg(not(feature = "playback"))]
         {
-            let _ = (sample_rate, next);
+            let _ = (sample_rate, buffer_ms, next);
             Err(SpeechError::Unavailable(
                 backend,
                 "built without the playback feature".into(),
@@ -476,11 +497,13 @@ impl Player {
     }
 
     /// Opens the device on its own thread with the source `make` builds,
-    /// and returns at once (see [`Player::device`]).
+    /// asking a buffer of `buffer_ms` milliseconds, and returns at once
+    /// (see [`Player::device`]).
     #[cfg(feature = "playback")]
     fn open_device<S: rodio::Source + Send + 'static>(
         backend: BackendId,
         sample_rate: u32,
+        buffer_ms: u32,
         make: impl FnOnce(rodio::SampleRate) -> S + Send + 'static,
     ) -> Result<Self, SpeechError> {
         let rate = std::num::NonZero::new(sample_rate)
@@ -491,7 +514,6 @@ impl Player {
         let underruns = Arc::new(AtomicU32::new(0));
         let choice = OUTPUT_DEVICE_CHANGES.load(Ordering::Acquire);
         let wanted = output_device();
-        let buffer_ms = output_buffer_ms();
         let on_error = device::on_error(backend, Arc::clone(&lost), Arc::clone(&underruns));
         std::thread::Builder::new()
             .name(format!("{backend}-audio-device"))
@@ -1001,6 +1023,8 @@ mod tests {
         );
         let after = OUTPUT_DEVICE_CHANGES.load(Ordering::Acquire);
         assert_eq!(after, before + 1);
+        // The count can be read by a watcher that holds no player.
+        assert_eq!(output_choice_changes(), after);
         // The same choice again is no change.
         set_output_device(Some("wasapi:{0.0.0.00000000}.{1234}".into()));
         assert_eq!(OUTPUT_DEVICE_CHANGES.load(Ordering::Acquire), after);
@@ -1022,6 +1046,20 @@ mod tests {
         assert!(device.choice_changed());
         set_output_device(None);
         assert_eq!(output_device(), None);
+    }
+
+    #[test]
+    fn the_engine_host_asks_no_exclusive_mode() {
+        // A tripwire for a later change: a mode that takes the sound
+        // device for one program alone would lock the screen reader off
+        // it. The needle is built in two halves so this test's own text
+        // does not hold it whole; the test's own name is taken out first.
+        let own_name = concat!("the_engine_host_asks_no_", "exclu", "sive_mode");
+        let source = include_str!("audio.rs")
+            .to_lowercase()
+            .replace(own_name, "");
+        let needle = concat!("exclu", "sive");
+        assert!(!source.contains(needle), "the audio code names {needle}");
     }
 
     #[test]
