@@ -78,7 +78,7 @@ cw-midi-choice-numbered = { $name }, { $n } of { $count }
 ## $error is the system's words, $seconds a time limit, $name a key name
 ## such as KeyZ, $source one of the cw-source-kind-* words.
 cw-source-keying-failed = CW keying cannot start: { $error } Turn keying off and on to try again.
-cw-source-held = { $source } held too long: stopped after { $seconds } seconds.
+cw-source-held = { $source } stopped: held { $seconds } seconds.
 cw-source-kind-keys = Keyboard key
 cw-source-kind-mouse = Mouse key
 cw-source-kind-midi = MIDI key
@@ -117,7 +117,7 @@ cw-decoder-spaces-off = Automatic spaces are off.
 ## $key and $palette are key names, $char a character, $name and $other
 ## cw-code-name-* words, $pair a pair of Shift signs.
 cw-typing-nowhere = Nothing here takes keyed text.
-cw-typing-nowhere-hint = Edit mode is { $key }. The command palette is { $palette }.
+cw-typing-nowhere-hint = Turn on edit mode with { $key }. Or open the command palette with { $palette }.
 cw-typing-secret = Secret field: type it on the keyboard.
 cw-typing-document-only = Keying types in the document only. The setting is Where CW keying types.
 cw-typing-enter-keyboard = Enter needs the keyboard here.

@@ -228,10 +228,51 @@ fn listed_ids(text: &str) -> Vec<&str> {
 /// 2026: English first, then a translation pass before each release, which
 /// `cargo xtask release` enforces). The list holds no id that is
 /// translated everywhere, none that English lacks, and is sorted.
+/// The line that starts the list's second part: ids whose English changed
+/// while every language kept its old translation, to redo in the pass.
+const CHANGED_HEADING: &str = "# Changed in English";
+
+/// The list's two parts: ids missing from a language, then (after
+/// [`CHANGED_HEADING`]) ids whose translations say the old English.
+fn list_parts(text: &str) -> (Vec<&str>, Vec<&str>) {
+    match text.find(CHANGED_HEADING) {
+        Some(at) => (listed_ids(&text[..at]), listed_ids(&text[at..])),
+        None => (listed_ids(text), Vec::new()),
+    }
+}
+
+/// The ids whose English changed are each in English and in every
+/// language (an id a language lacks belongs to the first part), each once,
+/// sorted.
+#[test]
+fn changed_english_is_listed_apart() {
+    let (_, changed) = list_parts(UNTRANSLATED);
+    assert!(
+        changed.windows(2).all(|w| w[0] < w[1]),
+        "the changed ids in locales/untranslated.txt are not sorted, or one is there twice"
+    );
+    let en = Catalog::english();
+    for id in &changed {
+        assert!(
+            en.has(id),
+            "locales/untranslated.txt: {id} is not in English"
+        );
+        for (tag, text) in BUILTIN {
+            let c = Catalog::parse(tag, text).unwrap();
+            assert!(
+                c.messages.contains_key(*id),
+                "locales/{tag} lacks {id}: list it in the first part"
+            );
+        }
+    }
+    let (a, b) = list_parts("x-a\n# Changed in English\ny-b\n");
+    assert_eq!((a, b), (vec!["x-a"], vec!["y-b"]));
+}
+
 #[test]
 fn built_in_translations_are_complete() {
     let en = Catalog::english();
-    let listed = listed_ids(UNTRANSLATED);
+    let listed = list_parts(UNTRANSLATED).0;
     assert!(
         listed.windows(2).all(|w| w[0] < w[1]),
         "locales/untranslated.txt is not sorted, or lists an id twice"
