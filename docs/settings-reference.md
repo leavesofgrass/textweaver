@@ -191,7 +191,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.cw.code_enter`: default `"dit dah dah dit dit dah"`. CW Enter code. The Morse code that acts as the Enter key. Write it as dit and dah, or as dots and dashes. Empty turns it off. Text. Syncs between computers.
 - `speech.cw.code_space`: default `"dah dah dit dit dah"`. CW Space code. The Morse code that types a space. Write it as dit and dah, or as dots and dashes. Empty turns it off. Text. Syncs between computers.
 - `speech.cw.code_escape`: default `"dah dah dit dah dit dit"`. CW Escape code. The Morse code that acts as the Escape key. Write it as dit and dah, or as dots and dashes. Empty turns it off. Text. Syncs between computers.
-- `speech.cw.code_palette`: default `"dit dit dah dit dah dit"`. CW palette code. The Morse code that opens the command palette. Write it as dit and dah, or as dots and dashes. Empty turns it off. Text. Syncs between computers.
+- `speech.cw.code_palette`: default `"dah dit dit dah dah dah"`. CW palette code. The Morse code that opens the command palette. Write it as dit and dah, or as dots and dashes. Empty turns it off. Text. Syncs between computers.
 - `speech.cw.code_shift_figures`: default `"3# 5% 6^ 7& 8*"`. CW Shift figures. What Shift types before a figure, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. Text. Syncs between computers.
 - `speech.cw.code_shift_signs`: default `` ",< .> /\ '` ([ )] -~ !|" ``. CW Shift signs. What Shift types before a sign, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. A letter after Shift is always its capital. Text. Syncs between computers.
 

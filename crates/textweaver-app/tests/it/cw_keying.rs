@@ -47,6 +47,8 @@ fn plain(settings: Settings, edit: bool) -> (App, Said) {
         ..AppConfig::for_tests()
     });
     app.open_document(doc, DocKey::untitled(1), "T".into());
+    // A frontend that shows the app core's text, as the terminal does.
+    app.set_cw_frontend_shows_text(true);
     if edit {
         app.dispatch(Command::Action(ActionId::ToggleEditMode));
         assert!(app.is_editing());
@@ -316,6 +318,25 @@ fn the_error_sign_erases_the_word_keyed() {
         "{}",
         app.status_text()
     );
+}
+
+/// Keying turned off in the middle of a character: the character under
+/// way is decoded and spoken, never dropped and never typed late.
+#[test]
+fn keying_off_speaks_the_character_under_way() {
+    let (mut app, said) = rig(straight(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-.", Instant::now());
+    // No pass after it ends the letter: C is still under way.
+    app.tick(end + ms(U / 2));
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    assert_eq!(text(&app), "Log:\n", "nothing typed after keying ends");
+    let plain: Vec<String> = texts(&said)
+        .into_iter()
+        .map(|t| t.replace(['\u{2068}', '\u{2069}'], ""))
+        .collect();
+    assert!(plain.iter().any(|t| t == "c not typed."), "{plain:?}");
 }
 
 /// The sidetone's pitch is its own setting, beside the sidetone switch,
@@ -643,7 +664,9 @@ fn keyed_text_with_nowhere_to_go_is_said_once_a_run() {
     let nowhere = |s: &Said| {
         texts(s)
             .iter()
-            .filter(|t| t.starts_with("Nothing here takes keyed text. Turn on edit mode with"))
+            // Said with "CW keying on" when keying starts where nothing
+            // takes text, or by itself on the first keyed character.
+            .filter(|t| t.contains("Nothing here takes keyed text. Turn on edit mode with"))
             .count()
     };
     act(&mut app, ActionId::CwKeying);

@@ -103,6 +103,18 @@ impl KeyingCore {
         std::mem::take(&mut self.out)
     }
 
+    /// Keying ends at `now_ms`: as [`KeyingCore::reset`], but the tones
+    /// of the character under way are decoded as one character now, not
+    /// forgotten. A tone still on is cut short and not counted.
+    pub fn finish(&mut self, now_ms: f64) {
+        self.keyer.advance(now_ms);
+        self.settle();
+        self.keyer.reset(now_ms);
+        self.edges.extend(self.keyer.take_edges());
+        self.decoder.finish();
+        self.out.extend(self.decoder.take());
+    }
+
     /// Lets go of everything at `now_ms`. The tone's off edge goes to the
     /// sidetone, not to the decoder: a tone cut short is not something the
     /// operator keyed. The character under way is forgotten; what was

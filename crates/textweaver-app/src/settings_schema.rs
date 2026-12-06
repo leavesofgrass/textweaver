@@ -2952,24 +2952,6 @@ fn own_key_fault(name: &str) -> Option<&'static str> {
 /// removes the ids its code then says.
 #[cfg(test)]
 pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
-    // Typing (task 2.3).
-    "cw-code-bad-pair",
-    "cw-code-name-backspace",
-    "cw-code-name-enter",
-    "cw-code-name-escape",
-    "cw-code-name-palette",
-    "cw-code-name-shift",
-    "cw-code-name-space",
-    "cw-code-no-pair",
-    "cw-code-shift-mark",
-    "cw-code-taken",
-    "cw-code-twice",
-    "cw-typing-close-first",
-    "cw-typing-document-only",
-    "cw-typing-enter-keyboard",
-    "cw-typing-secret",
-    "cw-typing-text-only",
-    "cw-typing-yes-keyboard",
     // Practice (task 3.1).
     "cw-char-ampersand",
     "cw-char-apostrophe",

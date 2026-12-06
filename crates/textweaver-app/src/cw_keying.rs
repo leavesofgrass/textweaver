@@ -41,9 +41,8 @@ use std::time::{Duration, Instant};
 
 use textweaver_a11y::{Announcer, Priority};
 use textweaver_aids::{Rsvp, WordTrack};
-use textweaver_core::CharRange;
 use textweaver_cw::{
-    AdapterKey, Decoded, DecoderOptions, Input, KeyMods, KeyPhase, KeyVerdict, Keyed, KeyerMode,
+    AdapterKey, Decoded, DecoderOptions, Input, KeyMods, KeyPhase, KeyVerdict, KeyerMode,
     KeyerOptions, KeyingCore, MidiMap,
 };
 use textweaver_engines::cw::{Sidetone, SidetoneStatus};
@@ -166,6 +165,10 @@ impl KeyingLoop {
             out.push(FromKeyer::Source(SourceStatus::HeldTooLong(e.kind)));
         }
         self.core.advance(now);
+        if stop {
+            // The character under way is decoded, not forgotten.
+            self.core.finish(now);
+        }
         let mut tone = *lock(&self.shared.tone);
         for edge in self.core.take_edges() {
             if let Some(s) = &self.sidetone {
@@ -301,16 +304,10 @@ pub(crate) struct Keying {
     /// The text keyed, for the status line and RSVP (the newest
     /// [`KEPT_CHARS`]).
     shown: String,
-    /// The word being keyed, as typed, and the one before it with the
-    /// space after it, for the error sign.
-    word: String,
-    previous: String,
     /// The status line was given the newest text.
     shown_dirty: bool,
     /// RSVP shows the words keyed.
     rsvp: Option<Rsvp>,
-    /// A keyed character had nowhere to go in this run, and it was said.
-    said_nowhere: bool,
 }
 
 impl std::fmt::Debug for Keying {
@@ -318,6 +315,37 @@ impl std::fmt::Debug for Keying {
         f.debug_struct("Keying")
             .field("shown", &self.shown)
             .finish_non_exhaustive()
+    }
+}
+
+impl Keying {
+    /// Keying ends: every source opens what it holds, the loop runs its
+    /// last pass (the character under way is decoded as it stands, not
+    /// forgotten), and what was decoded and not yet applied is given back.
+    fn finish(&mut self) -> Vec<Decoded> {
+        let now = Instant::now();
+        self.keys.release_all(now);
+        self.mouse.release_all(now);
+        self.midi_sources.clear(now);
+        let _ = self.shared.to_keyer.send(ToKeyer::Stop);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        if let Some(s) = self.stepped.as_mut() {
+            let messages: Vec<ToKeyer> = s.rx.try_iter().collect();
+            // No clock: the pass runs at the latest time it was given.
+            let pass = s.lp.pass(messages, f64::NAN);
+            for o in pass.out {
+                let _ = self.out.send(o);
+            }
+        }
+        self.from_keyer
+            .try_iter()
+            .filter_map(|f| match f {
+                FromKeyer::Decoded(d) => Some(d),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -508,11 +536,15 @@ impl App {
     /// Taken keys and buttons stay taken, so their releases are taken
     /// too. False when keying was off.
     fn cw_keying_end(&mut self) -> bool {
-        let Some(k) = self.cw_keying.take() else {
+        let Some(mut k) = self.cw_keying.take() else {
             return false;
         };
+        let left = k.finish();
         drop(k);
         let _ = self.cw_sources_follow(Instant::now());
+        // Nothing keyed is lost in silence: what was decoded and not yet
+        // typed, the character under way included, is spoken.
+        self.cw_typing_end(left);
         true
     }
 
@@ -614,11 +646,8 @@ impl App {
             midi_tag: 0,
             out,
             shown: String::new(),
-            word: String::new(),
-            previous: String::new(),
             shown_dirty: false,
             rsvp: None,
-            said_nowhere: false,
         });
         // Every contact starts open: a key already down keys only when
         // pressed again.
@@ -626,6 +655,7 @@ impl App {
         let frontend = self.cw_input.frontend();
         let keys = self.cw_key_choice();
         self.cw_input.mouse_wanted = self.settings.speech.cw.mouse_keying;
+        let nowhere = self.cw_typing_start(!quiet);
         if !quiet {
             let mut parts = vec![self.cw_keying_on_part()];
             parts.extend(self.keyer_parts());
@@ -637,8 +667,10 @@ impl App {
             } else if self.cw_mouse_unrouted() {
                 parts.push(self.msg("cw-mouse-not-routed"));
             }
+            parts.extend(nowhere);
             let msg = parts.join(" ");
             self.tell(&msg);
+            self.cw_say_code_problems();
         }
         for (id, name) in &keys.faults {
             let msg = self.msg_args(id, &args!["name" => name.as_str()]);
@@ -819,6 +851,7 @@ impl App {
     /// sidetone switch and its low delay switch the next time keying
     /// turns on).
     pub(crate) fn cw_keying_settings_changed(&mut self) {
+        self.cw_codes_changed();
         let now = Instant::now();
         let options = keyer_options(&self.settings);
         let decoder = decoder_options(&self.settings);
@@ -1061,17 +1094,25 @@ impl App {
             return Vec::new();
         }
         self.cw_keying_step(now);
+        self.cw_typing_clock(now);
         let got: Vec<FromKeyer> = self
             .cw_keying
             .as_ref()
             .map(|k| k.from_keyer.try_iter().collect())
             .unwrap_or_default();
-        if got.is_empty() {
+        if got.is_empty() && !self.cw_typing_waits() {
             return Vec::new();
         }
+        // What waited for this tick goes first, then each new value, to
+        // the router (crate::cw_typing).
+        let mut effects = self.cw_typing_resume();
         for g in got {
             match g {
-                FromKeyer::Decoded(d) => self.cw_keyed(d),
+                FromKeyer::Decoded(d) => {
+                    if !self.cw_before_router(&d) {
+                        effects.extend(self.cw_decoded(d));
+                    }
+                }
                 FromKeyer::Midi(tag, status) => {
                     let live = self.cw_keying.as_ref().is_some_and(|k| k.midi_tag == tag);
                     if live {
@@ -1084,43 +1125,18 @@ impl App {
                 FromKeyer::Sidetone(status) => self.cw_sidetone_status(status),
             }
         }
+        self.cw_typing_after_tick();
         self.show_keyed_line();
-        vec![Effect::Redraw]
+        effects.push(Effect::Redraw);
+        effects
     }
 
-    /// One decoded character or word space: typed, and kept for the
-    /// status line.
-    fn cw_keyed(&mut self, d: Decoded) {
-        let typed: String = match d {
-            Decoded::Char(Keyed::Text(t)) => t.to_owned(),
-            Decoded::Char(Keyed::Paragraph) => "\n\n".to_owned(),
-            Decoded::WordSpace => {
-                let after_paragraph = self
-                    .cw_keying
-                    .as_ref()
-                    .is_some_and(|k| k.word.is_empty() || k.word.ends_with('\n'));
-                if after_paragraph {
-                    return;
-                }
-                " ".to_owned()
-            }
-            Decoded::Char(Keyed::Error) => return self.cw_erase_word(),
-            Decoded::Char(Keyed::Unknown(_)) => {
-                let msg = self.msg("cw-keying-unknown");
-                self.tell(&msg);
-                return;
-            }
-        };
-        if !self.cw_type(&typed) {
-            self.cw_nowhere();
-            return;
-        }
+    /// After keyed text landed in any place (crate::cw_typing): `shown`
+    /// joins the keyed line and RSVP. An empty `shown` only asks for the
+    /// line again (Shift began or ended).
+    pub(crate) fn cw_landed(&mut self, shown: &str) {
         let Some(k) = self.cw_keying.as_mut() else {
             return;
-        };
-        let shown = match d {
-            Decoded::Char(Keyed::Paragraph) => " <BT> ",
-            _ => typed.as_str(),
         };
         k.shown.push_str(shown);
         let n = k.shown.chars().count();
@@ -1128,101 +1144,36 @@ impl App {
             let cut = k.shown.len() - newest(&k.shown, KEPT_CHARS).len();
             k.shown.drain(..cut);
         }
-        if typed == " " || typed.ends_with('\n') {
-            k.word.push_str(&typed);
-            k.previous = std::mem::take(&mut k.word);
-        } else {
-            k.word.push_str(&typed);
-        }
         k.shown_dirty = true;
     }
 
-    /// A keyed character had nowhere to go (no editor): said once a run,
-    /// so a keyed letter is never dropped in silence. The typing task
-    /// (2.3) refines where keyed text goes.
-    fn cw_nowhere(&mut self) {
+    /// Keyed text was erased: the keyed line loses `gone` from its end.
+    pub(crate) fn cw_unlanded(&mut self, gone: &str) {
         let Some(k) = self.cw_keying.as_mut() else {
             return;
         };
-        if std::mem::replace(&mut k.said_nowhere, true) {
-            return;
+        if let Some(rest) = k.shown.strip_suffix(gone) {
+            let keep = rest.len();
+            k.shown.truncate(keep);
+        } else if let Some(rest) = k.shown.trim_end().strip_suffix(gone.trim()) {
+            let keep = rest.len();
+            k.shown.truncate(keep);
         }
-        let edit = self.key(ActionId::ToggleEditMode);
-        let palette = self.key(ActionId::CommandPalette);
-        let msg = format!(
-            "{} {}",
-            self.msg("cw-typing-nowhere"),
-            self.msg_args(
-                "cw-typing-nowhere-hint",
-                &args!["key" => edit, "palette" => palette]
-            )
-        );
-        self.tell(&msg);
-    }
-
-    /// Types `text` at the cursor, as typing does (one undo step with the
-    /// typing around it). False when there is no editor.
-    fn cw_type(&mut self, text: &str) -> bool {
-        let Some(range) = self.edit.as_ref().and_then(|e| {
-            let sel = e.session.editor()?.selection();
-            Some(if sel.anchor <= sel.head {
-                CharRange::new(sel.anchor, sel.head)
-            } else {
-                CharRange::new(sel.head, sel.anchor)
-            })
-        }) else {
-            return false;
-        };
-        self.replace_range(range, text);
-        true
-    }
-
-    /// The error sign: the word being keyed is erased, or, between
-    /// words, the word before and its space; only text keying typed, and
-    /// only while it is still just before the cursor.
-    fn cw_erase_word(&mut self) {
-        let Some(k) = self.cw_keying.as_mut() else {
-            return;
-        };
-        let gone = if k.word.is_empty() {
-            std::mem::take(&mut k.previous)
-        } else {
-            std::mem::take(&mut k.word)
-        };
-        let n = gone.chars().count();
-        let at_caret = self.edit.as_ref().and_then(|e| {
-            let ed = e.session.editor()?;
-            let caret = ed.selection().head;
-            let start = caret.0.checked_sub(n)?;
-            let text = ed.text().slice(start..caret.0).to_string();
-            (text == gone).then_some(CharRange::new(textweaver_core::CharPos(start), caret))
-        });
-        let shown = gone.trim().to_owned();
-        match at_caret {
-            Some(range) if n > 0 => {
-                self.replace_range(range, "");
-                if let Some(k) = self.cw_keying.as_mut() {
-                    if let Some(rest) = k.shown.trim_end().strip_suffix(shown.as_str()) {
-                        let keep = rest.len();
-                        k.shown.truncate(keep);
-                    }
-                    k.shown_dirty = true;
-                }
-                let msg = self.msg_args("cw-keying-erased", &args!["text" => shown]);
-                self.tell(&msg);
-            }
-            _ => {
-                let msg = self.msg("cw-keying-nothing-erased");
-                self.tell(&msg);
-            }
-        }
+        k.shown_dirty = true;
     }
 
     /// The status line while keying: "CW:" and the newest characters
     /// keyed, in at most 40 cells. Shown, not said, for the Braille
     /// display. RSVP follows the word being keyed.
-    fn show_keyed_line(&mut self) {
+    pub(crate) fn show_keyed_line(&mut self) {
         let settings = (&self.settings.reading_aids.rsvp).into();
+        // While Shift waits, the line ends with its mark, the only sign on
+        // the Braille display that Shift was taken.
+        let mark = if self.cw_shift_waiting() {
+            self.msg("cw-code-shift-mark")
+        } else {
+            String::new()
+        };
         let Some(k) = self.cw_keying.as_mut() else {
             return;
         };
@@ -1234,8 +1185,10 @@ impl App {
         }
         let shown = k.shown.clone();
         let label = self.msg_args("cw-sending", &args!["text" => ""]);
-        let room = STATUS_CELLS.saturating_sub(label.trim_end().chars().count() + 1);
-        let line = self.msg_args("cw-sending", &args!["text" => newest(&shown, room.max(8))]);
+        let room = STATUS_CELLS
+            .saturating_sub(label.trim_end().chars().count() + 1 + mark.chars().count());
+        let text = format!("{}{mark}", newest(&shown, room.max(8)));
+        let line = self.msg_args("cw-sending", &args!["text" => text]);
         let line = self.screen_text(&line);
         self.status.announce(&line, Priority::Polite);
     }

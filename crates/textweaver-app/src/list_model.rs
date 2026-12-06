@@ -959,6 +959,44 @@ impl App {
         vec![Effect::Redraw]
     }
 
+    /// A character keyed in Morse code, for the prompt open: inserted at
+    /// the caret with no echo, since the sidetone is the feedback. False
+    /// when no prompt is open.
+    pub(crate) fn prompt_keyed_char(&mut self, c: char) -> bool {
+        let Some(mb) = self.prompt_model.as_mut() else {
+            return false;
+        };
+        if c.is_control() {
+            return false;
+        }
+        mb.insert(c);
+        mb.candidate = None;
+        mb.candidate_from_empty = false;
+        true
+    }
+
+    /// The Backspace code or the error sign in the prompt open: when the
+    /// text before the caret ends with `keyed`, that many characters are
+    /// removed with no echo. False, and nothing removed, otherwise.
+    pub(crate) fn prompt_keyed_erase(&mut self, keyed: &str) -> bool {
+        let Some(mb) = self.prompt_model.as_mut() else {
+            return false;
+        };
+        let n = keyed.chars().count();
+        if n == 0 || n > mb.caret {
+            return false;
+        }
+        let before: String = mb.text[mb.caret - n..mb.caret].iter().collect();
+        if before != keyed {
+            return false;
+        }
+        mb.text.drain(mb.caret - n..mb.caret);
+        mb.caret -= n;
+        mb.candidate = None;
+        mb.candidate_from_empty = false;
+        true
+    }
+
     /// The show key ([`PromptKey::ToggleShown`]): a secret field's text
     /// shown as typed, or hidden again, and said in words. The text and
     /// the caret stay; anything but a secret field does nothing.

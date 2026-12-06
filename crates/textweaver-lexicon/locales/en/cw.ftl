@@ -49,6 +49,7 @@ cw-keying-no-sidetone = No sidetone: { $error } Keying goes on without it; use y
 cw-keying-unknown = Not a Morse character.
 cw-keying-erased = Error sign: { $text } erased.
 cw-keying-nothing-erased = Error sign: nothing keyed to erase.
+cw-keying-nothing-to-backspace = Backspace: nothing keyed to erase.
 cw-keying-rsvp-on = RSVP shows the words you key.
 
 ## Beta 7: the MIDI input keying listens to, chosen in Settings or found
@@ -130,7 +131,10 @@ cw-decoder-spaces-off = Automatic spaces are off.
 ## cw-code-name-* words, $pair a pair of Shift signs.
 cw-typing-nowhere = Nothing here takes keyed text.
 cw-typing-nowhere-hint = Turn on edit mode with { $key }. Or open the command palette with { $palette }.
-cw-typing-secret = Secret field: type it on the keyboard.
+cw-typing-secret = Keyed text not taken: secret field. Type it on the keyboard.
+## $text is what was keyed and not typed, said at the end of the word.
+cw-typing-not-typed = { $text } not typed.
+cw-typing-code-unused = { $name } code not used here.
 cw-typing-document-only = Keying types in the document only. The setting is Where CW keying types.
 cw-typing-enter-keyboard = Enter needs the keyboard here.
 cw-typing-close-first = Close this first, then open the palette.

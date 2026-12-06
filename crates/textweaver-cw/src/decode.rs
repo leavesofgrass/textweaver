@@ -445,6 +445,25 @@ impl Decoder {
         std::mem::take(&mut self.out)
     }
 
+    /// Keying ends: the tones of the character under way are decoded as
+    /// one character now, without waiting for its gap (a tone still on
+    /// is not counted). Then the decoder is idle, as after
+    /// [`Decoder::clear`], keeping what was decoded for [`Decoder::take`].
+    pub fn finish(&mut self) {
+        if !self.pending.is_empty() {
+            let pattern: String = self
+                .pending
+                .drain(..)
+                .map(|l| if l < self.boundary_ms { '.' } else { '-' })
+                .collect();
+            self.out.push(Decoded::Char(decode(&pattern)));
+        }
+        self.pending.clear();
+        self.on_since = None;
+        self.off_since = None;
+        self.in_word = false;
+    }
+
     /// Forgets the character under way (keying stopped); the speed
     /// learned stays.
     pub fn clear(&mut self) {
@@ -614,6 +633,23 @@ mod tests {
         d.advance(360.0);
         assert_eq!(d.take(), [Decoded::WordSpace]);
         assert_eq!(d.next_deadline(), None);
+    }
+
+    #[test]
+    fn finish_decodes_the_character_under_way() {
+        let mut d = Decoder::new(20);
+        d.tone(true, 0.0);
+        d.tone(false, 60.0);
+        d.tone(true, 120.0);
+        d.tone(false, 300.0);
+        // Its gap has not ended, and a third tone is still on.
+        d.tone(true, 360.0);
+        d.finish();
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("a"))]);
+        assert_eq!(d.next_deadline(), None);
+        // Nothing under way: nothing given.
+        d.finish();
+        assert!(d.take().is_empty());
     }
 
     #[test]

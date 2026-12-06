@@ -359,9 +359,9 @@ pub const CW_CODE_ENTER: &str = "dit dah dah dit dit dah";
 pub const CW_CODE_SPACE: &str = "dah dah dit dit dah";
 /// The default Morse code of the Escape code: dah dah dit dah dit dit (QI).
 pub const CW_CODE_ESCAPE: &str = "dah dah dit dah dit dit";
-/// The default Morse code of the command palette code: dit dit dah dit dah
-/// dit (FN).
-pub const CW_CODE_PALETTE: &str = "dit dit dah dit dah dit";
+/// The default Morse code of the command palette code: dah dit dit dah dah
+/// dah (DO), the Backspace code and one more dah.
+pub const CW_CODE_PALETTE: &str = "dah dit dit dah dah dah";
 /// The default Shift pairs for figures: the character keyed, then the
 /// sign typed, as a US keyboard types them with Shift.
 pub const CW_SHIFT_FIGURES: &str = "3# 5% 6^ 7& 8*";
@@ -763,47 +763,6 @@ mod empty_is_none {
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
 pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
-    // Typing (task 2.3).
-    (
-        "cw.typing_in",
-        "not wired yet, beta 7 task 2.3: where keyed text goes",
-    ),
-    (
-        "cw.extended_codes",
-        "not wired yet, beta 7 task 2.3: the editing codes",
-    ),
-    (
-        "cw.code_shift",
-        "not wired yet, beta 7 task 2.3: the Shift code",
-    ),
-    (
-        "cw.code_backspace",
-        "not wired yet, beta 7 task 2.3: the Backspace code",
-    ),
-    (
-        "cw.code_enter",
-        "not wired yet, beta 7 task 2.3: the Enter code",
-    ),
-    (
-        "cw.code_space",
-        "not wired yet, beta 7 task 2.3: the Space code",
-    ),
-    (
-        "cw.code_escape",
-        "not wired yet, beta 7 task 2.3: the Escape code",
-    ),
-    (
-        "cw.code_palette",
-        "not wired yet, beta 7 task 2.3: the palette code",
-    ),
-    (
-        "cw.code_shift_figures",
-        "not wired yet, beta 7 task 2.3: Shift's figure pairs",
-    ),
-    (
-        "cw.code_shift_signs",
-        "not wired yet, beta 7 task 2.3: Shift's sign pairs",
-    ),
     // Practice (task 3.1).
     (
         "cw.practice_mode",

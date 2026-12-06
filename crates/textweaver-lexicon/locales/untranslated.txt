@@ -98,6 +98,7 @@ cw-keyer-status
 cw-keyer-status-straight
 cw-keying-midi-failed
 cw-keying-no-midi
+cw-keying-nothing-to-backspace
 cw-keys-now-brackets
 cw-keys-now-control
 cw-keys-now-control-brackets
@@ -219,8 +220,10 @@ cw-tree-start
 cw-tree-start-last
 cw-tree-title
 cw-typing-close-first
+cw-typing-code-unused
 cw-typing-document-only
 cw-typing-enter-keyboard
+cw-typing-not-typed
 cw-typing-nowhere
 cw-typing-nowhere-hint
 cw-typing-secret
