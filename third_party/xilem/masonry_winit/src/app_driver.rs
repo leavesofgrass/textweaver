@@ -146,9 +146,9 @@ pub trait AppDriver {
     /// [`RawInput::Focus`]. The default hands everything on.
     fn on_raw_input(
         &mut self,
-        window_id: WindowId,
-        ctx: &mut DriverCtx<'_>,
-        input: RawInput<'_>,
+        _window_id: WindowId,
+        _ctx: &mut DriverCtx<'_>,
+        _input: RawInput<'_>,
     ) -> bool {
         false
     }

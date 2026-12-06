@@ -75,10 +75,11 @@ textweaver's own fixes, each small, each a candidate for its own pull request:
     - Status: Still needed (checked Friday, November 13, 2026).
 
 23. `masonry_winit`: the app driver sees each key, pointer event and focus change before the widgets (beta 7, Morse keying). `AppDriver` gains `on_raw_input`, with a default that hands everything on; it takes a `RawInput`: `Key` (the driver may change the event's modifiers), `Pointer` or `Focus`. `handle_window_event` calls it for a key or pointer event before the paste chord's test and before the widgets, and for a focus change before `WindowFocusChange`; when it returns true, the widgets never see a key or pointer event. textweaver keys Morse code from chosen keys and mouse buttons with the focus anywhere, a prompt's field included, which takes a character key before any ancestor could see it; and it lets every key and mouse contact go when the window loses the focus. The appended part of `textweaver.patch` holds it.
+    - Status: Still needed (added Sunday, December 6, 2026). textweaver's own; upstream has no hook before the widgets.
 
 ## Upstream status
 
-Checked against upstream main on Friday, November 13, 2026 (`gh api`, read only): main is 11 commits past the vendored revision, at "Remove `vello` as direct dep (#1851)", Tuesday, November 3, 2026. Of the 22 numbered changes above, 20 are still needed and 2 are upstream in a different form (8 and 14); none is upstream as it is.
+Checked against upstream main on Friday, November 13, 2026 (`gh api`, read only): main is 11 commits past the vendored revision, at "Remove `vello` as direct dep (#1851)", Tuesday, November 3, 2026. Of the 22 numbered changes above (change 23 came later), 20 are still needed and 2 are upstream in a different form (8 and 14); none is upstream as it is.
 
 Pull request [#1864](https://github.com/linebender/xilem/pull/1864), "Upgrade AccessKit and Parley", read on Friday, November 13, 2026: open, not a draft, one commit, last updated Sunday, November 8, 2026, and blocked from merging (GitHub's merge state "blocked"). It moves to AccessKit 0.25.2, accesskit_winit 0.34.2, accesskit_consumer 0.39.2 and Parley 0.12.0, and updates the screenshots for Parley's layout changes. When it lands, changes 1 to 4 and 11 can be dropped at the catch-up, and 4 and 14 redone against the new Parley.
 
