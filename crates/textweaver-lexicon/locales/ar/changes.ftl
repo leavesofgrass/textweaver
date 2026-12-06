@@ -6,6 +6,7 @@ prompt-comment-text = التعليق
 prompt-github-token = رمز GitHub لمصدر المكونات، Enter للتخطي
 prompt-import-cards = استيراد بطاقات الدراسة من حزمة Anki
 prompt-cw-copy = اكتب ما سمعته
+prompt-cw-send = أرسل ما هو معروض
 changes-title = التغييرات والتعليقات
 changes-intro =
     { $n ->

@@ -324,6 +324,51 @@ pub const CW_PRACTICE_GROUPS: (u8, u8) = (1, 50);
 /// The longest wait before a practice group is sent, in milliseconds.
 pub const CW_PRACTICE_DELAY_MS: u16 = 5000;
 
+/// The shortest and longest rest of the key that ends a sending turn, in
+/// milliseconds (`[speech.cw] practice_send_pause_ms`).
+pub const CW_PRACTICE_SEND_PAUSE_MS: (u16, u16) = (1000, 10_000);
+
+/// The fastest keying speed, in words per minute (`[speech.cw]
+/// keying_wpm`): a unit of 20 ms, the shortest the decoder believes. The
+/// slowest is [`CW_MIN_WPM`]. Equal to `textweaver_cw::MAX_KEYING_WPM`.
+pub const CW_MAX_KEYING_WPM: u16 = 60;
+
+/// The lowest and highest keyer weighting, in percent (`[speech.cw]
+/// keyer_weight`); 50 is standard.
+pub const CW_WEIGHT_RANGE: (u8, u8) = (25, 75);
+
+/// The shortest and longest silence that types a space when keying, in
+/// units (`[speech.cw] word_gap`); 5 is standard.
+pub const CW_WORD_GAP_RANGE: (u8, u8) = (4, 20);
+
+/// The most elements in one of textweaver's own editing codes
+/// (`[speech.cw] code_*`).
+pub const CW_CODE_MAX_ELEMENTS: usize = 9;
+
+/// The most pairs in each of the two Shift pair lists (`[speech.cw]
+/// code_shift_figures` and `code_shift_signs`).
+pub const CW_SHIFT_PAIRS_MAX: usize = 24;
+
+/// The default Morse code of the Shift code: dit dah dah dah dit (WN).
+pub const CW_CODE_SHIFT: &str = "dit dah dah dah dit";
+/// The default Morse code of the Backspace code: dah dit dit dah dah (XT).
+pub const CW_CODE_BACKSPACE: &str = "dah dit dit dah dah";
+/// The default Morse code of the Enter code: dit dah dah dit dit dah (PA).
+pub const CW_CODE_ENTER: &str = "dit dah dah dit dit dah";
+/// The default Morse code of the Space code: dah dah dit dit dah (GA).
+pub const CW_CODE_SPACE: &str = "dah dah dit dit dah";
+/// The default Morse code of the Escape code: dah dah dit dah dit dit (QI).
+pub const CW_CODE_ESCAPE: &str = "dah dah dit dah dit dit";
+/// The default Morse code of the command palette code: dit dit dah dit dah
+/// dit (FN).
+pub const CW_CODE_PALETTE: &str = "dit dit dah dit dah dit";
+/// The default Shift pairs for figures: the character keyed, then the
+/// sign typed, as a US keyboard types them with Shift.
+pub const CW_SHIFT_FIGURES: &str = "3# 5% 6^ 7& 8*";
+/// The default Shift pairs for signs: the character keyed, then the sign
+/// typed, the nearest relative Morse lacks.
+pub const CW_SHIFT_SIGNS: &str = r",< .> /\ '` ([ )] -~ !|";
+
 /// `[speech.cw]`: CW (Morse code). The speeds and the tone apply to the
 /// next sentence sent; the rate keys change the character speed while CW
 /// is the engine, and the effective speed with it in proportion.
@@ -350,6 +395,23 @@ pub struct CwSettings {
     pub status_line: bool,
     /// Keying: how a paddle's contacts become dits and dahs.
     pub keyer: CwKeyer,
+    /// Keying: the keyer runs at the character speed, `wpm`; off, at
+    /// `keying_wpm`. See [`CwSettings::keying_speed`].
+    pub keying_follows: bool,
+    /// Keying: the keyer's speed in words per minute, 5 to 60, when it
+    /// does not follow the character speed.
+    pub keying_wpm: u16,
+    /// Keying: dot and dash memory, a paddle tapped during an element or
+    /// the silence after it is sent next.
+    pub keyer_memory: bool,
+    /// Keying: how much of a dit and its silence is tone, in percent, 25
+    /// to 75; 50 is standard.
+    pub keyer_weight: u8,
+    /// Keying: a silence of `word_gap` units types a space.
+    pub auto_space: bool,
+    /// Keying: the silence, in units of the decoder's speed, that types a
+    /// space, 4 to 20; 5 is standard.
+    pub word_gap: u8,
     /// Keying: dit and dah swapped, for every key adapter.
     pub swap_paddles: bool,
     /// Keying: the tone sounds while the key is down.
@@ -357,6 +419,17 @@ pub struct CwSettings {
     /// Keying: the sidetone's pitch in hertz, 200 to 1500, apart from the
     /// pitch of sent Morse (`tone_hz`); both are 600 by default.
     pub sidetone_hz: u16,
+    /// Keying: the keyboard keys that act as a Morse key.
+    pub keys_preset: CwKeys,
+    /// Keying: the dit key when `keys_preset` is `custom`, by its W3C UI
+    /// Events `code` name (`BracketLeft`), or `none`. Kept as typed.
+    pub keys_dit: String,
+    /// Keying: the dah key when `keys_preset` is `custom`.
+    pub keys_dah: String,
+    /// Keying: the straight key when `keys_preset` is `custom`.
+    pub keys_straight: String,
+    /// Keying: the mouse buttons act as a Morse key while keying is on.
+    pub mouse_keying: bool,
     /// Keying: the MIDI note of the dit contact, 0 to 127.
     pub dit_note: u8,
     /// Keying: the MIDI note of the dah contact, 0 to 127.
@@ -365,11 +438,35 @@ pub struct CwSettings {
     pub straight_note: u8,
     /// Keying: the MIDI channel listened to, 1 to 16, or 0 for any.
     pub midi_channel: u8,
-    /// Keying: the chosen MIDI input's identity; empty for automatic.
+    /// Keying: the chosen MIDI input's identity; empty for automatic, and
+    /// [`CW_MIDI_OFF`] for no MIDI input at all.
     pub midi_input: String,
     /// Keying: the chosen MIDI input's name, kept to find it again when
     /// its identity changes. Written with `midi_input`, not by hand.
     pub midi_input_name: String,
+    /// Keying: where keyed text is typed.
+    pub typing_in: CwTypingIn,
+    /// Keying: textweaver's own codes for editing (the `code_*` settings)
+    /// are Morse characters.
+    pub extended_codes: bool,
+    /// Keying: the Shift code, as dits and dahs in words; empty is off.
+    pub code_shift: String,
+    /// Keying: the Backspace code; empty is off.
+    pub code_backspace: String,
+    /// Keying: the Enter code; empty is off.
+    pub code_enter: String,
+    /// Keying: the Space code; empty is off.
+    pub code_space: String,
+    /// Keying: the Escape code; empty is off.
+    pub code_escape: String,
+    /// Keying: the command palette code; empty is off.
+    pub code_palette: String,
+    /// Keying: what Shift types before a figure, as pairs of two
+    /// characters (the one keyed, the sign typed) with a space between.
+    pub code_shift_figures: String,
+    /// Keying: what Shift types before a sign, pairs as in
+    /// `code_shift_figures`.
+    pub code_shift_signs: String,
     /// Practice: the score, in percent of a round, that adds the next
     /// Koch character (50 to 100; 90 is the Koch method's usual mark).
     pub practice_threshold: u8,
@@ -381,9 +478,69 @@ pub struct CwSettings {
     /// Practice: the quiet before a group is sent, in milliseconds (0 to
     /// 5000), after the time spoken messages are expected to take.
     pub practice_delay_ms: u16,
+    /// Practice: copy what is sent, or send what is shown.
+    pub practice_mode: CwPracticeMode,
+    /// Practice: characters missed lately come up more often.
+    pub practice_weighting: bool,
+    /// Practice: the rest of the key, in milliseconds (1000 to 10000),
+    /// that ends a sending turn.
+    pub practice_send_pause_ms: u16,
+    /// The code tree: a move sounds the code of the new place.
+    pub tree_sound: bool,
+    /// The code tree: only the characters of the Koch lesson are shown.
+    pub tree_lesson_only: bool,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: toml::Table,
+}
+
+/// `[speech.cw] midi_input` for no MIDI input: keying listens to none.
+pub const CW_MIDI_OFF: &str = "off";
+
+impl CwSettings {
+    /// The speed the keyer runs at, in words per minute: `wpm` when the
+    /// keying follows the character speed, else `keying_wpm`.
+    pub fn keying_speed(&self) -> u16 {
+        if self.keying_follows {
+            self.wpm
+        } else {
+            self.keying_wpm
+        }
+    }
+
+    /// True when keying listens to no MIDI input (`midi_input` is
+    /// [`CW_MIDI_OFF`]).
+    pub fn midi_off(&self) -> bool {
+        self.midi_input.trim() == CW_MIDI_OFF
+    }
+}
+
+/// A Morse code written as dits and dahs, in words ("dit dah") or as dots
+/// and dashes (".-"), in any case, spaces free: the code in words, lower
+/// case, one space between; `None` when it is not one to
+/// [`CW_CODE_MAX_ELEMENTS`] elements. An empty text is `Some("")`, a code
+/// turned off.
+pub fn cw_code_in_words(text: &str) -> Option<String> {
+    let mut elements: Vec<&str> = Vec::new();
+    for token in text.split_whitespace() {
+        if token.eq_ignore_ascii_case("dit") {
+            elements.push("dit");
+        } else if token.eq_ignore_ascii_case("dah") {
+            elements.push("dah");
+        } else if token.chars().all(|c| c == '.' || c == '-') {
+            elements.extend(token.chars().map(|c| if c == '.' { "dit" } else { "dah" }));
+        } else {
+            return None;
+        }
+    }
+    (elements.len() <= CW_CODE_MAX_ELEMENTS).then(|| elements.join(" "))
+}
+
+/// True when `text` is a list of Shift pairs: items of exactly two
+/// characters with spaces between, at most [`CW_SHIFT_PAIRS_MAX`].
+pub fn cw_shift_pairs_shaped(text: &str) -> bool {
+    let items: Vec<&str> = text.split_whitespace().collect();
+    items.len() <= CW_SHIFT_PAIRS_MAX && items.iter().all(|i| i.chars().count() == 2)
 }
 
 impl Default for CwSettings {
@@ -396,9 +553,20 @@ impl Default for CwSettings {
             prosigns: true,
             status_line: true,
             keyer: CwKeyer::default(),
+            keying_follows: true,
+            keying_wpm: 20,
+            keyer_memory: true,
+            keyer_weight: 50,
+            auto_space: true,
+            word_gap: 5,
             swap_paddles: false,
             sidetone: true,
             sidetone_hz: 600,
+            keys_preset: CwKeys::default(),
+            keys_dit: "BracketLeft".into(),
+            keys_dah: "BracketRight".into(),
+            keys_straight: "none".into(),
+            mouse_keying: false,
             // The N6ARA TinyMIDI's and the CTR2 MIDI's documented notes.
             dit_note: 20,
             dah_note: 21,
@@ -406,10 +574,25 @@ impl Default for CwSettings {
             midi_channel: 0,
             midi_input: String::new(),
             midi_input_name: String::new(),
+            typing_in: CwTypingIn::default(),
+            extended_codes: true,
+            code_shift: CW_CODE_SHIFT.into(),
+            code_backspace: CW_CODE_BACKSPACE.into(),
+            code_enter: CW_CODE_ENTER.into(),
+            code_space: CW_CODE_SPACE.into(),
+            code_escape: CW_CODE_ESCAPE.into(),
+            code_palette: CW_CODE_PALETTE.into(),
+            code_shift_figures: CW_SHIFT_FIGURES.into(),
+            code_shift_signs: CW_SHIFT_SIGNS.into(),
             practice_threshold: 90,
             practice_group: 5,
             practice_groups: 10,
             practice_delay_ms: 1000,
+            practice_mode: CwPracticeMode::default(),
+            practice_weighting: true,
+            practice_send_pause_ms: 3000,
+            tree_sound: true,
+            tree_lesson_only: false,
             extra: toml::Table::new(),
         }
     }
@@ -429,6 +612,57 @@ pub enum CwKeyer {
     IambicA,
     /// No keyer: either contact keys the tone, as a straight key.
     Straight,
+    /// Ultimatic: with both paddles held, the one pressed last is sent.
+    Ultimatic,
+    /// Single lever: the paddle pressed first is sent; the other waits
+    /// until it is let go.
+    SingleLever,
+    /// Bug: the dit paddle sends timed dits, the dah paddle keys the tone
+    /// by hand.
+    Bug,
+}
+
+/// `[speech.cw] keys_preset`: the keyboard keys that act as a Morse key
+/// while keying is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwKeys {
+    /// Left Control and the left bracket are the dit, Right Control and
+    /// the right bracket the dah. The default.
+    #[default]
+    ControlAndBrackets,
+    /// The two Control keys only.
+    Control,
+    /// The two bracket keys only.
+    Brackets,
+    /// The keys named in `keys_dit`, `keys_dah` and `keys_straight`.
+    Custom,
+    /// No keyboard key is a Morse key.
+    Off,
+}
+
+/// `[speech.cw] typing_in`: where Morse code from a key is typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwTypingIn {
+    /// The document in edit mode, prompts, the find box, the command
+    /// palette, list filters and practice answers. The default.
+    #[default]
+    Everywhere,
+    /// The document in edit mode, and practice answers.
+    Document,
+}
+
+/// `[speech.cw] practice_mode`: how a practice round is answered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwPracticeMode {
+    /// A group is sent; the learner types or keys what they heard. The
+    /// default.
+    #[default]
+    Copy,
+    /// A group is shown; the learner keys it.
+    Send,
 }
 
 /// The rate and pitch a voice was last used at (`[speech.voice_params]`).
@@ -2714,8 +2948,95 @@ impl Settings {
                 *text = trimmed.to_owned();
             }
         }
-        if cw.midi_input.is_empty() {
+        if cw.midi_input.is_empty() || cw.midi_input == CW_MIDI_OFF {
             cw.midi_input_name.clear();
+        }
+        if !(CW_MIN_WPM..=CW_MAX_KEYING_WPM).contains(&cw.keying_wpm) {
+            let c = cw.keying_wpm.clamp(CW_MIN_WPM, CW_MAX_KEYING_WPM);
+            fix(
+                "speech.cw.keying_wpm".into(),
+                format!(
+                    "{} is outside {CW_MIN_WPM} to {CW_MAX_KEYING_WPM} words per minute",
+                    cw.keying_wpm
+                ),
+                c.to_string(),
+            );
+            cw.keying_wpm = c;
+        }
+        for (key, value, (lo, hi), unit) in [
+            (
+                "keyer_weight",
+                &mut cw.keyer_weight,
+                CW_WEIGHT_RANGE,
+                "percent",
+            ),
+            ("word_gap", &mut cw.word_gap, CW_WORD_GAP_RANGE, "units"),
+        ] {
+            if !(lo..=hi).contains(value) {
+                let c = (*value).clamp(lo, hi);
+                fix(
+                    format!("speech.cw.{key}"),
+                    format!("{value} is outside {lo} to {hi} {unit}"),
+                    c.to_string(),
+                );
+                *value = c;
+            }
+        }
+        // textweaver's own editing codes: kept in words; one that is not
+        // dits and dahs goes back to its default.
+        for (key, code, default) in [
+            ("code_shift", &mut cw.code_shift, CW_CODE_SHIFT),
+            ("code_backspace", &mut cw.code_backspace, CW_CODE_BACKSPACE),
+            ("code_enter", &mut cw.code_enter, CW_CODE_ENTER),
+            ("code_space", &mut cw.code_space, CW_CODE_SPACE),
+            ("code_escape", &mut cw.code_escape, CW_CODE_ESCAPE),
+            ("code_palette", &mut cw.code_palette, CW_CODE_PALETTE),
+        ] {
+            match cw_code_in_words(code) {
+                Some(words) => {
+                    if words != *code {
+                        *code = words;
+                    }
+                }
+                None => {
+                    fix(
+                        format!("speech.cw.{key}"),
+                        format!("{code:?} is not dits and dahs"),
+                        default.to_owned(),
+                    );
+                    *code = default.to_owned();
+                }
+            }
+        }
+        for (key, pairs, default) in [
+            (
+                "code_shift_figures",
+                &mut cw.code_shift_figures,
+                CW_SHIFT_FIGURES,
+            ),
+            ("code_shift_signs", &mut cw.code_shift_signs, CW_SHIFT_SIGNS),
+        ] {
+            if !cw_shift_pairs_shaped(pairs) {
+                fix(
+                    format!("speech.cw.{key}"),
+                    format!("{pairs:?} is not up to {CW_SHIFT_PAIRS_MAX} pairs of two characters"),
+                    default.to_owned(),
+                );
+                *pairs = default.to_owned();
+            }
+        }
+        let (lo, hi) = CW_PRACTICE_SEND_PAUSE_MS;
+        if !(lo..=hi).contains(&cw.practice_send_pause_ms) {
+            let c = cw.practice_send_pause_ms.clamp(lo, hi);
+            fix(
+                "speech.cw.practice_send_pause_ms".into(),
+                format!(
+                    "{} is outside {lo} to {hi} milliseconds",
+                    cw.practice_send_pause_ms
+                ),
+                c.to_string(),
+            );
+            cw.practice_send_pause_ms = c;
         }
         for (key, value, (lo, hi), unit) in [
             (
@@ -4490,6 +4811,115 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.sidetone_hz, 200);
         let (s, _) = Settings::from_table("[speech.cw]\nsidetone_hz = 4000\n".parse().unwrap());
         assert_eq!(s.speech.cw.sidetone_hz, 1500);
+    }
+
+    /// `[speech.cw] keying_follows` and `keying_wpm` (beta 7, the keyer
+    /// spec's R30): an old file loads as following at 20; 3 becomes 5 and
+    /// 90 becomes 60, each said; the speed in use follows the switch.
+    #[test]
+    fn keying_speed_values_are_corrected() {
+        let (s, w) = Settings::from_table("[speech.cw]\nwpm = 25\n".parse().unwrap());
+        assert!(w.is_empty(), "{w:?}");
+        assert!(s.speech.cw.keying_follows);
+        assert_eq!(s.speech.cw.keying_wpm, 20);
+        assert_eq!(s.speech.cw.keying_speed(), 25);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\nkeying_follows = false\nkeying_wpm = 3\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            w,
+            ["speech.cw.keying_wpm 3 is outside 5 to 60 words per minute; using 5"]
+        );
+        assert_eq!(s.speech.cw.keying_speed(), 5);
+        let (s, _) = Settings::from_table("[speech.cw]\nkeying_wpm = 90\n".parse().unwrap());
+        assert_eq!(s.speech.cw.keying_wpm, CW_MAX_KEYING_WPM);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\nkeyer_weight = 90\nword_gap = 2\nkeyer = \"single_lever\"\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            w,
+            [
+                "speech.cw.keyer_weight 90 is outside 25 to 75 percent; using 75",
+                "speech.cw.word_gap 2 is outside 4 to 20 units; using 4",
+            ]
+        );
+        assert_eq!(s.speech.cw.keyer, CwKeyer::SingleLever);
+    }
+
+    /// `[speech.cw] code_*` and the Shift pairs (beta 7, the typing
+    /// spec's T55): a bad code or pair list goes back to its default with
+    /// a line; a good code is kept in words; an empty code is kept (off).
+    #[test]
+    fn cw_codes_and_pairs_keep_their_shape() {
+        let d = CwSettings::default();
+        assert_eq!(d.code_enter, "dit dah dah dit dit dah");
+        assert!(cw_shift_pairs_shaped(&d.code_shift_signs));
+        assert_eq!(d.code_shift_signs.split_whitespace().count(), 8);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\ncode_backspace = \"-..-- \"\ncode_space = \"\"\n\
+             code_shift = \"DIT dah Dah dah dit\"\ncode_enter = \"dit hello\"\n\
+             code_escape = \"dit dit dit dit dit dit dit dit dit dit\"\n\
+             code_shift_figures = \"3# 55%\"\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(s.speech.cw.code_backspace, "dah dit dit dah dah");
+        assert_eq!(s.speech.cw.code_space, "");
+        assert_eq!(s.speech.cw.code_shift, "dit dah dah dah dit");
+        assert_eq!(s.speech.cw.code_enter, CW_CODE_ENTER);
+        assert_eq!(s.speech.cw.code_escape, CW_CODE_ESCAPE);
+        assert_eq!(s.speech.cw.code_shift_figures, CW_SHIFT_FIGURES);
+        assert_eq!(w.len(), 3, "{w:?}");
+        assert!(
+            w[0].starts_with("speech.cw.code_enter \"dit hello\" is not dits and dahs; using dit"),
+            "{w:?}"
+        );
+        assert!(w[2].starts_with("speech.cw.code_shift_figures"), "{w:?}");
+        assert_eq!(cw_code_in_words(". - ."), Some("dit dah dit".into()));
+        assert_eq!(cw_code_in_words("dit-dah"), None);
+        assert!(!cw_shift_pairs_shaped("ab cde"));
+        assert!(cw_shift_pairs_shaped(""));
+    }
+
+    /// `[speech.cw] midi_input = "off"` keeps no name, and the new keys
+    /// load with today's defaults from an old file.
+    #[test]
+    fn new_keying_settings_load_with_their_defaults() {
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\nmidi_input = \" off \"\nmidi_input_name = \"CTR2-MIDI\"\n"
+                .parse()
+                .unwrap(),
+        );
+        assert!(w.is_empty(), "{w:?}");
+        assert!(s.speech.cw.midi_off());
+        assert_eq!(s.speech.cw.midi_input_name, "");
+        let cw = &s.speech.cw;
+        assert_eq!(cw.keys_preset, CwKeys::ControlAndBrackets);
+        assert_eq!(
+            (cw.keys_dit.as_str(), cw.keys_dah.as_str()),
+            ("BracketLeft", "BracketRight")
+        );
+        assert!(!cw.mouse_keying && cw.extended_codes && cw.auto_space && cw.keyer_memory);
+        assert_eq!(cw.typing_in, CwTypingIn::Everywhere);
+        assert_eq!(cw.practice_mode, CwPracticeMode::Copy);
+        assert_eq!(cw.practice_send_pause_ms, 3000);
+        assert!(cw.tree_sound && !cw.tree_lesson_only);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\npractice_send_pause_ms = 200\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            w,
+            [
+                "speech.cw.practice_send_pause_ms 200 is outside 1000 to 10000 milliseconds; using 1000"
+            ]
+        );
+        assert_eq!(s.speech.cw.practice_send_pause_ms, 1000);
     }
 
     /// `[interface] rtl` and `[speech] voices_by_language` (W4d): `auto`

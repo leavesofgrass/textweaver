@@ -434,6 +434,7 @@ impl MenuId {
                 Do(A::Dictate),
                 Do(A::PauseDictation),
                 Do(A::CwKeying),
+                Do(A::CwMouseKeying),
             ],
             MenuId::Find => &[
                 Do(A::Find),
@@ -740,8 +741,14 @@ impl MenuId {
                 Do(A::CwPracticeKoch),
                 Do(A::CwPracticeCharacters),
                 Do(A::CwPracticeWords),
+                Do(A::CwPracticeCallsigns),
+                Do(A::CwPracticeDocument),
+                Sep,
+                Do(A::CwPracticeMode),
                 Sep,
                 Do(A::CwPracticeProgress),
+                Sep,
+                Do(A::CwTree),
             ],
             MenuId::Sync => &[
                 Do(A::SyncSetup),
@@ -1114,6 +1121,18 @@ impl App {
             .iter()
             .find(|(a, _, _)| *a == action)
             .map(|(_, _, h)| *h)
+    }
+
+    /// Beta 7's Morse commands whose features later steps build (mouse
+    /// keying, sending practice, call signs, document words, the code
+    /// tree): each is named and in its menu, and until then says in words
+    /// that it is not built yet. Each builder replaces its arm in
+    /// `run_action`.
+    pub(crate) fn cw_not_built_yet(&mut self, action: ActionId) -> Vec<Effect> {
+        let name = action_name(self.cat(), action);
+        let msg = self.msg_args("cw-not-built-yet", &args!["name" => name]);
+        self.tell(&msg);
+        vec![Effect::Redraw]
     }
 
     /// Runs a command registered with [`register_handler`](Self::register_handler),

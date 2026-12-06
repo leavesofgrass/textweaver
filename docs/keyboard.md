@@ -248,10 +248,14 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Cycle the speed presets (skim, normal, study, slow) | `F8` | `F8` | `F8` | `cycle_speed_preset` |
 | Choose a voice | `Alt+V`, `Ctrl+Alt+V` | `Ctrl+Alt+V` | `Cmd+Option+V` | `choose_voice` |
 | Restart speech with the current settings (after the speech engine stopped working) | `Shift+F8` | `Shift+F8` | `Shift+F8` | `restart_speech` |
-| Morse code practice, Koch method: copy groups of the characters learned so far | palette | palette | palette | `cw_practice_koch` |
-| Morse code practice: copy groups of random characters | palette | palette | palette | `cw_practice_characters` |
-| Morse code practice: copy random words | palette | palette | palette | `cw_practice_words` |
+| Morse code practice, Koch method: groups of the characters learned so far | palette | palette | palette | `cw_practice_koch` |
+| Morse code practice: groups of random characters | palette | palette | palette | `cw_practice_characters` |
+| Morse code practice: random words | palette | palette | palette | `cw_practice_words` |
+| Morse code practice: made-up call signs | palette | palette | palette | `cw_practice_callsigns` |
+| Morse code practice: words from the open document, or from the selection | palette | palette | palette | `cw_practice_document` |
+| Morse code practice: switch between copying what is sent and sending what is shown | palette | palette | palette | `cw_practice_mode` |
 | Say the Morse code practice progress: the Koch lesson and the latest scores | palette | palette | palette | `cw_practice_progress` |
+| Morse code tree: walk the codes by key, hear them, and find a character | palette | palette | palette | `cw_tree` |
 | Cycle how much textweaver says: low, normal, high | `Alt+Shift+V` | `Alt+Shift+V` | `Cmd+Option+Shift+V` | `cycle_verbosity` |
 | Cycle how much punctuation is spoken: none, some, all | `Alt+Shift+N` | `Alt+Shift+N` | `Cmd+Option+Shift+N` | `cycle_punctuation` |
 
@@ -413,7 +417,8 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Start or stop dictation: spoken words are typed at the cursor in edit mode | `Ctrl+Shift+F9` | `Ctrl+Shift+F9` | `Cmd+Shift+F9` | `dictate` |
 | Pause the microphone while dictating, keeping the session and the words so far, or resume it | `Alt+Shift+F9` | `Alt+Shift+F9` | `Option+Shift+F9` | `pause_dictation` |
 | Download the dictation model chosen in the settings, after saying its size and license | palette | palette | palette | `download_dictation_model` |
-| Turn CW keying on or off: Morse code from a key or paddle is typed at the cursor in edit mode | `Alt+Shift+F11` | `Alt+Shift+F11` | `Option+Shift+F11` | `cw_keying` |
+| Turn CW keying on or off: Morse code from a key or paddle is typed where the keyboard would type | `Alt+Shift+F11` | `Alt+Shift+F11` | `Option+Shift+F11` | `cw_keying` |
+| Turn Morse keying with the mouse buttons on or off | palette | palette | palette | `cw_mouse_keying` |
 
 ## View and help
 
@@ -629,10 +634,14 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | List this note's links to notes that don't exist | `unresolved_links` |
 | List the tags in this note; Enter lists the notes in the vault with that tag | `note_tags` |
 | List every tag in the vault with how many notes carry it; Enter lists those notes | `vault_tags` |
-| Morse code practice, Koch method: copy groups of the characters learned so far | `cw_practice_koch` |
-| Morse code practice: copy groups of random characters | `cw_practice_characters` |
-| Morse code practice: copy random words | `cw_practice_words` |
+| Morse code practice, Koch method: groups of the characters learned so far | `cw_practice_koch` |
+| Morse code practice: groups of random characters | `cw_practice_characters` |
+| Morse code practice: random words | `cw_practice_words` |
+| Morse code practice: made-up call signs | `cw_practice_callsigns` |
+| Morse code practice: words from the open document, or from the selection | `cw_practice_document` |
+| Morse code practice: switch between copying what is sent and sending what is shown | `cw_practice_mode` |
 | Say the Morse code practice progress: the Koch lesson and the latest scores | `cw_practice_progress` |
+| Morse code tree: walk the codes by key, hear them, and find a character | `cw_tree` |
 | Choose how Find and Replace match: case, whole words, regular expression, across lines | `search_options` |
 | Highlight the selection or the sentence with a name chosen from the highlight palette | `highlight_as` |
 | Write the highlights of one name as a Markdown list | `collect_highlights` |
@@ -700,6 +709,7 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | Check the citations: how many there are, and which keys are not in your library | `check_citations` |
 | Import references from a BibTeX, RIS, or CSL-JSON file into your library | `import_references` |
 | Download the dictation model chosen in the settings, after saying its size and license | `download_dictation_model` |
+| Turn Morse keying with the mouse buttons on or off | `cw_mouse_keying` |
 | Choose what the browser preview follows: nothing, each save, or your typing | `cycle_preview_follow` |
 | Show the original braille of the page at the cursor, in a BRF file read as print | `show_original_braille` |
 | Show or hide the header, the bar of Open, Font, Settings and Commands | `toggle_header` |

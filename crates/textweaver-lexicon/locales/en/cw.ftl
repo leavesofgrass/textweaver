@@ -37,14 +37,14 @@ cw-char-question = question mark
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = CW keying on. Key Morse code to type it at the cursor; { $key } turns keying off.
+cw-keying-on = CW keying on. Key Morse code to type.
 cw-keying-off = CW keying off.
 cw-keying-ended = CW keying off, because edit mode ended.
 cw-keying-needs-edit = CW keying types in edit mode. Turn on edit mode first, with { $key }.
 cw-keying-listening = CW keying: listening to { $name }.
 cw-keying-midi-failed = Cannot open { $name }: { $error }. Stopped after { $seconds } seconds. Turn keying off and on to try again.
-cw-keying-no-midi = No MIDI inputs. Keying will listen when one is connected. Keyboard adapters work in the { -brand } app.
-cw-keying-midi-not-in-build = MIDI is not in this version of { -brand }. Keyboard adapters work in the { -brand } app.
+cw-keying-no-midi = No MIDI inputs. Keying will listen when one is connected.
+cw-keying-midi-not-in-build = MIDI is not in this version of { -brand }.
 cw-keying-no-sidetone = No sidetone: { $error } Keying goes on without it; use your adapter's or radio's sidetone.
 cw-keying-unknown = Not a Morse character.
 cw-keying-erased = Error sign: { $text } erased.
@@ -73,3 +73,173 @@ cw-midi-no-thread = MIDI keying could not start: { $error }. Turn keying off and
 cw-midi-choice-not-connected = not connected, { $name }
 # A label in the settings list: one of several inputs that share a name.
 cw-midi-choice-numbered = { $name }, { $n } of { $count }
+
+## Beta 7: what keys Morse code (keyboard keys, mouse buttons, MIDI).
+## $error is the system's words, $seconds a time limit, $name a key name
+## such as KeyZ, $source one of the cw-source-kind-* words.
+cw-source-keying-failed = CW keying cannot start: { $error } Turn keying off and on to try again.
+cw-source-held = { $source } held too long: stopped after { $seconds } seconds.
+cw-source-kind-keys = Keyboard key
+cw-source-kind-mouse = Mouse key
+cw-source-kind-midi = MIDI key
+cw-source-kind-controller = Controller key
+cw-source-kind-serial = Serial key
+cw-keys-unknown = Morse key not known: { $name }. Use a name such as KeyZ or Space.
+cw-keys-refused = Morse key refused: { $name }. That key is needed for something else.
+cw-keys-shared = Morse key chosen twice: { $name }. It keys the first of dit, dah, straight.
+cw-keys-terminal-unproven = Terminal keys not proven yet. Press a Morse key to try them.
+cw-keys-terminal-all = Keyboard keys can key in this terminal.
+cw-keys-terminal-none = Keys cannot key here: this terminal sends no real key releases. Use mouse buttons or a MIDI key.
+cw-keys-terminal-control = Control keys cannot key in a terminal. Choose the bracket keys in Settings.
+# The words of the settings row "Keying now", joined by a comma and a space.
+cw-source-now-off = off
+cw-source-now-none = no key
+cw-keys-now-control-brackets = Control, brackets
+cw-keys-now-control = Control
+cw-keys-now-brackets = brackets
+cw-keys-now-custom = own keys
+# $keys is one of the cw-keys-now-* words.
+cw-keys-now-unproven = { $keys } not proven
+cw-mouse-now = mouse
+cw-mouse-on = Mouse keying on. Left button dit, right dah, middle straight key.
+cw-mouse-on-swapped = Mouse keying on. Right button dit, left dah, middle straight key.
+cw-mouse-set = Mouse keying is set. It starts with CW keying.
+cw-mouse-off = Mouse keying off. The mouse works as usual.
+cw-mouse-terminal-failed = Mouse keying fails in this terminal: { $error } Key with a MIDI key or the bracket keys.
+
+## Beta 7: the keyer, said when keying turns on. $keyer is a keyer's name,
+## as the settings list shows it.
+cw-keyer-status = Keyer: { $keyer }, { $wpm } words per minute.
+cw-keyer-status-straight = Keyer: straight key.
+cw-decoder-spaces-off = Automatic spaces are off.
+
+## Beta 7: where keyed Morse code is typed, and the codes for editing.
+## $key and $palette are key names, $char a character, $name and $other
+## cw-code-name-* words, $pair a pair of Shift signs.
+cw-typing-nowhere = Nothing here takes keyed text.
+cw-typing-nowhere-hint = Edit mode is { $key }. The command palette is { $palette }.
+cw-typing-secret = Secret field: type it on the keyboard.
+cw-typing-document-only = Keying types in the document only. The setting is Where CW keying types.
+cw-typing-enter-keyboard = Enter needs the keyboard here.
+cw-typing-close-first = Close this first, then open the palette.
+cw-typing-yes-keyboard = Yes needs the keyboard here. Key N for no.
+cw-typing-text-only = Enter and Escape codes are off here. Rest the key, or press Enter.
+# Not said: it ends the keyed line while Shift waits.
+cw-code-shift-mark = <shift>
+cw-code-no-pair = No Shift sign for { $char }
+cw-code-taken = { $name } code not used: it is a Morse character.
+cw-code-twice = { $name } code not used: { $other } has the same code.
+cw-code-bad-pair = Shift pair { $pair } not used: a pair is the sign keyed, then the sign typed.
+cw-code-name-shift = Shift
+cw-code-name-backspace = Backspace
+cw-code-name-enter = Enter
+cw-code-name-space = Space
+cw-code-name-escape = Escape
+cw-code-name-palette = Command palette
+
+## Beta 7: practice by sending, call signs, document words, and the record
+## of misses. $text is a group, $n and $groups numbers, $sent, $typed and
+## $keyed characters, $chars a list of characters, $file a file name.
+cw-practice-mode-send = Practice by sending: key what is shown.
+cw-practice-mode-copy = Practice by copying: type what you hear.
+cw-practice-sending = Sending.
+cw-practice-keying-on = CW keying on for this round.
+cw-practice-send = Send: { $text }. Group { $n } of { $groups }.
+cw-practice-send-again = Again. Send: { $text }. Group { $n } of { $groups }.
+cw-practice-send-score = { $correct } of { $total }. Missed: { $missed }. You keyed: { $keyed }.
+cw-practice-send-wrong = { $sent } keyed as { $typed }
+cw-practice-send-missing = { $sent } not keyed
+cw-practice-send-waiting = Nothing keyed yet. Key the group, or press Escape to stop.
+cw-practice-keying-lost = Practice stopped: CW keying went off.
+cw-practice-no-keying = Could not start sending practice: CW keying did not turn on. Start again when the key is ready.
+cw-practice-callsigns-start =
+    { $groups ->
+        [one] Call signs, 1 group.
+       *[other] Call signs, { $groups } groups.
+    }
+cw-practice-document-start =
+    { $groups ->
+        [one] Document words, 1 group.
+       *[other] Document words, { $groups } groups.
+    }
+cw-practice-selection-start =
+    { $groups ->
+        [one] Selected words, 1 group.
+       *[other] Selected words, { $groups } groups.
+    }
+cw-practice-no-document = No document is open. Open one, then start this practice again.
+cw-practice-few-words = Too few words to practice: { $count }, and { $needed } are needed. Only words of plain letters and figures count.
+cw-practice-set-aside = Practice progress was damaged. It starts again, and the old file is kept as { $file }.
+cw-practice-read-failed = Could not read practice progress: { $error } This session's practice is not saved.
+cw-practice-save-failed = Could not save practice progress: { $error } Finish another round to try again.
+cw-practice-weak-copy = Missed most when copying: { $chars }.
+cw-practice-weak-send = Missed most when sending: { $chars }.
+cw-practice-prompt-closed = Practice stopped: its prompt closed.
+cw-practice-idle = Practice stopped: nothing keyed for { $minutes } minutes.
+cw-char-colon = colon
+cw-char-apostrophe = apostrophe
+cw-char-hyphen = hyphen
+cw-char-open-bracket = open bracket
+cw-char-close-bracket = close bracket
+cw-char-quote = quote
+cw-char-plus = plus
+cw-char-at = at sign
+cw-char-exclamation = exclamation mark
+cw-char-ampersand = ampersand
+cw-char-semicolon = semicolon
+cw-char-underscore = underscore
+cw-char-dollar = dollar sign
+cw-char-prosign = prosign
+
+## Beta 7: the Morse code tree. $count and $lesson are numbers, $name a
+## character's or place's name, $code a code in words (dah dit dah), $char
+## a typed character, $a and $b two names.
+cw-tree-title = Morse code tree
+cw-tree-open = Morse code tree, { $count } codes.
+cw-tree-open-lesson = Morse code tree, lesson { $lesson }: { $count } shown.
+cw-tree-keys-1 = Bracket keys: dit and dah. Left: back.
+cw-tree-keys-2 = Home: start. Any character: find it.
+cw-tree-dit = dit
+cw-tree-dah = dah
+cw-tree-row-keying-off = Keying: off
+cw-tree-row-keying-on = Keying: on
+cw-tree-find-later = { $name } is not in this lesson.
+cw-tree-practice-running = Stop practice first, with Escape.
+cw-tree-name-not-code = not a code
+cw-tree-node = { $name }. { $code }.
+cw-tree-empty = Empty. { $code }.
+cw-tree-later = Not in this lesson. { $code }.
+cw-tree-start = Start. No code yet.
+cw-tree-start-last = Start. Last keyed: { $name }.
+cw-tree-row-dit = Dit: { $name }
+cw-tree-row-dah = Dah: { $name }
+cw-tree-row-back = Back: { $name }
+cw-tree-row-no-dit = Dit: no branch
+cw-tree-row-no-dah = Dah: no branch
+cw-tree-row-no-back = Back: none, this is the start
+cw-tree-row-all = Show: all { $count } codes
+cw-tree-row-lesson = Show: lesson { $lesson }, { $count } characters
+cw-tree-name-empty = empty
+cw-tree-name-start = the start
+cw-tree-name-later = not in this lesson
+cw-tree-name-exclamation = exclamation
+cw-tree-name-dollar = dollar
+cw-tree-or = { $a } or { $b }
+cw-tree-no-dit = No dit from here.
+cw-tree-no-dah = No dah from here.
+cw-tree-at-start = Already at the start.
+cw-tree-no-code = No Morse code for { $char }.
+cw-tree-not-code = Not a code. { $code }.
+cw-tree-not-code-long = Not a code. { $count } elements.
+cw-tree-editing = { $name } code. { $count } elements.
+cw-tree-all = All { $count } codes shown.
+cw-tree-lesson = Lesson { $lesson } of 40: { $count } characters shown.
+cw-tree-no-sound = No tone for the tree. Words only.
+cw-tree-legend = Dotted line: dit. Solid line: dah.
+cw-tree-drawing = Morse code tree, drawing
+cw-tree-branch-dit = Dit branch from { $name }.
+cw-tree-branch-dah = Dah branch from { $name }.
+
+## Beta 7: a command whose feature is not built yet. $name is the
+## command's name.
+cw-not-built-yet = Not built yet: { $name }. It comes in a later step of this version.

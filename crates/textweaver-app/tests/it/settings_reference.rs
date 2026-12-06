@@ -70,7 +70,13 @@ fn default_text(s: &Setting) -> String {
     if plain_number || said == written || matches!(s.default, Value::Null | Value::Object(_)) {
         format!("default {said}")
     } else if said == written.trim_matches('"') {
-        format!("default `{written}`")
+        // A value that holds a backtick (Shift's signs) needs a longer
+        // fence, or its code span would end early.
+        if written.contains('`') {
+            format!("default `` {written} ``")
+        } else {
+            format!("default `{written}`")
+        }
     } else if matches!(&s.default, Value::Array(a) if a.is_empty()) {
         "default an empty list".to_owned()
     } else {
@@ -301,5 +307,10 @@ fn every_setting_is_listed_once() {
         let needle = format!("- `{}`: ", s.path);
         assert_eq!(text.matches(&needle).count(), 1, "{}", s.path);
     }
-    assert!(!text.contains('|'), "no tables");
+    // A table's rows start with a bar. A bar inside a default is a sign
+    // a setting holds (Shift's signs pair ! with |), not a table.
+    assert!(
+        !text.lines().any(|l| l.trim_start().starts_with('|')),
+        "no tables"
+    );
 }

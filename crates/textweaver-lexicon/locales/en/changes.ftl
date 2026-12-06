@@ -8,6 +8,7 @@ prompt-comment-text = Comment
 prompt-github-token = GitHub token for your components source, Enter skips
 prompt-import-cards = Import study cards from Anki package
 prompt-cw-copy = Type what you heard
+prompt-cw-send = Key what is shown
 changes-title = Changes and comments
 # Said when the list opens; $title is changes-title, $n how many rows.
 changes-intro =

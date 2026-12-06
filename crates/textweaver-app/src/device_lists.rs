@@ -1,5 +1,6 @@
 //! Lists of devices for the settings rows that choose one: the MIDI
-//! inputs keying listens to (`[speech.cw] midi_input`).
+//! inputs keying listens to (`[speech.cw] midi_input`) and the sound
+//! devices speech plays on (`[speech] output_device`).
 //!
 //! A list is read on a helper thread, one reading at a time, and never on
 //! the thread that draws the app, since listing devices can block. The
@@ -19,6 +20,7 @@ use textweaver_lexicon::args;
 use crate::app::App;
 use crate::command::Effect;
 use crate::cw_midi::{MidiInputs, MidiPort};
+use textweaver_engines::OutputDevice;
 
 /// How long a reading may be under way before it is said to give no
 /// answer.
@@ -27,7 +29,13 @@ pub const DEVICE_LIST_LIMIT: Duration = Duration::from_secs(10);
 /// The settings whose choices come from a device list: a frontend that
 /// keeps a copy of the schema takes these rows again when a list changes
 /// ([`App::device_lists_generation`]).
-pub const DEVICE_ROWS: [&str; 1] = ["speech.cw.midi_input"];
+pub const DEVICE_ROWS: [&str; 2] = [MIDI_ROW, OUTPUT_ROW];
+
+/// The row that chooses keying's MIDI input.
+const MIDI_ROW: &str = "speech.cw.midi_input";
+
+/// The row that chooses the sound device.
+const OUTPUT_ROW: &str = "speech.output_device";
 
 /// Where a list's reading stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,6 +217,10 @@ pub(crate) struct DeviceLists {
     pub midi: DeviceList<MidiPort>,
     /// "No answer" was said for the reading under way.
     pub midi_no_answer_told: bool,
+    /// The sound devices (`[speech] output_device`).
+    pub output: DeviceList<OutputDevice>,
+    /// "No answer" was said for the sound devices' reading under way.
+    pub output_no_answer_told: bool,
     /// Counts the readings that changed a list, so a frontend that shows
     /// a device row knows when to build it again.
     pub generation: u64,
@@ -221,6 +233,8 @@ impl Default for DeviceLists {
         DeviceLists {
             midi: DeviceList::none(),
             midi_no_answer_told: false,
+            output: DeviceList::none(),
+            output_no_answer_told: false,
             generation: 0,
             system: false,
         }
@@ -238,6 +252,7 @@ impl App {
             Some(inputs) => DeviceList::new(move || inputs.ports()),
             None => DeviceList::none(),
         };
+        self.device_lists.output = DeviceList::new(textweaver_engines::output_devices);
         self.device_lists.system = true;
     }
 
@@ -253,6 +268,12 @@ impl App {
         self.device_lists.generation += 1;
     }
 
+    /// A fixed list of sound devices (tests).
+    pub fn set_output_devices(&mut self, devices: Vec<OutputDevice>) {
+        self.device_lists.output = DeviceList::fixed(devices);
+        self.device_lists.generation += 1;
+    }
+
     /// Goes up each time a reading changed a device list: a frontend that
     /// shows a device row builds it again from
     /// [`settings_schema`](Self::settings_schema) when this has changed.
@@ -264,12 +285,23 @@ impl App {
     pub fn refresh_device_lists(&self) {
         let wake = self.wake.clone();
         self.device_lists.midi.refresh(move || wake.wake());
+        let wake = self.wake.clone();
+        self.device_lists.output.refresh(move || wake.wake());
     }
 
-    /// What a change of the MIDI input row adds to what is said, when its
-    /// list is not there: still reading, failed, or no answer.
-    pub(crate) fn device_list_note(&self, now: Instant) -> Option<String> {
-        match self.device_lists.midi.state(now) {
+    /// Where the list behind the device row `path` stands at `now`.
+    fn device_list_state(&self, path: &str, now: Instant) -> ListRead {
+        if path == OUTPUT_ROW {
+            self.device_lists.output.state(now)
+        } else {
+            self.device_lists.midi.state(now)
+        }
+    }
+
+    /// What a change of the device row `path` adds to what is said, when
+    /// its list is not there: still reading, failed, or no answer.
+    pub(crate) fn device_list_note(&self, path: &str, now: Instant) -> Option<String> {
+        match self.device_list_state(path, now) {
             ListRead::Reading => Some(self.msg("settings-device-list-reading")),
             ListRead::Failed(e) => {
                 let e = e.trim().trim_end_matches('.').to_owned();
@@ -293,20 +325,39 @@ impl App {
     /// row says it, so it is never said out of context).
     pub(crate) fn device_lists_tick(&mut self, now: Instant) -> Vec<Effect> {
         let mut effects = Vec::new();
-        if self.device_lists.midi.take_changed() {
+        // Both lists are always asked: `take_changed` resets each one.
+        let midi_changed = self.device_lists.midi.take_changed();
+        let output_changed = self.device_lists.output.take_changed();
+        if midi_changed || output_changed {
             self.device_lists.generation += 1;
             effects.extend(self.settings_lists_changed());
             effects.push(Effect::Redraw);
         }
-        if self.device_lists.midi.state(now) == ListRead::NoAnswer {
-            if !self.device_lists.midi_no_answer_told && self.settings_screen.is_some() {
+        let midi_late = self.device_lists.midi.state(now) == ListRead::NoAnswer;
+        let output_late = self.device_lists.output.state(now) == ListRead::NoAnswer;
+        let showing = self.settings_screen.is_some();
+        let mut tell = false;
+        if midi_late {
+            if !self.device_lists.midi_no_answer_told && showing {
                 self.device_lists.midi_no_answer_told = true;
-                let msg = self.no_answer_message();
-                self.tell(&msg);
-                effects.push(Effect::Redraw);
+                tell = true;
             }
         } else {
             self.device_lists.midi_no_answer_told = false;
+        }
+        if output_late {
+            if !self.device_lists.output_no_answer_told && showing {
+                self.device_lists.output_no_answer_told = true;
+                tell = true;
+            }
+        } else {
+            self.device_lists.output_no_answer_told = false;
+        }
+        if tell {
+            // Said once, even when both lists are late together.
+            let msg = self.no_answer_message();
+            self.tell(&msg);
+            effects.push(Effect::Redraw);
         }
         effects
     }

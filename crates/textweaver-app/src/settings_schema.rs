@@ -38,8 +38,10 @@ use textweaver_lexicon::i18n::Catalog;
 use textweaver_speech::pauses::MAX_PAUSE_MS;
 use textweaver_store::settings_io::settings_to_json;
 use textweaver_store::{
-    CW_MAX_WPM, CW_MIN_WPM, CW_PRACTICE_DELAY_MS, CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS,
-    CW_PRACTICE_THRESHOLD, CW_TONE_RANGE_HZ, DISPLAY_CELLS_RANGE, PREVIEW_DELAY_RANGE_MS, Settings,
+    CW_MAX_KEYING_WPM, CW_MAX_WPM, CW_MIDI_OFF, CW_MIN_WPM, CW_PRACTICE_DELAY_MS,
+    CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_SEND_PAUSE_MS, CW_PRACTICE_THRESHOLD,
+    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, CwKeys, DISPLAY_CELLS_RANGE,
+    PREVIEW_DELAY_RANGE_MS, Settings,
 };
 
 use crate::app::{App, ListKind};
@@ -312,6 +314,25 @@ const fn internal(path: &'static str, label: &'static str, help: &'static str) -
 }
 
 const LEVELS: &[(&str, &str)] = &[("low", "low"), ("normal", "normal"), ("high", "high")];
+
+/// The keys listed for an own Morse key (`speech.cw.keys_dit` and the
+/// others); any other key name may be typed.
+const CW_KEY_CHOICES: &[(&str, &str)] = &[
+    ("none", "None"),
+    ("BracketLeft", "Left bracket"),
+    ("BracketRight", "Right bracket"),
+    ("ControlLeft", "Left Control"),
+    ("ControlRight", "Right Control"),
+    ("Space", "Space"),
+    ("Enter", "Enter"),
+    ("KeyZ", "Z"),
+    ("KeyX", "X"),
+    ("Comma", "Comma"),
+    ("Period", "Period"),
+    ("Slash", "Slash"),
+    ("ArrowLeft", "Left arrow"),
+    ("ArrowRight", "Right arrow"),
+];
 const PERCENT: (f64, f64, f64) = (0.0, 500.0, 10.0);
 
 /// Labels, help, ranges, and choices for every key in `settings.toml`, in
@@ -448,10 +469,13 @@ pub const INFO: &[Info] = &[
         "Pauses written as markup",
         "Read pause markup in a document, such as <break time=\"1s\"/>, as a pause. Turn it off for documents that quote such markup.",
     ),
-    optional(
+    // Its choices, the system's default and the devices connected now, are
+    // filled at run time (App::settings_schema, from crate::device_lists).
+    open_choice(
         "speech.output_device",
         "Output device",
-        "The sound device speech plays on, by its id. Not set, or a device that is not connected, uses the system's default.",
+        "The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back.",
+        &[],
     ),
     choice(
         "speech.verbosity",
@@ -602,17 +626,56 @@ pub const INFO: &[Info] = &[
     choice(
         "speech.cw.keyer",
         "CW keyer",
-        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic B adds the opposite element when a squeeze is released during an element; iambic A does not; both remember a contact pressed during an element. Straight keys the tone from either contact.",
+        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
         &[
             ("iambic_b", "iambic B"),
             ("iambic_a", "iambic A"),
+            ("ultimatic", "ultimatic"),
+            ("single_lever", "single lever"),
+            ("bug", "bug"),
             ("straight", "straight key"),
         ],
     ),
     toggle(
+        "speech.cw.keying_follows",
+        "CW keying follows character speed",
+        "On, the keyer's dits and dahs run at CW character speed, as before. Off, they run at CW keying speed, so you can key at one speed and listen at another.",
+    ),
+    number(
+        "speech.cw.keying_wpm",
+        "CW keying speed",
+        "The speed of the keyer's dits and dahs when keying Morse code. The decoder expects it at first. Used only when CW keying follows character speed is off.",
+        (CW_MIN_WPM as f64, CW_MAX_KEYING_WPM as f64, 1.0),
+        "words per minute",
+    ),
+    toggle(
+        "speech.cw.keyer_memory",
+        "CW dot and dash memory",
+        "Remember a paddle tapped during an element or its silence, and send it next. Off, only a paddle still held when the element ends is sent. Iambic B's extra element does not depend on it.",
+    ),
+    number(
+        "speech.cw.keyer_weight",
+        "CW keyer weighting",
+        "How much of a dit and the silence after it is tone. 50 is standard. Higher makes every dit and dah longer and every silence shorter by the same time; lower does the reverse. The speed does not change, and what you key is read the same.",
+        (CW_WEIGHT_RANGE.0 as f64, CW_WEIGHT_RANGE.1 as f64, 1.0),
+        "percent",
+    ),
+    toggle(
+        "speech.cw.auto_space",
+        "CW automatic spaces",
+        "Type a space after a silence as long as CW keying word gap. Off, a pause never types a space: key the Space code, or press the space bar.",
+    ),
+    number(
+        "speech.cw.word_gap",
+        "CW keying word gap",
+        "How long a silence types a space when keying Morse code. It is counted in units of the speed the decoder has learned; a dit is one unit. 5 is standard. Raise it if spaces appear where you did not mean them.",
+        (CW_WORD_GAP_RANGE.0 as f64, CW_WORD_GAP_RANGE.1 as f64, 1.0),
+        "units",
+    ),
+    toggle(
         "speech.cw.swap_paddles",
         "Swap CW paddles",
-        "Swap dit and dah, for a paddle used with the other hand. MIDI and keyboard adapters both follow it.",
+        "Swap dit and dah, for a paddle used with the other hand. Every kind of key follows it: MIDI, keyboard keys and the left and right mouse buttons.",
     ),
     toggle(
         "speech.cw.sidetone",
@@ -626,13 +689,48 @@ pub const INFO: &[Info] = &[
         (CW_TONE_RANGE_HZ.0 as f64, CW_TONE_RANGE_HZ.1 as f64, 10.0),
         "hertz",
     ),
+    choice(
+        "speech.cw.keys_preset",
+        "Keyboard keys for Morse keying",
+        "The keyboard keys that act as a Morse key while CW keying is on. With the Control keys, Left Control is the dit and Right Control is the dah. With the bracket keys, the left bracket is the dit and the right bracket is the dah. A screen reader stops speaking each time a Control key is pressed, and textweaver cannot prevent that; to hear speech while keying, choose the bracket keys or keys of your own. In the terminal reader a Control key pressed alone does not arrive, so only the bracket keys or keys of your own key there. A chosen key does nothing else while keying is on: it types nothing and starts no shortcut.",
+        &[
+            ("control_and_brackets", "Control keys and bracket keys"),
+            ("control", "Control keys"),
+            ("brackets", "Bracket keys"),
+            ("custom", "The keys chosen below"),
+            ("off", "No keyboard keys"),
+        ],
+    ),
+    open_choice(
+        "speech.cw.keys_dit",
+        "Own dit key",
+        "The dit key when the keyboard keys are set to the keys chosen below. Give one physical key by its standard name, such as KeyZ, Space, Comma or ControlLeft. The name follows the key's place on a United States keyboard, whatever layout is in use. None gives the dit no key.",
+        CW_KEY_CHOICES,
+    ),
+    open_choice(
+        "speech.cw.keys_dah",
+        "Own dah key",
+        "The dah key when the keyboard keys are set to the keys chosen below. Give one physical key by its standard name, such as KeyZ, Space, Comma or ControlLeft. The name follows the key's place on a United States keyboard, whatever layout is in use. None gives the dah no key.",
+        CW_KEY_CHOICES,
+    ),
+    open_choice(
+        "speech.cw.keys_straight",
+        "Own straight key",
+        "The straight key when the keyboard keys are set to the keys chosen below. Give one physical key by its standard name, such as KeyZ, Space, Comma or ControlLeft. The name follows the key's place on a United States keyboard, whatever layout is in use. None gives the straight key no key. A single switch that sends Space or Enter can be a straight key this way.",
+        CW_KEY_CHOICES,
+    ),
+    toggle(
+        "speech.cw.mouse_keying",
+        "Mouse buttons as a Morse key",
+        "While CW keying is on, the mouse buttons act as a Morse key. Left is the dit, right is the dah and middle is a straight key. Swap CW paddles swaps left and right. In the textweaver app every click then keys and does nothing else, so turn this off from the keyboard. In the terminal reader, the terminal's own selection with the mouse is off while the buttons key. Keep the pointer over textweaver: a click outside it goes to whatever is there.",
+    ),
     // Its other choices, the inputs connected now, are filled at run time
     // (App::settings_schema, from crate::device_lists).
     open_choice(
         "speech.cw.midi_input",
         "CW MIDI input",
-        "The MIDI input keying listens to. Automatic uses a known key adapter (CTR2, TinyMIDI, Vail or HaliKey) when one is connected, and every MIDI input otherwise. With an input chosen, only that one keys.",
-        &[("", "automatic")],
+        "The MIDI input keying listens to. Automatic uses a known key adapter (CTR2, TinyMIDI, Vail or HaliKey) when one is connected, and every MIDI input otherwise. With an input chosen, only that one keys. Off listens to no MIDI input, so only keys or the mouse key.",
+        &[("", "automatic"), ("off", "off")],
     ),
     internal(
         "speech.cw.midi_input_name",
@@ -666,6 +764,92 @@ pub const INFO: &[Info] = &[
         "The MIDI channel keying listens to, 1 to 16, or 0 for any. The CTR2 MIDI always uses channel 1.",
         (0.0, 16.0, 1.0),
         "",
+    ),
+    choice(
+        "speech.cw.typing_in",
+        "Where CW keying types",
+        "Where Morse code from a key is typed. Everywhere: the document in edit mode, prompts, the find box, the command palette, list filters and practice answers. The document only: the document in edit mode, and practice answers.",
+        &[
+            ("everywhere", "everywhere"),
+            ("document", "the document only"),
+        ],
+    ),
+    toggle(
+        "speech.cw.extended_codes",
+        "CW codes for editing",
+        "Morse codes for Shift, Backspace, Enter, Space, Escape and the command palette. They are textweaver's own, with the signs Shift types. Off, those codes are not Morse characters.",
+    ),
+    text(
+        "speech.cw.code_shift",
+        "CW Shift code",
+        "The Morse code that makes the next letter a capital or types a paired sign. Write it as dit and dah, or as dots and dashes. Empty turns it off. While Shift waits, a word gap types no space.",
+    ),
+    text(
+        "speech.cw.code_backspace",
+        "CW Backspace code",
+        "The Morse code that deletes the character before the cursor. Write it as dit and dah, or as dots and dashes. Empty turns it off.",
+    ),
+    text(
+        "speech.cw.code_enter",
+        "CW Enter code",
+        "The Morse code that acts as the Enter key. Write it as dit and dah, or as dots and dashes. Empty turns it off.",
+    ),
+    text(
+        "speech.cw.code_space",
+        "CW Space code",
+        "The Morse code that types a space. Write it as dit and dah, or as dots and dashes. Empty turns it off.",
+    ),
+    text(
+        "speech.cw.code_escape",
+        "CW Escape code",
+        "The Morse code that acts as the Escape key. Write it as dit and dah, or as dots and dashes. Empty turns it off.",
+    ),
+    text(
+        "speech.cw.code_palette",
+        "CW palette code",
+        "The Morse code that opens the command palette. Write it as dit and dah, or as dots and dashes. Empty turns it off.",
+    ),
+    text(
+        "speech.cw.code_shift_figures",
+        "CW Shift figures",
+        "What Shift types before a figure, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs.",
+    ),
+    text(
+        "speech.cw.code_shift_signs",
+        "CW Shift signs",
+        "What Shift types before a sign, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. A letter after Shift is always its capital.",
+    ),
+    choice(
+        "speech.cw.practice_mode",
+        "CW practice mode",
+        "Whether you copy what is sent or send what is shown. Copying: textweaver sends a group and you type or key what you heard. Sending: textweaver shows a group and you key it, which needs CW keying.",
+        &[("copy", "copying"), ("send", "sending")],
+    ),
+    toggle(
+        "speech.cw.practice_weighting",
+        "CW practice favors misses",
+        "Characters you missed lately come up more often in practice. This applies to Koch and random character groups, up to four times as often as a character you never miss.",
+    ),
+    number(
+        "speech.cw.practice_send_pause_ms",
+        "CW practice sending pause",
+        "How long the key must be quiet before a sent group is checked. Enter on the keyboard checks it at once.",
+        (
+            CW_PRACTICE_SEND_PAUSE_MS.0 as f64,
+            CW_PRACTICE_SEND_PAUSE_MS.1 as f64,
+            250.0,
+        ),
+        "milliseconds",
+    ),
+    toggle(
+        "speech.cw.tree_sound",
+        "Sound the code in the code tree",
+        "In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again.",
+    ),
+    toggle(
+        "speech.cw.tree_lesson_only",
+        "Code tree shows the lesson only",
+        "The Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this too.",
     ),
     table(
         "speech.voice_params",
@@ -2357,7 +2541,25 @@ impl Setting {
     pub fn choice_label_in(&self, c: &Catalog, choice: &Choice) -> String {
         // An input's label is made at run time from its name: never looked
         // up by its identity's text.
-        if self.path == MIDI_INPUT && choice.value.as_str().is_some_and(|v| !v.is_empty()) {
+        if self.path == MIDI_INPUT
+            && choice
+                .value
+                .as_str()
+                .is_some_and(|v| !v.is_empty() && v != CW_MIDI_OFF)
+        {
+            return choice.label.clone();
+        }
+        // A sound device's label is its name, made at run time; the
+        // system's default is a message of its own. "Keying now" is its
+        // own words.
+        if self.path == OUTPUT_DEVICE {
+            return if choice.value.is_null() {
+                c.tr("settings-device-default")
+            } else {
+                choice.label.clone()
+            };
+        }
+        if self.path == KEYING_NOW {
             return choice.label.clone();
         }
         if self.is_window_access_mode() {
@@ -2394,6 +2596,17 @@ impl Setting {
     /// [`describe`](Self::describe) in the catalog's language.
     pub fn describe_in(&self, c: &Catalog, value: &Value) -> String {
         match (&self.kind, value) {
+            // A choice whose list holds a null value reads as that
+            // choice's label ("the system's default"), not "not set".
+            (SettingKind::Choice { choices, .. }, Value::Null)
+                if choices.iter().any(|x| x.value.is_null()) =>
+            {
+                choices
+                    .iter()
+                    .find(|x| x.value.is_null())
+                    .map(|x| self.choice_label_in(c, x))
+                    .unwrap_or_default()
+            }
             (_, Value::Null) => c.tr("settings-not-set"),
             (SettingKind::Toggle, Value::Bool(b)) => crate::words::on_off(c, *b),
             (SettingKind::Number { unit, .. }, Value::Number(n)) => {
@@ -2689,6 +2902,234 @@ impl SettingsScreen {
 /// run time.
 const MIDI_INPUT: &str = "speech.cw.midi_input";
 
+/// The setting that chooses the sound device; its choices are filled at
+/// run time.
+const OUTPUT_DEVICE: &str = "speech.output_device";
+
+/// The row "Keying now": shown, never set, and not in `settings.toml`.
+pub const KEYING_NOW: &str = sections::KEYING_NOW;
+const KEYING_NOW_LABEL: &str = "Keying now";
+const KEYING_NOW_HELP: &str = "What keys Morse code now: the keyboard keys, the mouse and each listening MIDI input. Off means CW keying is off. Change it with the rows below.";
+const KEYS_SECTION_TITLE: &str = "Morse code: keys";
+
+/// The own-key settings, whose names are checked when they change.
+const OWN_KEYS: [&str; 3] = [
+    "speech.cw.keys_dit",
+    "speech.cw.keys_dah",
+    "speech.cw.keys_straight",
+];
+
+/// What is wrong with a key name typed for an own Morse key (the sources
+/// spec's R17 and R19), as the message to add: unknown or refused.
+///
+/// The names follow the list the sources build keeps in
+/// `textweaver_cw::input` (task 1.2); until that list exists, this one
+/// stands in for it, and it is to be replaced by a call to it.
+fn own_key_fault(name: &str) -> Option<&'static str> {
+    let name = name.trim();
+    if name.is_empty() || name.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    let refused = [
+        "Escape",
+        "ShiftLeft",
+        "ShiftRight",
+        "AltLeft",
+        "AltRight",
+        "MetaLeft",
+        "MetaRight",
+        "ContextMenu",
+        "Insert",
+        "CapsLock",
+        "NumLock",
+        "ScrollLock",
+    ];
+    if refused.contains(&name) || name.starts_with("Numpad") {
+        return Some("cw-keys-refused");
+    }
+    let named = [
+        "Backquote",
+        "Minus",
+        "Equal",
+        "BracketLeft",
+        "BracketRight",
+        "Backslash",
+        "Semicolon",
+        "Quote",
+        "Comma",
+        "Period",
+        "Slash",
+        "Space",
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Delete",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "ArrowDown",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "ControlLeft",
+        "ControlRight",
+    ];
+    let letter = name
+        .strip_prefix("Key")
+        .is_some_and(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_uppercase());
+    let digit = name
+        .strip_prefix("Digit")
+        .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit());
+    let function = name
+        .strip_prefix('F')
+        .and_then(|n| n.parse::<u8>().ok())
+        .is_some_and(|n| (1..=24).contains(&n) && !name.starts_with("F0"));
+    if named.contains(&name) || letter || digit || function {
+        None
+    } else {
+        Some("cw-keys-unknown")
+    }
+}
+
+/// Beta 7's Morse words that land before the code that says them (task
+/// 1.4 holds the catalogs): the sources (1.2), the keyer (1.3), typing
+/// (2.3), practice (3.1) and the code tree (3.6). Listing them here keeps
+/// the lexicon's check that every English message is used; each builder
+/// removes the ids its code then says.
+#[cfg(test)]
+pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
+    // The sources (task 1.2).
+    "cw-source-held",
+    "cw-source-keying-failed",
+    "cw-source-kind-controller",
+    "cw-source-kind-keys",
+    "cw-source-kind-midi",
+    "cw-source-kind-mouse",
+    "cw-source-kind-serial",
+    "cw-keys-now-unproven",
+    "cw-keys-shared",
+    "cw-keys-terminal-all",
+    "cw-keys-terminal-control",
+    "cw-keys-terminal-none",
+    "cw-keys-terminal-unproven",
+    "cw-mouse-off",
+    "cw-mouse-on",
+    "cw-mouse-on-swapped",
+    "cw-mouse-set",
+    "cw-mouse-terminal-failed",
+    // The keyer (task 1.3).
+    "cw-decoder-spaces-off",
+    "cw-keyer-status",
+    "cw-keyer-status-straight",
+    // Typing (task 2.3).
+    "cw-code-bad-pair",
+    "cw-code-name-backspace",
+    "cw-code-name-enter",
+    "cw-code-name-escape",
+    "cw-code-name-palette",
+    "cw-code-name-shift",
+    "cw-code-name-space",
+    "cw-code-no-pair",
+    "cw-code-shift-mark",
+    "cw-code-taken",
+    "cw-code-twice",
+    "cw-typing-close-first",
+    "cw-typing-document-only",
+    "cw-typing-enter-keyboard",
+    "cw-typing-nowhere",
+    "cw-typing-nowhere-hint",
+    "cw-typing-secret",
+    "cw-typing-text-only",
+    "cw-typing-yes-keyboard",
+    // Practice (task 3.1).
+    "cw-char-ampersand",
+    "cw-char-apostrophe",
+    "cw-char-at",
+    "cw-char-close-bracket",
+    "cw-char-colon",
+    "cw-char-dollar",
+    "cw-char-exclamation",
+    "cw-char-hyphen",
+    "cw-char-open-bracket",
+    "cw-char-plus",
+    "cw-char-prosign",
+    "cw-char-quote",
+    "cw-char-semicolon",
+    "cw-char-underscore",
+    "cw-practice-callsigns-start",
+    "cw-practice-document-start",
+    "cw-practice-few-words",
+    "cw-practice-idle",
+    "cw-practice-keying-lost",
+    "cw-practice-keying-on",
+    "cw-practice-mode-copy",
+    "cw-practice-mode-send",
+    "cw-practice-no-document",
+    "cw-practice-no-keying",
+    "cw-practice-prompt-closed",
+    "cw-practice-read-failed",
+    "cw-practice-save-failed",
+    "cw-practice-selection-start",
+    "cw-practice-send",
+    "cw-practice-send-again",
+    "cw-practice-send-missing",
+    "cw-practice-send-score",
+    "cw-practice-send-waiting",
+    "cw-practice-send-wrong",
+    "cw-practice-sending",
+    "cw-practice-set-aside",
+    "cw-practice-weak-copy",
+    "cw-practice-weak-send",
+    "prompt-cw-send",
+    // The code tree (task 3.6).
+    "cw-tree-all",
+    "cw-tree-at-start",
+    "cw-tree-branch-dah",
+    "cw-tree-branch-dit",
+    "cw-tree-dah",
+    "cw-tree-dit",
+    "cw-tree-drawing",
+    "cw-tree-editing",
+    "cw-tree-empty",
+    "cw-tree-find-later",
+    "cw-tree-keys-1",
+    "cw-tree-keys-2",
+    "cw-tree-later",
+    "cw-tree-legend",
+    "cw-tree-lesson",
+    "cw-tree-name-dollar",
+    "cw-tree-name-empty",
+    "cw-tree-name-exclamation",
+    "cw-tree-name-later",
+    "cw-tree-name-not-code",
+    "cw-tree-name-start",
+    "cw-tree-no-code",
+    "cw-tree-no-dah",
+    "cw-tree-no-dit",
+    "cw-tree-no-sound",
+    "cw-tree-node",
+    "cw-tree-not-code",
+    "cw-tree-not-code-long",
+    "cw-tree-open",
+    "cw-tree-open-lesson",
+    "cw-tree-or",
+    "cw-tree-practice-running",
+    "cw-tree-row-all",
+    "cw-tree-row-back",
+    "cw-tree-row-dah",
+    "cw-tree-row-dit",
+    "cw-tree-row-keying-off",
+    "cw-tree-row-keying-on",
+    "cw-tree-row-lesson",
+    "cw-tree-row-no-back",
+    "cw-tree-row-no-dah",
+    "cw-tree-row-no-dit",
+    "cw-tree-start",
+    "cw-tree-start-last",
+    "cw-tree-title",
+];
+
 /// Most recently changed settings listed at the top of the screen.
 pub const RECENT_SETTINGS: usize = 5;
 
@@ -2751,8 +3192,118 @@ impl App {
             {
                 choices.extend(self.midi_input_choices());
             }
+            if s.path == OUTPUT_DEVICE
+                && let SettingKind::Choice { choices, .. } = &mut s.kind
+            {
+                choices.extend(self.output_device_choices());
+            }
+        }
+        // The row "Keying now", shown and never set, first of the keys.
+        if let Some(at) = schema
+            .settings
+            .iter()
+            .position(|s| s.path == "speech.cw.keys_preset")
+        {
+            schema.settings.insert(at, self.keying_now_setting());
         }
         schema
+    }
+
+    /// The row "Keying now" (the sources spec's R55): what keys Morse code
+    /// at this moment, in words. Its one choice is the words themselves,
+    /// so Left, Right and Enter change nothing and say the row again
+    /// ([`App::set_setting`]).
+    fn keying_now_setting(&self) -> Setting {
+        let words = self.keying_now_words();
+        Setting {
+            path: KEYING_NOW.to_owned(),
+            section: KEYS_SECTION_TITLE,
+            section_id: sections::KEYS_SECTION,
+            label: KEYING_NOW_LABEL,
+            help: KEYING_NOW_HELP,
+            kind: SettingKind::Choice {
+                choices: vec![Choice {
+                    value: Value::String(words.clone()),
+                    label: words.clone(),
+                }],
+                open: false,
+            },
+            default: Value::String(words),
+            internal: false,
+            frontend: Frontend::Both,
+        }
+    }
+
+    /// The words of the row "Keying now": "off" while keying is off, else
+    /// the parts that key ("Control, brackets, mouse"), or "no key".
+    ///
+    /// Until the sources build (task 1.2) gives `App::cw_keying_now`, which
+    /// reads the live key map and the MIDI inputs listening, this reads the
+    /// settings that choose the keys: the keyboard keys and the mouse. No
+    /// MIDI name is listed yet, and the terminal's "not proven" is not
+    /// known here.
+    fn keying_now_words(&self) -> String {
+        if !self.cw_keying_active() {
+            return self.msg("cw-source-now-off");
+        }
+        let cw = &self.settings.speech.cw;
+        let mut parts: Vec<String> = Vec::new();
+        let keys = match cw.keys_preset {
+            CwKeys::ControlAndBrackets => Some("cw-keys-now-control-brackets"),
+            CwKeys::Control => Some("cw-keys-now-control"),
+            CwKeys::Brackets => Some("cw-keys-now-brackets"),
+            CwKeys::Custom => Some("cw-keys-now-custom"),
+            CwKeys::Off => None,
+        };
+        if let Some(id) = keys {
+            parts.push(self.msg(id));
+        }
+        if cw.mouse_keying {
+            parts.push(self.msg("cw-mouse-now"));
+        }
+        if parts.is_empty() {
+            return self.msg("cw-source-now-none");
+        }
+        parts.join(", ")
+    }
+
+    /// The sound devices as choices of `speech.output_device` (the midi
+    /// spec's R35), from the copy of the list, never from a new listing:
+    /// the system's default; each device by its id, named, the default
+    /// one said so; then the saved device, when it is not connected.
+    fn output_device_choices(&self) -> Vec<Choice> {
+        let mut out = vec![Choice {
+            value: Value::Null,
+            label: self.msg("settings-device-default"),
+        }];
+        let devices = self.device_lists.output.items();
+        for d in &devices {
+            if out.iter().any(|c| c.value.as_str() == Some(d.id.as_str())) {
+                continue;
+            }
+            let label = if d.default {
+                self.msg_args(
+                    "settings-device-is-default",
+                    &args!["name" => d.name.as_str()],
+                )
+            } else {
+                d.name.clone()
+            };
+            out.push(Choice {
+                value: Value::String(d.id.clone()),
+                label,
+            });
+        }
+        if let Some(saved) = self.settings.speech.output_device.as_deref()
+            && !saved.trim().is_empty()
+            && !devices.iter().any(|d| d.id == saved)
+        {
+            out.push(Choice {
+                value: Value::String(saved.to_owned()),
+                label: self.msg_args("settings-device-not-connected", &args!["name" => saved]),
+            });
+        }
+        out
     }
 
     /// The MIDI inputs as choices of `speech.cw.midi_input`, from the copy
@@ -2795,7 +3346,7 @@ impl App {
             .collect();
         let cw = &self.settings.speech.cw;
         let saved = cw.midi_input.trim();
-        if !saved.is_empty() && !rows.iter().any(|r| r.0 == saved) {
+        if !saved.is_empty() && saved != CW_MIDI_OFF && !rows.iter().any(|r| r.0 == saved) {
             let name = match cw.midi_input_name.trim() {
                 "" => saved,
                 name => name,
@@ -2818,7 +3369,11 @@ impl App {
     /// The text the prompt for `s` starts with: for the MIDI input, the
     /// input's name rather than its identity; else the value as text.
     fn setting_edit_text(&self, s: &Setting, now: &Value) -> String {
-        if s.path == MIDI_INPUT && now.as_str().is_some_and(|v| !v.trim().is_empty()) {
+        if s.path == MIDI_INPUT
+            && now
+                .as_str()
+                .is_some_and(|v| !v.trim().is_empty() && v.trim() != CW_MIDI_OFF)
+        {
             let cw = &self.settings.speech.cw;
             let connected = match &s.kind {
                 SettingKind::Choice { choices, .. } => self
@@ -2850,8 +3405,8 @@ impl App {
         let ports = self.device_lists.midi.items();
         let cw = &mut self.settings.speech.cw;
         let text = cw.midi_input.trim().to_owned();
-        if text.is_empty() {
-            cw.midi_input.clear();
+        if text.is_empty() || text == CW_MIDI_OFF {
+            cw.midi_input = text;
             cw.midi_input_name.clear();
             return;
         }
@@ -2899,6 +3454,9 @@ impl App {
 
     /// The current value of the setting at `path`, as JSON.
     pub fn setting_value(&self, path: &str) -> Option<Value> {
+        if path == KEYING_NOW {
+            return Some(Value::String(self.keying_now_words()));
+        }
         get(&json(&self.settings), path).cloned()
     }
 
@@ -2906,7 +3464,16 @@ impl App {
     /// gives one, from a single copy of the settings as JSON.
     pub fn setting_values(&self, paths: &[&str]) -> Vec<Option<Value>> {
         let tree = json(&self.settings);
-        paths.iter().map(|p| get(&tree, p).cloned()).collect()
+        paths
+            .iter()
+            .map(|p| {
+                if *p == KEYING_NOW {
+                    Some(Value::String(self.keying_now_words()))
+                } else {
+                    get(&tree, p).cloned()
+                }
+            })
+            .collect()
     }
 
     /// Changes the setting at `path` to `value` (JSON; `null` puts the
@@ -2918,6 +3485,15 @@ impl App {
         let setting = schema
             .get(path)
             .ok_or_else(|| self.msg_args("settings-no-such-setting", &args!["path" => path]))?;
+        // "Keying now" is shown, never set: any change says the row again.
+        if path == KEYING_NOW {
+            let c = self.catalog();
+            let now = Value::String(self.keying_now_words());
+            return Ok(c.fmt(
+                "settings-changed",
+                &args!["label" => setting.label_in(&c), "value" => setting.describe_in(&c, &now)],
+            ));
+        }
         let value =
             if value.is_null() && !matches!(setting.kind, SettingKind::Text { optional: true }) {
                 setting.default.clone()
@@ -2973,14 +3549,23 @@ impl App {
             said.push(' ');
             said.push_str(&c.tr("spacing-letter-without-word"));
         }
-        // The MIDI input's list not read yet, failed, or with no answer;
+        // A device row's list not read yet, failed, or with no answer;
         // and a new reading after the change.
-        if path == MIDI_INPUT {
-            if let Some(note) = self.device_list_note(std::time::Instant::now()) {
+        if crate::device_lists::DEVICE_ROWS.contains(&path) {
+            if let Some(note) = self.device_list_note(path, std::time::Instant::now()) {
                 said.push(' ');
                 said.push_str(&note);
             }
             self.refresh_device_lists();
+        }
+        // An own Morse key that is not a key name, or that is refused
+        // (the sources spec's R20); the setting keeps the text as given.
+        if OWN_KEYS.contains(&path)
+            && let Some(Value::String(name)) = self.setting_value(path)
+            && let Some(id) = own_key_fault(&name)
+        {
+            said.push(' ');
+            said.push_str(&c.fmt(id, &args!["name" => name.trim()]));
         }
         // Changed from a search, a setting that does nothing now says so.
         if let Err(why) = sections::applies(path, &self.settings_context()) {
@@ -3725,6 +4310,100 @@ mod tests {
     }
 
     use super::*;
+
+    /// The Morse words that land before their code are all in English,
+    /// each once.
+    #[test]
+    fn morse_words_pending_are_in_english() {
+        let c = Catalog::english();
+        let mut seen = std::collections::BTreeSet::new();
+        for id in MORSE_WORDS_PENDING {
+            assert!(c.has(id), "en has no {id}");
+            assert!(seen.insert(*id), "{id} listed twice");
+        }
+    }
+
+    /// Every way to key has a row, in the section of keys, with "Keying
+    /// now" first (the sources spec's R54 and R55).
+    #[test]
+    fn every_source_has_a_row() {
+        let app = App::new(crate::AppConfig::for_tests());
+        let schema = app.settings_schema();
+        let keys: Vec<&str> = schema
+            .settings
+            .iter()
+            .filter(|s| s.section_id == sections::KEYS_SECTION)
+            .map(|s| s.path.as_str())
+            .collect();
+        for path in [
+            "speech.cw.keys_preset",
+            "speech.cw.keys_dit",
+            "speech.cw.keys_dah",
+            "speech.cw.keys_straight",
+            "speech.cw.mouse_keying",
+            "speech.cw.midi_input",
+        ] {
+            assert!(keys.contains(&path), "{path} is not with the keys");
+        }
+        let ids = sections::paths_now(sections::KEYS_SECTION, &sections::SettingsContext::any());
+        assert_eq!(ids.first().copied(), Some(KEYING_NOW), "{ids:?}");
+    }
+
+    /// The keying speed is a plain number from 5 to 60, by 1 (the keyer
+    /// spec's request 4).
+    #[test]
+    fn the_keying_speed_steps_within_5_to_60() {
+        let schema = SettingsSchema::generate();
+        let s = schema.get("speech.cw.keying_wpm").unwrap();
+        let SettingKind::Number {
+            min,
+            max,
+            step,
+            unit,
+        } = s.kind
+        else {
+            panic!("not a number: {:?}", s.kind);
+        };
+        assert_eq!((min, max, step, unit), (5.0, 60.0, 1.0, "words per minute"));
+    }
+
+    /// "Keying now" is shown and never set: a change says the row again,
+    /// changes nothing, and it reads "off" while keying is off.
+    #[test]
+    fn keying_now_is_said_again_and_never_saved() {
+        let mut app = App::new(crate::AppConfig::for_tests());
+        let before = app.settings.clone();
+        assert_eq!(
+            app.setting_value(KEYING_NOW),
+            Some(Value::String("off".into()))
+        );
+        let said = app
+            .set_setting(KEYING_NOW, Value::from("mouse"))
+            .expect("said again, not refused");
+        assert!(said.starts_with("Keying now"), "{said}");
+        assert_eq!(app.settings, before);
+        assert!(get(&json(&app.settings), KEYING_NOW).is_none());
+    }
+
+    /// An own key's name that is not a key is kept, and said with the fact
+    /// first (the sources spec's R20).
+    #[test]
+    fn an_own_key_that_is_not_a_key_says_so() {
+        let mut app = App::new(crate::AppConfig::for_tests());
+        let said = app
+            .set_setting("speech.cw.keys_dit", Value::from("Banana"))
+            .unwrap();
+        assert!(said.contains("Morse key not known: Banana"), "{said}");
+        assert_eq!(app.settings.speech.cw.keys_dit, "Banana");
+        let said = app
+            .set_setting("speech.cw.keys_dah", Value::from("CapsLock"))
+            .unwrap();
+        assert!(said.contains("Morse key refused: CapsLock"), "{said}");
+        let said = app
+            .set_setting("speech.cw.keys_straight", Value::from("KeyQ"))
+            .unwrap();
+        assert!(!said.contains("Morse key"), "{said}");
+    }
 
     /// Every key of `settings.toml` has an [`INFO`] entry, and every entry
     /// names a key that exists.

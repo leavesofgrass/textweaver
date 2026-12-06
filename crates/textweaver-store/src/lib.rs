@@ -101,9 +101,12 @@ pub use recent::{Recent, RecentEntry};
 pub use settings::{
     AccessMode, AccessibilitySettings, AfterEnd, AppleBackend, AppleSettings, AudioExportFormat,
     AuthoringSettings, BookAudio, BrailleGrade, BrailleSettings, BrailleTableFormat, BrfCode,
-    CW_MAX_WPM, CW_MIN_WPM, CW_PRACTICE_DELAY_MS, CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS,
-    CW_PRACTICE_THRESHOLD, CW_TONE_RANGE_HZ, CitationReading, ColorSettings,
-    CommunityLexiconSettings, ComponentsSettings, CursorPlacement, CwKeyer, CwSettings,
+    CW_CODE_BACKSPACE, CW_CODE_ENTER, CW_CODE_ESCAPE, CW_CODE_MAX_ELEMENTS, CW_CODE_PALETTE,
+    CW_CODE_SHIFT, CW_CODE_SPACE, CW_MAX_KEYING_WPM, CW_MAX_WPM, CW_MIDI_OFF, CW_MIN_WPM,
+    CW_PRACTICE_DELAY_MS, CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_SEND_PAUSE_MS,
+    CW_PRACTICE_THRESHOLD, CW_SHIFT_FIGURES, CW_SHIFT_PAIRS_MAX, CW_SHIFT_SIGNS, CW_TONE_RANGE_HZ,
+    CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, CitationReading, ColorSettings, CommunityLexiconSettings,
+    ComponentsSettings, CursorPlacement, CwKeyer, CwKeys, CwPracticeMode, CwSettings, CwTypingIn,
     DEFAULT_HEADER_BUTTONS, DEFAULT_TOOLBAR_BUTTONS, DISPLAY_CELLS_RANGE, DectalkSettings,
     DictationSettings, DigitRow, DisplaySettings, EciDictionaries, EciSettings, EditingSettings,
     EspeakHelper, EspeakSettings, ExportSettings, FootnoteMode, GuiAnnounce, GuiSettings,
@@ -115,8 +118,8 @@ pub use settings::{
     QuietScreen, REMOVED_SETTINGS, RESERVED_SETTINGS, ReadingSettings, RememberedVoice,
     RevisionReading, RtlDisplay, SapiSettings, SayAll, Settings, SettingsLoad, SettingsStore,
     SpeechSettings, StatsSettings, StopAt, SubtitleFormat, SubtitleKaraoke, SummarySettings,
-    SyncSettings, TableMode, UpdatesSettings, default_palette, drop_removed_settings,
-    migrate_preview_follow,
+    SyncSettings, TableMode, UpdatesSettings, cw_code_in_words, cw_shift_pairs_shaped,
+    default_palette, drop_removed_settings, migrate_preview_follow,
 };
 pub use settings_io::{
     Applied, Change, ChangeArea, ExportFormat, ExportOptions, ImportMode, ImportPlan,
