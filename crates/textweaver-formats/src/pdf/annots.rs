@@ -822,6 +822,44 @@ mod tests {
         );
     }
 
+    /// A note with nothing typed into it is kept when it has a reply, since
+    /// the reply is what it says; a note with neither is dropped. The
+    /// fuzz target `pdf_annots` asserts the same rule on the loaded
+    /// document.
+    #[test]
+    fn a_silent_note_with_a_reply_is_kept_with_its_reply() {
+        use lopdf::dictionary;
+        let mut pdf = lopdf::Document::with_version("1.7");
+        let rect = |y: i64| vec![72.into(), y.into(), 200.into(), (y + 20).into()];
+        // The note: a sticky note with no `/Contents` and no `/RC`.
+        let silent = pdf.add_object(dictionary! {
+            "Subtype" => "Text", "Rect" => rect(690),
+            "T" => Object::string_literal("Ada Example"),
+        });
+        let reply = pdf.add_object(dictionary! {
+            "Subtype" => "Text", "Rect" => rect(690), "IRT" => silent,
+            "T" => Object::string_literal("Bo Example"),
+            "Contents" => Object::string_literal("See the second paragraph."),
+        });
+        // A note with nothing typed and no reply says nothing.
+        let empty = pdf.add_object(dictionary! {
+            "Subtype" => "Text", "Rect" => rect(600),
+        });
+        let page = pdf.add_object(dictionary! {
+            "Type" => "Page",
+            "Annots" => vec![silent.into(), reply.into(), empty.into()],
+        });
+        let annots = read(&pdf, &[page]);
+        assert_eq!(annots.notes.len(), 1, "{:#?}", annots.notes);
+        let note = &annots.notes[0];
+        assert_eq!(note.text, "");
+        assert_eq!(note.author, "Ada Example");
+        assert_eq!(note.areas, [[72.0, 690.0, 200.0, 710.0]]);
+        assert_eq!(note.replies.len(), 1, "{note:#?}");
+        assert_eq!(note.replies[0].author, "Bo Example");
+        assert_eq!(note.replies[0].text, "See the second paragraph.");
+    }
+
     #[test]
     fn page_anchors_find_their_page() {
         use ropey::Rope;
