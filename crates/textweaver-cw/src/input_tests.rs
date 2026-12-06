@@ -62,17 +62,6 @@ fn swapping_swaps_dit_and_dah_only() {
     assert_eq!(m.contact(&[0x90, 30, 127]), Some((Input::Straight, true)));
 }
 
-#[test]
-fn keyboard_adapters_map_down_and_up_keys() {
-    assert_eq!(AdapterKey::LeftControl.contact(false), Input::Dit);
-    assert_eq!(AdapterKey::RightControl.contact(false), Input::Dah);
-    assert_eq!(AdapterKey::LeftBracket.contact(false), Input::Dit);
-    assert_eq!(AdapterKey::RightBracket.contact(false), Input::Dah);
-    assert_eq!(AdapterKey::LeftControl.contact(true), Input::Dah);
-    assert_eq!(AdapterKey::RightBracket.contact(true), Input::Dit);
-    assert_eq!(AdapterKey::LeftBracket.name(), KeyName::BRACKET_LEFT);
-}
-
 // The merge.
 
 fn limit(kind: SourceKind) -> f64 {
@@ -270,13 +259,13 @@ fn key_names_accept_the_list_and_refuse_the_rest() {
 #[test]
 fn key_presets_match_the_four_keys_of_today() {
     let m = KeyMap::control_and_brackets(false);
-    for key in [
-        AdapterKey::LeftControl,
-        AdapterKey::RightControl,
-        AdapterKey::LeftBracket,
-        AdapterKey::RightBracket,
+    for (key, input) in [
+        (KeyName::CONTROL_LEFT, Input::Dit),
+        (KeyName::CONTROL_RIGHT, Input::Dah),
+        (KeyName::BRACKET_LEFT, Input::Dit),
+        (KeyName::BRACKET_RIGHT, Input::Dah),
     ] {
-        assert_eq!(m.contact(key.name()), Some(key.contact(false)), "{key:?}");
+        assert_eq!(m.contact(key), Some(input), "{key:?}");
     }
     assert_eq!(KeyMap::control(false).contact(KeyName::BRACKET_LEFT), None);
     assert_eq!(

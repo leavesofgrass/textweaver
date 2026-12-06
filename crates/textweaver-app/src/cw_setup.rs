@@ -439,11 +439,9 @@ impl App {
     /// Keyboard keys are offered here (R8): the frontend declared them,
     /// with releases that are not known to be fake.
     fn setup_keys_offered(&self) -> bool {
-        !self.cw_input.shim
-            && self
-                .cw_input
-                .frontend
-                .is_some_and(|f| f.key_releases != Releases::NotReal)
+        self.cw_input
+            .frontend
+            .is_some_and(|f| f.key_releases != Releases::NotReal)
     }
 
     /// The frontend said its key releases are not real (a terminal).
@@ -455,7 +453,7 @@ impl App {
 
     /// Mouse buttons are offered here (R8).
     fn setup_mouse_offered(&self) -> bool {
-        !self.cw_input.shim && self.cw_input.frontend.is_some_and(|f| f.mouse)
+        self.cw_input.frontend.is_some_and(|f| f.mouse)
     }
 
     /// MIDI is offered here (R8): there are inputs to open, or a copy of

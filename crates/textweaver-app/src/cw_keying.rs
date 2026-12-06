@@ -41,10 +41,7 @@ use std::time::{Duration, Instant};
 
 use textweaver_a11y::{Announcer, Priority};
 use textweaver_aids::{Rsvp, WordTrack};
-use textweaver_cw::{
-    AdapterKey, Decoded, DecoderOptions, Input, KeyMods, KeyPhase, KeyVerdict, KeyerMode,
-    KeyerOptions, KeyingCore, MidiMap,
-};
+use textweaver_cw::{Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap};
 use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
@@ -60,10 +57,6 @@ use crate::cw_source::{
     ContactSource, MidiSources, QuietStart, Shared, SourceKind, SourceStatus, Spawn, held_limit_ms,
     kind_message, lock,
 };
-
-/// A key a keyboard key adapter presses (see [`App::cw_adapter_key`]).
-/// The old key path, kept until the app's own input hook replaces it.
-pub type CwAdapterKey = AdapterKey;
 
 /// The cells of a Braille display line the status line fits in.
 const STATUS_CELLS: usize = 40;
@@ -798,26 +791,6 @@ impl App {
         parts.join(", ")
     }
 
-    /// The old key path (the sources spec's R58): a key of a keyboard key
-    /// adapter went down (`down`) or up, in the textweaver app. It goes
-    /// through [`App::cw_key`] as that key's press or release; a frontend
-    /// that said nothing of itself is taken to be the app. True when the
-    /// key was taken.
-    pub fn cw_adapter_key(&mut self, key: CwAdapterKey, down: bool) -> bool {
-        self.cw_adapter_key_at(key, down, Instant::now())
-    }
-
-    /// [`cw_adapter_key`](Self::cw_adapter_key) at a given time (tests).
-    pub fn cw_adapter_key_at(&mut self, key: CwAdapterKey, down: bool, at: Instant) -> bool {
-        self.cw_shim_frontend();
-        let phase = if down {
-            KeyPhase::Press
-        } else {
-            KeyPhase::Release
-        };
-        self.cw_key(Some(key.name()), phase, KeyMods::default(), at) == KeyVerdict::Taken
-    }
-
     /// Right Alt went down, as AltGr sends it right after Left Control
     /// (the sources spec's R56). If Left Control is a taken key, it stops
     /// being one: its contact opens and its later release is handed on.
@@ -1289,7 +1262,9 @@ mod tests {
     /// Control's later release is handed on.
     #[test]
     fn alt_graph_hands_left_control_back() {
-        use crate::cw_source::{CwFrontend, Input, KeyName, KeyPhase as Phase};
+        use crate::cw_source::{
+            CwFrontend, Input, KeyMods, KeyName, KeyPhase as Phase, KeyVerdict,
+        };
         let mut app = App::new(crate::AppConfig::for_tests());
         app.cw_keying_stepped();
         app.set_cw_frontend(CwFrontend::app());
