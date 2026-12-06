@@ -671,3 +671,41 @@ fn judge_swallows_until_the_keys_are_quiet_for_a_second() {
     let mut fresh = ReleaseJudge::new(Releases::Unproven);
     assert!(!fresh.swallow(0.0), "nothing refused yet");
 }
+
+/// A time that is not a number counts as the latest time seen: a hold
+/// begun at it still expires, and a now of it cuts nothing early.
+#[test]
+fn merge_times_that_are_not_numbers_are_the_latest() {
+    let mut m = ContactMerge::new();
+    let a = m.add(SourceKind::Keys);
+    m.set(a, Input::Dah, true, 1_000.0);
+    m.set(a, Input::Dah, false, 1_100.0);
+    m.set(a, Input::Dit, true, f64::NAN);
+    assert!(m.closed(Input::Dit));
+    assert_eq!(m.next_expiry(limit), Some(11_100.0));
+    assert!(m.expire(f64::NAN, limit).is_empty());
+    assert!(m.expire(f64::INFINITY, limit).is_empty());
+    assert_eq!(m.expire(11_100.0, limit).len(), 1);
+    assert!(!m.closed(Input::Dit));
+}
+
+/// A press or release at a time that is not a number never proves
+/// releases real, and never ends the swallowing early.
+#[test]
+fn judge_times_that_are_not_numbers_prove_nothing() {
+    let mut j = ReleaseJudge::new(Releases::Unproven);
+    j.press(KeyName::BRACKET_LEFT, 500.0, false);
+    j.release(KeyName::BRACKET_LEFT, f64::NAN);
+    assert_eq!(j.verdict(), Releases::Unproven);
+    let mut j = ReleaseJudge::new(Releases::Unproven);
+    j.press(KeyName::BRACKET_LEFT, f64::NAN, false);
+    j.release(KeyName::BRACKET_LEFT, 0.0);
+    assert_eq!(j.verdict(), Releases::Unproven);
+    let mut j = ReleaseJudge::new(Releases::Unproven);
+    for i in 0..3 {
+        j.press(KeyName::BRACKET_LEFT, f64::from(i) * 30.0, true);
+        j.after_held(true);
+    }
+    assert_eq!(j.verdict(), Releases::NotReal);
+    assert!(j.swallow(f64::NAN), "still within the quiet second");
+}
