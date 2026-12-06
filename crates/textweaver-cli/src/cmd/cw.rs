@@ -335,7 +335,7 @@ fn choice_name(choice: &MidiChoice) -> String {
         MidiChoice::Chosen { id, name } if name.is_empty() => id.clone(),
         MidiChoice::Chosen { name, .. } => name.clone(),
         MidiChoice::Matching(text) => text.clone(),
-        MidiChoice::Automatic | MidiChoice::Every => String::new(),
+        MidiChoice::Automatic | MidiChoice::Every | MidiChoice::Only(_) => String::new(),
     }
 }
 

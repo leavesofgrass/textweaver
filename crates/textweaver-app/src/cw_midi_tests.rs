@@ -177,6 +177,23 @@ fn the_port_option_takes_an_identity_or_a_name() {
 }
 
 #[test]
+fn only_opens_exactly_the_named_inputs() {
+    let ports = [ctr2(), volt(), port("name#1:X", "X"), port("name#2:X", "X")];
+    let r = resolve(&MidiChoice::Only(vec!["ID-VOLT".into()]), &ports, false);
+    assert_eq!(r.open, vec![(volt(), MidiRole::Any)]);
+    assert_eq!(r.note, None);
+    // Made identities of one name are named by their saved form.
+    let r = resolve(&MidiChoice::Only(vec!["name:X".into()]), &ports, true);
+    assert_eq!(r.open.len(), 2);
+    // A known adapter that is not named is not opened.
+    let r = resolve(&MidiChoice::Only(vec!["ID-GONE".into()]), &ports, false);
+    assert!(r.open.is_empty());
+    assert_eq!(r.note, Some(Unresolved::NoInputs));
+    let r = resolve(&MidiChoice::Only(Vec::new()), &ports, false);
+    assert_eq!(r.note, Some(Unresolved::NoInputs));
+}
+
+#[test]
 fn known_adapter_names() {
     for name in [
         "CTR2-MIDI",

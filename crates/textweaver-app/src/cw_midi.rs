@@ -150,6 +150,8 @@ pub enum MidiChoice {
     /// The input with this identity, else the inputs whose name contains
     /// this text (`tw cw monitor --port`).
     Matching(String),
+    /// Exactly these inputs, by saved identity, and no other. Setup's.
+    Only(Vec<String>),
 }
 
 /// Why an input is listened to.
@@ -297,6 +299,17 @@ pub fn resolve(choice: &MidiChoice, ports: &[MidiPort], known_seen: bool) -> Res
             } else {
                 by_id
             };
+            if found.is_empty() {
+                none(Unresolved::NoInputs)
+            } else {
+                with(found, MidiRole::Any)
+            }
+        }
+        MidiChoice::Only(ids) => {
+            let found: Vec<&MidiPort> = ports
+                .iter()
+                .filter(|p| ids.iter().any(|i| saved_id(&p.id) == i.as_str()))
+                .collect();
             if found.is_empty() {
                 none(Unresolved::NoInputs)
             } else {

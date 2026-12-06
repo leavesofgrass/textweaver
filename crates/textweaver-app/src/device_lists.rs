@@ -123,6 +123,25 @@ impl<T: Clone + PartialEq + Send + 'static> DeviceList<T> {
         list
     }
 
+    /// A list being read since `since`, with no list yet, never ending
+    /// (tests).
+    pub fn reading_since(since: Instant) -> Self {
+        let list = Self::none();
+        {
+            let mut st = list.state_lock();
+            st.reading = true;
+            st.seen_reading_at = Some(since);
+        }
+        list
+    }
+
+    /// A list whose reading failed with `error`, with no list (tests).
+    pub fn failed_with(error: &str) -> Self {
+        let list = Self::none();
+        list.state_lock().failed = Some(error.to_owned());
+        list
+    }
+
     fn state_lock(&self) -> MutexGuard<'_, State<T>> {
         self.shared.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -265,6 +284,19 @@ impl App {
     /// Fixed device lists (tests).
     pub fn set_device_lists(&mut self, midi: Vec<MidiPort>) {
         self.device_lists.midi = DeviceList::fixed(midi);
+        self.device_lists.generation += 1;
+    }
+
+    /// Tests: the MIDI copy as being read since `since`, with no list yet.
+    /// `state(now)` then gives `Reading`, and `NoAnswer` after the limit.
+    pub fn set_midi_list_reading(&mut self, since: Instant) {
+        self.device_lists.midi = DeviceList::reading_since(since);
+        self.device_lists.generation += 1;
+    }
+
+    /// Tests: the MIDI copy as failed, with this error.
+    pub fn set_midi_list_failed(&mut self, error: &str) {
+        self.device_lists.midi = DeviceList::failed_with(error);
         self.device_lists.generation += 1;
     }
 
