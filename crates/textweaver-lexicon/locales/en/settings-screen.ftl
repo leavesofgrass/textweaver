@@ -223,6 +223,12 @@ settings-unit-minutes =
         [one] minute
        *[other] minutes
     }
+# Units of Morse timing: a dit is one unit.
+settings-unit-units =
+    { $n ->
+        [one] unit
+       *[other] units
+    }
 
 ## Settings sections.
 
@@ -244,6 +250,8 @@ section-speaking-text = Speaking text
 section-documents = Documents
 section-math = Math
 section-morse = Morse code
+section-morse-keys = Morse code: keys
+section-morse-typing = Morse code: typing
 section-morse-practice = Morse practice
 section-spacing = Spacing, font and ruler
 section-word-aids = Word aids
@@ -304,3 +312,10 @@ settings-device-list-reading = Still reading the list of devices.
 # $error is the system's words.
 settings-device-list-failed = Cannot read the device list: { $error }. Choose automatic, or connect the device and open Settings again.
 settings-device-list-no-answer = No device list yet: no answer in { $seconds } seconds. Choose automatic, or open Settings again later.
+
+## Beta 7: the sound device row's choices.
+settings-device-default = the system's default
+# $name is the device's name, as the system gives it.
+settings-device-is-default = { $name }, the default
+# $name is the saved device's id.
+settings-device-not-connected = not connected, { $name }

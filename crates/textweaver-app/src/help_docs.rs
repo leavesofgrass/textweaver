@@ -415,7 +415,10 @@ impl App {
             } else {
                 s.frontend.in_terminal()
             };
-            if !s.internal && here && s.matches(&c, &words) {
+            // "Keying now" is made at run time and has no help topic of
+            // its own; the rows below it in Settings do.
+            let shown_only = s.path == crate::settings_schema::KEYING_NOW;
+            if !s.internal && !shown_only && here && s.matches(&c, &words) {
                 out.push(HelpTopic::Setting(s.path.clone()));
             }
         }

@@ -46,6 +46,16 @@ pub struct Section {
 /// already asked): in the schema, never on a settings screen.
 pub const INTERNAL_SECTION: &str = "internal";
 
+/// The section of every way to key Morse code: the keyboard keys, the
+/// mouse and MIDI.
+pub const KEYS_SECTION: &str = "morse-keys";
+
+/// The row "Keying now" (the sources spec's R55): first in
+/// [`KEYS_SECTION`], shown and never set. It is not a setting, so it is in
+/// no section's `paths`; [`paths_now`] lists it, and the app's schema
+/// (`App::settings_schema`) gives it its words.
+pub const KEYING_NOW: &str = "speech.cw.keying_now";
+
 /// The sound of Morse code: listed in Morse code, and at the top of Voice
 /// and speech instead while CW is the speech engine.
 pub const CW_SOUND: &[&str] = &[
@@ -209,9 +219,28 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.tone_hz",
             "speech.cw.volume",
             "speech.cw.keyer",
+            "speech.cw.keying_follows",
+            "speech.cw.keying_wpm",
+            "speech.cw.keyer_memory",
+            "speech.cw.keyer_weight",
+            "speech.cw.auto_space",
+            "speech.cw.word_gap",
             "speech.cw.swap_paddles",
             "speech.cw.sidetone",
             "speech.cw.sidetone_hz",
+        ],
+    },
+    // Every way to key, in one run of rows, after the row "Keying now"
+    // ([`KEYING_NOW`], added by `paths_now`, since it is not a setting).
+    Section {
+        id: KEYS_SECTION,
+        title: "Morse code: keys",
+        paths: &[
+            "speech.cw.keys_preset",
+            "speech.cw.keys_dit",
+            "speech.cw.keys_dah",
+            "speech.cw.keys_straight",
+            "speech.cw.mouse_keying",
             "speech.cw.midi_input",
             "speech.cw.dit_note",
             "speech.cw.dah_note",
@@ -220,13 +249,34 @@ pub const SECTIONS: &[Section] = &[
         ],
     },
     Section {
+        id: "morse-typing",
+        title: "Morse code: typing",
+        paths: &[
+            "speech.cw.typing_in",
+            "speech.cw.extended_codes",
+            "speech.cw.code_shift",
+            "speech.cw.code_backspace",
+            "speech.cw.code_enter",
+            "speech.cw.code_space",
+            "speech.cw.code_escape",
+            "speech.cw.code_palette",
+            "speech.cw.code_shift_figures",
+            "speech.cw.code_shift_signs",
+        ],
+    },
+    Section {
         id: "morse-practice",
         title: "Morse practice",
         paths: &[
+            "speech.cw.practice_mode",
             "speech.cw.practice_threshold",
             "speech.cw.practice_group",
             "speech.cw.practice_groups",
+            "speech.cw.practice_weighting",
             "speech.cw.practice_delay_ms",
+            "speech.cw.practice_send_pause_ms",
+            "speech.cw.tree_sound",
+            "speech.cw.tree_lesson_only",
         ],
     },
     Section {
@@ -683,6 +733,9 @@ pub fn paths_now(id: &str, cx: &SettingsContext) -> Vec<&'static str> {
     if id == "voice" && cx.cw() {
         let at = paths.len().min(1);
         paths.splice(at..at, CW_SOUND.iter().copied());
+    }
+    if id == KEYS_SECTION {
+        paths.insert(0, KEYING_NOW);
     }
     paths
 }

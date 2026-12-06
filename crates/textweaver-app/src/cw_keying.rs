@@ -141,6 +141,10 @@ fn keyer_options(settings: &Settings) -> KeyerOptions {
         CwKeyer::IambicB => KeyerMode::IambicB,
         CwKeyer::IambicA => KeyerMode::IambicA,
         CwKeyer::Straight => KeyerMode::Straight,
+        // Beta 7's three new types, until the keyer build (task 1.3)
+        // gives them modes of their own: the nearest keyer there is.
+        CwKeyer::Ultimatic | CwKeyer::SingleLever => KeyerMode::IambicA,
+        CwKeyer::Bug => KeyerMode::Straight,
     };
     KeyerOptions::at_wpm(mode, cw.wpm)
 }

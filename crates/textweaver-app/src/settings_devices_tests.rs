@@ -72,6 +72,7 @@ fn the_midi_input_row_lists_the_inputs() {
         rows(&app),
         vec![
             pair("", "automatic"),
+            pair("off", "off"),
             pair("usb-1", "CTR2-MIDI"),
             pair("usb-2", "Volt 4"),
         ]
@@ -79,11 +80,11 @@ fn the_midi_input_row_lists_the_inputs() {
     // Two inputs with one name are numbered.
     let app = app_with(vec![port("b", "CTR2-MIDI"), port("a", "CTR2-MIDI")]);
     let r = rows(&app);
-    assert_eq!(r.len(), 3, "{r:?}");
-    assert_eq!(r[1].0, "a");
-    assert_eq!(r[2].0, "b");
-    assert!(r[1].1.starts_with("CTR2-MIDI"), "{r:?}");
-    assert_ne!(r[1].1, r[2].1, "told apart: {r:?}");
+    assert_eq!(r.len(), 4, "{r:?}");
+    assert_eq!(r[2].0, "a");
+    assert_eq!(r[3].0, "b");
+    assert!(r[2].1.starts_with("CTR2-MIDI"), "{r:?}");
+    assert_ne!(r[2].1, r[3].1, "told apart: {r:?}");
 }
 
 #[test]
@@ -108,8 +109,109 @@ fn inputs_with_no_identity_are_one_row() {
     ]);
     assert_eq!(
         rows(&app),
-        vec![pair("", "automatic"), pair("name:Tiny MIDI", "Tiny MIDI")]
+        vec![
+            pair("", "automatic"),
+            pair("off", "off"),
+            pair("name:Tiny MIDI", "Tiny MIDI")
+        ]
     );
+}
+
+/// "off" listens to no MIDI input (the sources spec's R54): it is a
+/// choice of its own, keeps no name, and is never "not connected".
+#[test]
+fn off_is_a_midi_choice_that_keeps_no_name() {
+    let mut app = app_with(vec![port("usb-1", "CTR2-MIDI")]);
+    app.set_setting("speech.cw.midi_input", Value::from("usb-1"))
+        .unwrap();
+    app.set_setting("speech.cw.midi_input", Value::from("off"))
+        .unwrap();
+    assert_eq!(app.settings.speech.cw.midi_input, "off");
+    assert_eq!(app.settings.speech.cw.midi_input_name, "");
+    assert!(app.settings.speech.cw.midi_off());
+    let r = rows(&app);
+    assert!(
+        !r.iter().any(|(_, l)| l.starts_with("not connected")),
+        "{r:?}"
+    );
+}
+
+fn output(id: &str, name: &str, default: bool) -> textweaver_engines::OutputDevice {
+    textweaver_engines::OutputDevice {
+        id: id.into(),
+        name: name.into(),
+        default,
+    }
+}
+
+/// The sound device row's choices, value and label (null as "").
+fn output_rows(app: &App) -> Vec<(String, String)> {
+    let schema = app.settings_schema();
+    let s = schema.get("speech.output_device").unwrap();
+    let SettingKind::Choice { choices, open } = &s.kind else {
+        panic!("not a choice: {:?}", s.kind);
+    };
+    assert!(*open, "an open choice: an id may be typed");
+    choices
+        .iter()
+        .map(|c| (c.value.as_str().unwrap_or("").to_owned(), c.label.clone()))
+        .collect()
+}
+
+/// The midi spec's R35: the system's default first, then each device by
+/// name, the default one said so, then a saved device not connected.
+#[test]
+fn the_output_device_row_lists_devices_by_name() {
+    let mut app = App::new(AppConfig::for_tests());
+    app.set_output_devices(vec![
+        output("{0.0.1}", "Speakers", true),
+        output("{0.0.2}", "Headphones", false),
+    ]);
+    assert_eq!(
+        output_rows(&app),
+        vec![
+            pair("", "the system's default"),
+            pair("{0.0.1}", "Speakers, the default"),
+            pair("{0.0.2}", "Headphones"),
+        ]
+    );
+    app.settings.speech.output_device = Some("{0.0.9}".into());
+    let r = output_rows(&app);
+    assert_eq!(r.last(), Some(&pair("{0.0.9}", "not connected, {0.0.9}")));
+}
+
+/// The midi spec's R36: not set reads as "the system's default", while an
+/// unset text setting still reads "not set".
+#[test]
+fn null_reads_as_the_systems_default() {
+    let app = App::new(AppConfig::for_tests());
+    let schema = app.settings_schema();
+    let s = schema.get("speech.output_device").unwrap();
+    assert_eq!(s.describe(&Value::Null), "the system's default");
+    // An optional text setting keeps "not set".
+    let text = schema
+        .settings
+        .iter()
+        .find(|s| matches!(s.kind, SettingKind::Text { optional: true }))
+        .expect("an optional text setting");
+    assert_ne!(text.describe(&Value::Null), "the system's default");
+}
+
+/// Choosing a sound device asks for a new reading of the lists, as the
+/// MIDI row does; the test list is fixed, so nothing is read.
+#[test]
+fn choosing_a_sound_device_saves_its_id() {
+    let mut app = App::new(AppConfig::for_tests());
+    app.set_output_devices(vec![output("{0.0.2}", "Headphones", false)]);
+    app.set_setting("speech.output_device", Value::from("{0.0.2}"))
+        .unwrap();
+    assert_eq!(
+        app.settings.speech.output_device.as_deref(),
+        Some("{0.0.2}")
+    );
+    app.set_setting("speech.output_device", Value::Null)
+        .unwrap();
+    assert_eq!(app.settings.speech.output_device, None);
 }
 
 #[test]
