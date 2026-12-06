@@ -181,6 +181,7 @@ mod cw;
 mod cw_keying;
 pub mod cw_midi;
 mod cw_practice;
+pub mod cw_source;
 mod details_form;
 pub mod device_lists;
 mod dictation;

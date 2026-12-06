@@ -745,40 +745,6 @@ mod empty_is_none {
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
 pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
-    // The keyer (task 1.3, wired in the app by task 1.2).
-    (
-        "cw.keying_follows",
-        "not wired yet, beta 7 task 1.2: the keyer's speed setting",
-    ),
-    (
-        "cw.keying_wpm",
-        "not wired yet, beta 7 task 1.2: the keyer's own speed",
-    ),
-    (
-        "cw.keyer_memory",
-        "not wired yet, beta 7 task 1.2: dot and dash memory",
-    ),
-    (
-        "cw.keyer_weight",
-        "not wired yet, beta 7 task 1.2: keyer weighting",
-    ),
-    (
-        "cw.auto_space",
-        "not wired yet, beta 7 task 1.2: the decoder's automatic spaces",
-    ),
-    (
-        "cw.word_gap",
-        "not wired yet, beta 7 task 1.2: the decoder's word gap",
-    ),
-    // The sources (task 1.2).
-    (
-        "cw.keys_dah",
-        "not wired yet, beta 7 task 1.2: the own dah key",
-    ),
-    (
-        "cw.keys_straight",
-        "not wired yet, beta 7 task 1.2: the own straight key",
-    ),
     // Typing (task 2.3).
     (
         "cw.typing_in",

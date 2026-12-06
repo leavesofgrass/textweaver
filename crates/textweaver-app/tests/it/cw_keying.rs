@@ -1,20 +1,32 @@
-//! CW keying: Morse code from a key adapter typed at the cursor in edit
-//! mode. The keyboard adapters' keys are given with their times, so the
-//! keyer and the decoder see exact timing; the test waits only for the
-//! keying thread's clock to pass the last silence. The speech double has
-//! no audio device, so no sidetone is started: nothing is played.
+//! CW keying: Morse code from keyboard keys, mouse buttons and MIDI
+//! inputs, typed at the cursor. Every test runs keying stepped, with no
+//! thread: each contact is given with its time and each tick runs a pass
+//! at its time, so the keyer and the decoder see exact timing and no test
+//! waits on real time. The speech double has no audio device, so no
+//! sidetone is started: nothing is played. MIDI inputs are a stand-in, run
+//! by hand: no device of this machine is listed or opened.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use textweaver_app::cw_midi::{MidiInputs, MidiPort, StandIn};
+use textweaver_app::a11y::{LogAnnouncer, Priority, Shared};
+use textweaver_app::cw_midi::{MidiChoice, MidiInputs, MidiPort, StandIn};
+use textweaver_app::cw_source::{
+    CwFrontend, Input, KeyMods, KeyName, KeyPhase, KeyVerdict, MouseButton, QuietStart, Releases,
+};
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::store::{CwKeyer, DocKey, Settings};
+use textweaver_app::lexicon::i18n::Catalog;
+use textweaver_app::store::{CwKeyer, CwKeys, DocKey, Settings};
 use textweaver_app::testing::recording_service;
 use textweaver_app::{App, AppConfig, Command, CwAdapterKey};
 
-fn editing(settings: Settings) -> App {
+/// Everything the app said, through its announcer.
+type Said = Shared<LogAnnouncer>;
+
+/// An app over a one-line document, saying everything to `said`; in edit
+/// mode when `edit`. Keying is not stepped: tests of the thread's start.
+fn plain(settings: Settings, edit: bool) -> (App, Said) {
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {
@@ -25,17 +37,36 @@ fn editing(settings: Settings) -> App {
         )
         .unwrap();
     let (speech, _log) = recording_service().unwrap();
+    let said = Shared::new(LogAnnouncer::default());
     let mut app = App::new(AppConfig {
         speech,
         self_voicing: true,
         backend_name: "test-recording".into(),
+        announcer: Box::new(said.clone()),
         settings,
         ..AppConfig::for_tests()
     });
     app.open_document(doc, DocKey::untitled(1), "T".into());
-    app.dispatch(Command::Action(ActionId::ToggleEditMode));
-    assert!(app.is_editing());
-    app
+    if edit {
+        app.dispatch(Command::Action(ActionId::ToggleEditMode));
+        assert!(app.is_editing());
+    }
+    (app, said)
+}
+
+/// [`plain`] with keying stepped and `frontend` said, if any.
+fn rig(settings: Settings, edit: bool, frontend: Option<CwFrontend>) -> (App, Said) {
+    let (mut app, said) = plain(settings, edit);
+    app.cw_keying_stepped();
+    if let Some(f) = frontend {
+        app.set_cw_frontend(f);
+    }
+    (app, said)
+}
+
+/// An app in edit mode, stepped, with the textweaver app's frontend.
+fn editing(settings: Settings) -> App {
+    rig(settings, true, Some(CwFrontend::app())).0
 }
 
 fn act(app: &mut App, a: ActionId) {
@@ -51,35 +82,51 @@ fn text(app: &App) -> String {
         .to_string()
 }
 
-/// Ticks until the editor's text starts with `want`: keying types at the
-/// caret, which edit mode puts at the start (at most ten seconds).
-fn wait_for(app: &mut App, want: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !text(app).starts_with(want) {
-        assert!(Instant::now() < deadline, "got {:?}", text(app));
-        app.tick(Instant::now());
-        std::thread::sleep(Duration::from_millis(5));
+fn log_of(s: &Said) -> Vec<(String, Priority)> {
+    s.lock().log.clone()
+}
+
+fn texts(s: &Said) -> Vec<String> {
+    log_of(s).into_iter().map(|(t, _)| t).collect()
+}
+
+/// A terminal that has not yet shown whether its key releases are real.
+fn terminal() -> CwFrontend {
+    CwFrontend {
+        key_releases: Releases::Unproven,
+        control_keys: false,
+        mouse: true,
+        terminal: true,
     }
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
 }
 
 /// One unit at 20 words per minute, in milliseconds.
 const U: u64 = 60;
 
-/// How far ahead of the clock a test's keying starts, in milliseconds:
-/// every contact is queued before the keying thread's clock reaches the
-/// first, even on a busy machine.
-const LEAD: u64 = 400;
+/// Lets the decoder end the last character and word: a pass three
+/// seconds after `at`.
+fn decode_after(app: &mut App, at: Instant) {
+    app.tick(at + ms(3000));
+}
 
-/// Keys `code` (dots and dashes) by hand on `key` from `at`, with exact
+fn key(app: &mut App, key: KeyName, phase: KeyPhase, at: Instant) -> KeyVerdict {
+    app.cw_key(Some(key), phase, KeyMods::default(), at)
+}
+
+/// Keys `code` (dots and dashes) by hand on `k` from `at`, with exact
 /// spacing; returns the end of the last element.
-fn hand_key(app: &mut App, key: CwAdapterKey, code: &str, mut at: Instant) -> Instant {
+fn hand_key(app: &mut App, k: KeyName, code: &str, mut at: Instant) -> Instant {
     for (i, e) in code.chars().enumerate() {
         if i > 0 {
-            at += Duration::from_millis(U);
+            at += ms(U);
         }
-        assert!(app.cw_adapter_key_at(key, true, at));
-        at += Duration::from_millis(if e == '-' { 3 * U } else { U });
-        assert!(app.cw_adapter_key_at(key, false, at));
+        assert_eq!(key(app, k, KeyPhase::Press, at), KeyVerdict::Taken);
+        at += ms(if e == '-' { 3 * U } else { U });
+        assert_eq!(key(app, k, KeyPhase::Release, at), KeyVerdict::Taken);
     }
     at
 }
@@ -90,22 +137,50 @@ fn straight() -> Settings {
     s
 }
 
+fn with_mouse(mut s: Settings) -> Settings {
+    s.speech.cw.mouse_keying = true;
+    s
+}
+
+fn closed(app: &App) -> Vec<Input> {
+    [Input::Dit, Input::Dah, Input::Straight]
+        .into_iter()
+        .filter(|i| app.cw_contact_closed(*i))
+        .collect()
+}
+
+/// The messages keying no longer says: it needs no edit mode, and leaving
+/// edit mode does not end it.
+const RETIRED: [&str; 2] = ["cw-keying-needs-edit", "cw-keying-ended"];
+
+/// No retired message was said (compared by the text before its first
+/// value).
+fn none_retired(s: &Said) {
+    let en = Catalog::english();
+    for id in RETIRED {
+        let whole = en.tr(id);
+        let start = whole.split('{').next().unwrap_or_default();
+        let start = &start[..start.len().min(30)];
+        assert!(
+            !texts(s).iter().any(|t| t.starts_with(start)),
+            "{id} was said: {:?}",
+            texts(s)
+        );
+    }
+}
+
+fn no_thread(_: Box<dyn FnOnce() + Send>) -> std::io::Result<std::thread::JoinHandle<()>> {
+    Err(std::io::Error::other("no threads here."))
+}
+
 #[test]
-fn keying_needs_edit_mode_and_is_a_toggle() {
-    let mut app = editing(Settings::default());
+fn keying_is_a_toggle_and_needs_no_edit_mode() {
+    let (mut app, said) = rig(Settings::default(), true, Some(CwFrontend::app()));
     act(&mut app, ActionId::ToggleEditMode);
     assert!(!app.is_editing());
-    act(&mut app, ActionId::CwKeying);
-    assert!(!app.cw_keying_active());
-    assert!(
-        app.status_text()
-            .starts_with("CW keying types in edit mode."),
-        "{}",
-        app.status_text()
-    );
     // Not keying: the adapter keys are ordinary keys.
     assert!(!app.cw_adapter_key(CwAdapterKey::LeftBracket, true));
-    act(&mut app, ActionId::ToggleEditMode);
+    assert!(!app.cw_adapter_key(CwAdapterKey::LeftBracket, false));
     act(&mut app, ActionId::CwKeying);
     assert!(app.cw_keying_active());
     assert!(
@@ -116,20 +191,34 @@ fn keying_needs_edit_mode_and_is_a_toggle() {
     act(&mut app, ActionId::CwKeying);
     assert!(!app.cw_keying_active());
     assert_eq!(app.status_text(), "CW keying off.");
+    none_retired(&said);
+}
+
+#[test]
+fn keying_turns_on_outside_edit_mode_and_stays_on() {
+    let (mut app, said) = rig(Settings::default(), false, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    assert!(app.cw_keying_active());
+    act(&mut app, ActionId::ToggleEditMode);
+    assert!(app.is_editing());
+    act(&mut app, ActionId::ToggleEditMode);
+    assert!(!app.is_editing());
+    app.tick(Instant::now());
+    assert!(app.cw_keying_active(), "leaving edit mode keeps keying on");
+    none_retired(&said);
 }
 
 #[test]
 fn a_straight_key_types_words_with_spaces() {
     let mut app = editing(straight());
     act(&mut app, ActionId::CwKeying);
-    let ms = Duration::from_millis;
-    let start = Instant::now() + ms(LEAD);
+    let start = Instant::now();
     // C, Q, a word gap, then D, E.
-    let mut at = hand_key(&mut app, CwAdapterKey::LeftControl, "-.-.", start);
-    at = hand_key(&mut app, CwAdapterKey::LeftControl, "--.-", at + ms(3 * U));
-    at = hand_key(&mut app, CwAdapterKey::RightBracket, "-..", at + ms(7 * U));
-    hand_key(&mut app, CwAdapterKey::RightBracket, ".", at + ms(3 * U));
-    wait_for(&mut app, "cq de ");
+    let mut at = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-.", start);
+    at = hand_key(&mut app, KeyName::CONTROL_LEFT, "--.-", at + ms(3 * U));
+    at = hand_key(&mut app, KeyName::BRACKET_RIGHT, "-..", at + ms(7 * U));
+    let end = hand_key(&mut app, KeyName::BRACKET_RIGHT, ".", at + ms(3 * U));
+    decode_after(&mut app, end);
     assert_eq!(text(&app), "cq de Log:\n");
     // The status line carries what was keyed, for the Braille display.
     assert_eq!(app.status_text(), "CW: cq de ");
@@ -150,17 +239,37 @@ fn a_straight_key_types_words_with_spaces() {
 fn the_iambic_keyer_in_mode_b_adds_the_squeezed_element() {
     let mut app = editing(Settings::default());
     act(&mut app, ActionId::CwKeying);
-    let ms = Duration::from_millis;
-    let t0 = Instant::now() + ms(LEAD);
+    let t0 = Instant::now();
     // Squeeze, dit first; both released during the dah (units 2 to 5):
     // di-dah-dit, an R, in mode B.
-    app.cw_adapter_key_at(CwAdapterKey::LeftControl, true, t0);
-    app.cw_adapter_key_at(CwAdapterKey::RightControl, true, t0 + ms(10));
+    key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
+    key(
+        &mut app,
+        KeyName::CONTROL_RIGHT,
+        KeyPhase::Press,
+        t0 + ms(10),
+    );
     // A repeat of a held key is ignored.
-    app.cw_adapter_key_at(CwAdapterKey::RightControl, true, t0 + ms(20));
-    app.cw_adapter_key_at(CwAdapterKey::LeftControl, false, t0 + ms(3 * U));
-    app.cw_adapter_key_at(CwAdapterKey::RightControl, false, t0 + ms(3 * U));
-    wait_for(&mut app, "r ");
+    key(
+        &mut app,
+        KeyName::CONTROL_RIGHT,
+        KeyPhase::Repeat,
+        t0 + ms(20),
+    );
+    key(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        t0 + ms(3 * U),
+    );
+    key(
+        &mut app,
+        KeyName::CONTROL_RIGHT,
+        KeyPhase::Release,
+        t0 + ms(3 * U),
+    );
+    decode_after(&mut app, t0 + ms(3 * U));
+    assert!(text(&app).starts_with("r "), "{:?}", text(&app));
 }
 
 #[test]
@@ -170,68 +279,43 @@ fn paddles_swap_and_prosigns_have_their_text_forms() {
     s.speech.cw.swap_paddles = true;
     let mut app = editing(s);
     act(&mut app, ActionId::CwKeying);
-    let ms = Duration::from_millis;
-    let t0 = Instant::now() + ms(LEAD);
+    let t0 = Instant::now();
     // Swapped: `]` is dit. A tap gives one element: E.
-    app.cw_adapter_key_at(CwAdapterKey::RightBracket, true, t0);
-    app.cw_adapter_key_at(CwAdapterKey::RightBracket, false, t0 + ms(U / 2));
-    wait_for(&mut app, "e ");
+    key(&mut app, KeyName::BRACKET_RIGHT, KeyPhase::Press, t0);
+    key(
+        &mut app,
+        KeyName::BRACKET_RIGHT,
+        KeyPhase::Release,
+        t0 + ms(U / 2),
+    );
+    decode_after(&mut app, t0 + ms(U / 2));
+    assert!(text(&app).starts_with("e "), "{:?}", text(&app));
     act(&mut app, ActionId::CwKeying);
     // AR in straight keying: typed as <AR>.
     let mut app = editing(straight());
     act(&mut app, ActionId::CwKeying);
-    hand_key(
-        &mut app,
-        CwAdapterKey::LeftControl,
-        ".-.-.",
-        Instant::now() + ms(LEAD),
-    );
-    wait_for(&mut app, "<AR> ");
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, ".-.-.", Instant::now());
+    decode_after(&mut app, end);
+    assert!(text(&app).starts_with("<AR> "), "{:?}", text(&app));
 }
 
 #[test]
 fn the_error_sign_erases_the_word_keyed() {
     let mut app = editing(straight());
     act(&mut app, ActionId::CwKeying);
-    let ms = Duration::from_millis;
-    let mut at = hand_key(
-        &mut app,
-        CwAdapterKey::LeftControl,
-        "-",
-        Instant::now() + ms(LEAD),
-    );
-    at = hand_key(&mut app, CwAdapterKey::LeftControl, "--", at + ms(3 * U));
-    hand_key(&mut app, CwAdapterKey::LeftControl, "....", at + ms(7 * U));
-    wait_for(&mut app, "tm h");
-    hand_key(
-        &mut app,
-        CwAdapterKey::LeftControl,
-        "........",
-        Instant::now() + ms(LEAD),
-    );
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while text(&app) != "tm Log:\n" {
-        assert!(Instant::now() < deadline, "got {:?}", text(&app));
-        app.tick(Instant::now());
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let mut at = hand_key(&mut app, KeyName::CONTROL_LEFT, "-", Instant::now());
+    at = hand_key(&mut app, KeyName::CONTROL_LEFT, "--", at + ms(3 * U));
+    at = hand_key(&mut app, KeyName::CONTROL_LEFT, "....", at + ms(7 * U));
+    decode_after(&mut app, at);
+    assert!(text(&app).starts_with("tm h"), "{:?}", text(&app));
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, "........", at + ms(4000));
+    decode_after(&mut app, end);
+    assert_eq!(text(&app), "tm Log:\n");
     assert!(
         app.status_text().starts_with("CW: tm"),
         "{}",
         app.status_text()
     );
-}
-
-#[test]
-fn leaving_edit_mode_ends_keying() {
-    let mut app = editing(Settings::default());
-    act(&mut app, ActionId::CwKeying);
-    assert!(app.cw_keying_active());
-    act(&mut app, ActionId::ToggleEditMode);
-    if !app.is_editing() {
-        app.tick(Instant::now());
-        assert!(!app.cw_keying_active());
-    }
 }
 
 /// The sidetone's pitch is its own setting, beside the sidetone switch,
@@ -260,18 +344,549 @@ fn the_sidetone_pitch_changes_while_keying() {
         "sending keeps its tone"
     );
     assert!(app.cw_keying_active());
-    let ms = Duration::from_millis;
-    hand_key(
-        &mut app,
-        CwAdapterKey::LeftControl,
-        "-.-",
-        Instant::now() + ms(LEAD),
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-", Instant::now());
+    decode_after(&mut app, end);
+    assert!(text(&app).starts_with('k'), "{:?}", text(&app));
+}
+
+#[test]
+fn the_old_key_path_still_keys_until_it_is_removed() {
+    // No frontend said anything: the shim takes the app to be the one.
+    let (mut app, _said) = rig(Settings::default(), true, None);
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    assert!(app.cw_adapter_key_at(CwAdapterKey::LeftBracket, true, t0));
+    assert_eq!(closed(&app), [Input::Dit]);
+    assert!(app.cw_adapter_key_at(CwAdapterKey::LeftBracket, false, t0 + ms(U)));
+    assert!(closed(&app).is_empty());
+}
+
+#[test]
+fn a_source_is_the_only_way_in() {
+    let (mut app, stand_in, inputs) = with_inputs(
+        with_mouse(Settings::default()),
+        vec![port("usb-1", "CTR2-MIDI")],
     );
-    wait_for(&mut app, "k");
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    let t0 = Instant::now();
+    // The keys, the mouse and a MIDI input all hold the dit.
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert!(app.cw_mouse(Some(MouseButton::Left), true, t0 + ms(5)));
+    assert!(stand_in.send("usb-1", 0, &NOTE_ON_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    // Each lets go in turn; the dit opens only when the last does.
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Release,
+        t0 + ms(10),
+    );
+    assert_eq!(closed(&app), [Input::Dit]);
+    assert!(app.cw_mouse(Some(MouseButton::Left), false, t0 + ms(15)));
+    assert_eq!(closed(&app), [Input::Dit]);
+    assert!(stand_in.send("usb-1", 1000, &NOTE_OFF_DIT));
+    settle(&mut app, &inputs);
+    assert!(closed(&app).is_empty());
+    // The dah through a key and the straight key through the mouse.
+    key(
+        &mut app,
+        KeyName::BRACKET_RIGHT,
+        KeyPhase::Press,
+        t0 + ms(20),
+    );
+    assert!(app.cw_mouse(Some(MouseButton::Middle), true, t0 + ms(25)));
+    assert_eq!(closed(&app), [Input::Dah, Input::Straight]);
+}
+
+/// The plan's stuck-key defect: focus goes elsewhere while a key and a
+/// mouse button are down, and neither release ever arrives.
+#[test]
+fn focus_loss_opens_keys_and_mouse() {
+    let mut app = editing(with_mouse(Settings::default()));
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert!(app.cw_mouse(Some(MouseButton::Right), true, t0 + ms(5)));
+    assert_eq!(closed(&app), [Input::Dit, Input::Dah]);
+    app.cw_focus_lost(t0 + ms(10));
+    assert!(closed(&app).is_empty());
+    // Back in focus, the keys key again.
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Press,
+        t0 + ms(20),
+    );
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn keying_off_leaves_nothing_closed_and_on_starts_open() {
+    let mut app = editing(Settings::default());
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert_eq!(closed(&app), [Input::Dit]);
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    assert!(closed(&app).is_empty());
+    act(&mut app, ActionId::CwKeying);
+    assert!(
+        closed(&app).is_empty(),
+        "keying starts with every contact open"
+    );
+    // The key held all along keys nothing until it is pressed again.
+    let t1 = Instant::now();
+    assert_eq!(
+        key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Repeat, t1),
+        KeyVerdict::Taken
+    );
+    assert!(closed(&app).is_empty());
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_LEFT,
+            KeyPhase::Release,
+            t1 + ms(5)
+        ),
+        KeyVerdict::Taken
+    );
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Press,
+        t1 + ms(10),
+    );
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn a_swap_while_held_releases() {
+    let mut app = editing(Settings::default());
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_setting("speech.cw.swap_paddles", serde_json::json!(true))
+        .unwrap();
+    assert!(closed(&app).is_empty());
+    // Its release changes nothing: it is still taken, and closes nothing.
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_LEFT,
+            KeyPhase::Release,
+            t0 + ms(10)
+        ),
+        KeyVerdict::Taken
+    );
+    assert!(closed(&app).is_empty());
+    // Pressed again, the swapped key keys the dah.
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Press,
+        t0 + ms(20),
+    );
+    assert_eq!(closed(&app), [Input::Dah]);
+}
+
+#[test]
+fn control_keys_are_not_live_in_a_terminal_until_one_arrives() {
+    let real = CwFrontend {
+        key_releases: Releases::Real,
+        ..terminal()
+    };
+    let (mut app, _said) = rig(Settings::default(), true, Some(real));
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    assert_ne!(
+        key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0),
+        KeyVerdict::Taken
+    );
+    assert!(closed(&app).is_empty());
+    key(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        t0 + ms(5),
+    );
+    assert!(!app.cw_key_chosen(KeyName::CONTROL_LEFT));
+    // The brackets key all along.
+    assert!(app.cw_key_chosen(KeyName::BRACKET_LEFT));
+    // A Control key pressed alone arrived: the frontend says so.
+    app.set_cw_frontend(CwFrontend {
+        control_keys: true,
+        ..real
+    });
+    assert!(app.cw_key_chosen(KeyName::CONTROL_LEFT));
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::CONTROL_LEFT,
+            KeyPhase::Press,
+            t0 + ms(10)
+        ),
+        KeyVerdict::Taken
+    );
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn keys_stop_keying_when_the_frontend_says_not_real() {
+    let mut app = editing(Settings::default());
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_cw_frontend(CwFrontend {
+        key_releases: Releases::NotReal,
+        ..CwFrontend::app()
+    });
+    assert!(closed(&app).is_empty());
+    assert!(!app.cw_keys_live());
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_RIGHT,
+            KeyPhase::Press,
+            t0 + ms(10)
+        ),
+        KeyVerdict::Pass
+    );
+    assert!(closed(&app).is_empty());
+    // The mouse still keys.
+    assert!(app.cw_keying_active());
+}
+
+#[test]
+fn no_frontend_no_keys_and_no_mouse() {
+    let (mut app, _said) = rig(with_mouse(Settings::default()), true, None);
+    act(&mut app, ActionId::CwKeying);
+    assert!(app.cw_keying_active());
+    let t0 = Instant::now();
+    assert_eq!(
+        key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0),
+        KeyVerdict::Pass
+    );
+    assert!(!app.cw_mouse(Some(MouseButton::Left), true, t0 + ms(5)));
+    assert!(closed(&app).is_empty());
+    assert!(!app.cw_keys_live());
+    assert!(!app.cw_mouse_live());
+    assert_eq!(app.cw_keying_now(), "no key");
+}
+
+#[test]
+fn the_mouse_says_when_it_starts_and_stops() {
+    let (mut app, said) = rig(Settings::default(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    assert!(!app.cw_mouse(Some(MouseButton::Left), true, t0));
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(true))
+        .unwrap();
+    assert!(app.cw_mouse_live());
+    assert!(
+        texts(&said)
+            .last()
+            .unwrap()
+            .starts_with("Mouse keying on. Left button dit"),
+        "{:?}",
+        texts(&said)
+    );
+    assert!(app.cw_mouse(Some(MouseButton::Left), true, t0 + ms(10)));
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(false))
+        .unwrap();
+    assert!(!app.cw_mouse_live());
+    assert!(closed(&app).is_empty());
+    assert_eq!(
+        texts(&said).last().map(String::as_str),
+        Some("Mouse keying off. The mouse works as usual.")
+    );
+}
+
+#[test]
+fn the_mouse_command_flips_the_setting() {
+    let (mut app, said) = rig(Settings::default(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwMouseKeying);
+    assert!(app.settings().speech.cw.mouse_keying);
+    assert_eq!(
+        texts(&said).last().map(String::as_str),
+        Some("Mouse keying is set. It starts with CW keying.")
+    );
+    act(&mut app, ActionId::CwMouseKeying);
+    assert!(!app.settings().speech.cw.mouse_keying);
+    assert_eq!(
+        texts(&said).last().map(String::as_str),
+        Some("Mouse keying off. The mouse works as usual.")
+    );
+    // While keying, the change itself says it, once.
+    act(&mut app, ActionId::CwKeying);
+    let before = texts(&said).len();
+    act(&mut app, ActionId::CwMouseKeying);
+    assert!(app.cw_mouse_live());
+    let new = &texts(&said)[before..];
+    assert_eq!(new.len(), 1, "{new:?}");
+    assert!(new[0].starts_with("Mouse keying on."), "{new:?}");
+}
+
+#[test]
+fn faulty_keys_are_said_when_keying_turns_on() {
+    let mut s = Settings::default();
+    s.speech.cw.keys_preset = CwKeys::Custom;
+    s.speech.cw.keys_dit = "KeyZ".into();
+    s.speech.cw.keys_dah = "Numpad1".into();
+    s.speech.cw.keys_straight = "Blorp".into();
+    let (mut app, said) = rig(s, true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    let log = log_of(&said);
+    let warned = |start: &str| {
+        log.iter()
+            .any(|(t, p)| t.starts_with(start) && *p == Priority::Assertive)
+    };
+    assert!(warned("Morse key refused: Numpad1."), "{log:?}");
+    assert!(warned("Morse key not known: Blorp."), "{log:?}");
+    // The good key keys.
+    key(
+        &mut app,
+        KeyName::parse("KeyZ").unwrap(),
+        KeyPhase::Press,
+        Instant::now(),
+    );
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn a_hold_past_the_limit_is_opened_and_said() {
+    let (mut app, said) = rig(Settings::default(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    app.tick(t0 + ms(9_000));
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.tick(t0 + ms(10_500));
+    assert!(closed(&app).is_empty());
+    let log = log_of(&said);
+    assert!(
+        log.iter().any(
+            |(t, p)| t == "Keyboard key stopped: held 10 seconds." && *p == Priority::Assertive
+        ),
+        "{log:?}"
+    );
+    // The key's release, when it comes, is taken and changes nothing.
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_LEFT,
+            KeyPhase::Release,
+            t0 + ms(11_000)
+        ),
+        KeyVerdict::Taken
+    );
+    assert!(closed(&app).is_empty());
+}
+
+#[test]
+fn statuses_are_said_in_the_order_they_came() {
+    let (mut app, said) = rig(
+        with_mouse(Settings::default()),
+        true,
+        Some(CwFrontend::app()),
+    );
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::BRACKET_LEFT, KeyPhase::Press, t0);
+    assert!(app.cw_mouse(Some(MouseButton::Right), true, t0 + ms(2_000)));
+    app.tick(t0 + ms(20_000));
+    let held: Vec<String> = texts(&said)
+        .into_iter()
+        .filter(|t| t.contains("stopped: held"))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            "Keyboard key stopped: held 10 seconds.",
+            "Mouse key stopped: held 10 seconds."
+        ]
+    );
+}
+
+#[test]
+fn a_thread_that_cannot_start_is_said_and_keying_stays_off() {
+    let (mut app, said) = plain(Settings::default(), true);
+    app.set_cw_frontend(CwFrontend::app());
+    app.cw_keying_toggle_with(no_thread);
+    assert!(!app.cw_keying_active());
+    let log = log_of(&said);
+    assert!(
+        log.iter().any(
+            |(t, p)| t.starts_with("CW keying cannot start: no threads here.")
+                && *p == Priority::Assertive
+        ),
+        "{log:?}"
+    );
+    assert!(
+        !log.iter().any(|(t, _)| t.starts_with("CW keying on.")),
+        "{log:?}"
+    );
+    // Nothing keys.
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_LEFT,
+            KeyPhase::Press,
+            Instant::now()
+        ),
+        KeyVerdict::Pass
+    );
+}
+
+#[test]
+fn a_quiet_start_and_a_quiet_stop_say_nothing() {
+    let (mut app, said) = rig(Settings::default(), true, Some(CwFrontend::app()));
+    let before = texts(&said).len();
+    assert_eq!(app.cw_keying_start_quiet(), QuietStart::Started);
+    assert!(app.cw_keying_active());
+    app.cw_keying_stop_quiet();
+    assert!(!app.cw_keying_active());
+    let new = &texts(&said)[before..];
+    assert!(new.is_empty(), "{new:?}");
+}
+
+#[test]
+fn a_quiet_start_still_says_a_failure() {
+    let (mut app, said) = plain(Settings::default(), true);
+    assert_eq!(
+        app.cw_keying_start_quiet_with(no_thread),
+        QuietStart::Failed
+    );
+    assert!(!app.cw_keying_active());
+    let log = log_of(&said);
+    assert!(
+        log.iter()
+            .any(|(t, p)| t.starts_with("CW keying cannot start") && *p == Priority::Assertive),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_quiet_start_leaves_a_running_keying_alone() {
+    let mut app = editing(Settings::default());
+    act(&mut app, ActionId::CwKeying);
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Press,
+        Instant::now(),
+    );
+    assert_eq!(app.cw_keying_start_quiet(), QuietStart::AlreadyOn);
+    assert!(app.cw_keying_active());
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn the_key_state_follows_the_tone() {
+    let mut app = editing(straight());
+    assert_eq!(app.cw_key_state(), None);
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    app.tick(t0);
+    let s = app.cw_key_state().unwrap();
+    assert!(!s.tone_on);
+    assert_eq!(s.last_tone_end_ms, None);
+    assert_eq!(s.silent_ms(), None);
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Press,
+        t0 + ms(100),
+    );
+    let s = app.cw_key_state().unwrap();
+    assert!(s.tone_on);
+    assert_eq!(s.silent_ms(), None);
+    key(
+        &mut app,
+        KeyName::BRACKET_LEFT,
+        KeyPhase::Release,
+        t0 + ms(400),
+    );
+    app.tick(t0 + ms(900));
+    let s = app.cw_key_state().unwrap();
+    assert!(!s.tone_on);
+    let silent = s.silent_ms().unwrap();
+    assert!((silent - 500.0).abs() < 1.0, "{silent}");
+    app.cw_keying_stop_quiet();
+    assert_eq!(app.cw_key_state(), None);
+}
+
+#[test]
+fn the_keying_on_parts_come_in_order() {
+    let stand_in = StandIn::new();
+    let inputs = MidiInputs::by_hand(stand_in.clone());
+    let (mut app, said) = rig(with_mouse(Settings::default()), true, Some(terminal()));
+    app.set_midi_inputs(Some(Arc::clone(&inputs)));
+    let before = texts(&said).len();
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    let new: Vec<String> = texts(&said)[before..].to_vec();
+    let on = &new[0];
+    let at = |part: &str| {
+        on.find(part)
+            .unwrap_or_else(|| panic!("{part:?} not in {on:?}"))
+    };
+    assert_eq!(at("CW keying on."), 0);
+    assert!(at("CW keying on.") < at("Keyer: "), "{on}");
+    assert!(at("Keyer: ") < at("Terminal keys not proven yet."), "{on}");
+    assert!(
+        at("Terminal keys not proven yet.") < at("Mouse keying on."),
+        "{on}"
+    );
+    // The listener's news is a message of its own, after it.
+    assert!(
+        new[1..].iter().any(|t| t.starts_with("No MIDI inputs.")),
+        "{new:?}"
+    );
+    assert!(!on.contains("No MIDI inputs."), "{on}");
+}
+
+#[test]
+fn the_keying_now_row_says_what_keys() {
+    let (mut app, stand_in, inputs) =
+        with_inputs(Settings::default(), vec![port("usb-1", "CTR2-MIDI")]);
+    assert_eq!(app.cw_keying_now(), "off");
+    act(&mut app, ActionId::CwKeying);
+    assert_eq!(app.cw_keying_now(), "Control, brackets");
+    settle(&mut app, &inputs);
+    assert_eq!(app.cw_keying_now(), "Control, brackets, CTR2-MIDI");
+    // The input leaves.
+    stand_in.set_ports(Vec::new());
+    inputs.tick();
+    settle(&mut app, &inputs);
+    assert_eq!(app.cw_keying_now(), "Control, brackets");
+    // In a terminal: the brackets, not yet proven.
+    app.set_cw_frontend(terminal());
+    assert_eq!(app.cw_keying_now(), "brackets not proven");
+    // Releases not real: no keyboard part.
+    app.set_cw_frontend(CwFrontend {
+        key_releases: Releases::NotReal,
+        ..terminal()
+    });
+    assert_eq!(app.cw_keying_now(), "no key");
+    // With the mouse.
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(true))
+        .unwrap();
+    assert_eq!(app.cw_keying_now(), "mouse");
+    act(&mut app, ActionId::CwKeying);
+    assert_eq!(app.cw_keying_now(), "off");
 }
 
 // MIDI inputs: each test gives the app a stand-in, run by hand, so no
 // device of this machine is listed or opened and no real time is waited.
+
+const NOTE_ON_DIT: [u8; 3] = [0x90, 20, 100];
+const NOTE_OFF_DIT: [u8; 3] = [0x80, 20, 0];
 
 fn port(id: &str, name: &str) -> MidiPort {
     MidiPort {
@@ -282,12 +897,21 @@ fn port(id: &str, name: &str) -> MidiPort {
 
 /// An app in edit mode over `inputs`, with `ports` listed.
 fn with_inputs(settings: Settings, ports: Vec<MidiPort>) -> (App, StandIn, Arc<MidiInputs>) {
+    let (app, stand_in, inputs, _said) = with_inputs_said(settings, ports);
+    (app, stand_in, inputs)
+}
+
+/// [`with_inputs`], with what the app says.
+fn with_inputs_said(
+    settings: Settings,
+    ports: Vec<MidiPort>,
+) -> (App, StandIn, Arc<MidiInputs>, Said) {
     let stand_in = StandIn::new();
     stand_in.set_ports(ports);
     let inputs = MidiInputs::by_hand(stand_in.clone());
-    let mut app = editing(settings);
+    let (mut app, said) = rig(settings, true, Some(CwFrontend::app()));
     app.set_midi_inputs(Some(Arc::clone(&inputs)));
-    (app, stand_in, inputs)
+    (app, stand_in, inputs, said)
 }
 
 /// Lets the stand-in's work finish, then hands its statuses to the app.
@@ -342,6 +966,83 @@ fn keying_without_midi_inputs_starts_no_listener() {
     } else {
         assert!(said.contains("MIDI is not in this version"), "{said}");
     }
+}
+
+/// The must fix M1: "off" is no input's name. Keying opens nothing, lists
+/// nothing, and says nothing about MIDI, in any letter case, even beside
+/// an input whose name holds the word.
+#[test]
+fn midi_off_opens_nothing_in_any_letter_case() {
+    for off in ["off", "OFF", " Off "] {
+        let (mut app, stand_in, inputs, said) =
+            with_inputs_said(chosen(off, ""), vec![port("usb-7", "Takeoff")]);
+        act(&mut app, ActionId::CwKeying);
+        settle(&mut app, &inputs);
+        assert!(app.cw_keying_active());
+        assert!(stand_in.log().is_empty(), "{off:?}: {:?}", stand_in.log());
+        for t in texts(&said) {
+            for word in [
+                "Takeoff",
+                "listening",
+                "No MIDI inputs",
+                "Cannot open",
+                "not connected",
+            ] {
+                assert!(!t.contains(word), "{off:?}: {t:?}");
+            }
+        }
+        assert_eq!(app.cw_keying_now(), "Control, brackets", "{off:?}");
+        // Nothing keys from the input, which was never opened.
+        assert!(!stand_in.send("usb-7", 0, &NOTE_ON_DIT));
+        // The setting is kept as written.
+        assert_eq!(app.settings().speech.cw.midi_input, off);
+    }
+}
+
+#[test]
+fn midi_off_is_no_choice_and_the_listings_read_it_as_automatic() {
+    for off in ["off", "OFF", "  oFf "] {
+        let cw = chosen(off, "Takeoff").speech.cw;
+        assert_eq!(textweaver_app::cw_midi::keying_choice(&cw), None, "{off:?}");
+        assert_eq!(
+            textweaver_app::cw_midi::choice_from(&cw),
+            MidiChoice::Automatic,
+            "{off:?}"
+        );
+    }
+    // A real name is a choice, for keying and the listings alike.
+    let cw = chosen("usb-1", "Takeoff").speech.cw;
+    let named = MidiChoice::Chosen {
+        id: "usb-1".into(),
+        name: "Takeoff".into(),
+    };
+    assert_eq!(
+        textweaver_app::cw_midi::keying_choice(&cw),
+        Some(named.clone())
+    );
+    assert_eq!(textweaver_app::cw_midi::choice_from(&cw), named);
+    let cw = Settings::default().speech.cw;
+    assert_eq!(
+        textweaver_app::cw_midi::keying_choice(&cw),
+        Some(MidiChoice::Automatic)
+    );
+}
+
+#[test]
+fn turning_midi_off_while_keying_ends_the_listener() {
+    let (mut app, stand_in, inputs) =
+        with_inputs(Settings::default(), vec![port("usb-1", "CTR2-MIDI")]);
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    assert!(stand_in.send("usb-1", 0, &NOTE_ON_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_setting("speech.cw.midi_input", serde_json::json!("off"))
+        .unwrap();
+    settle(&mut app, &inputs);
+    assert_eq!(opens(&stand_in), vec!["open usb-1", "close usb-1"]);
+    assert!(closed(&app).is_empty());
+    assert_eq!(app.cw_keying_now(), "Control, brackets");
 }
 
 /// A status still queued from a listener that has ended is never acted
@@ -441,5 +1142,98 @@ fn a_new_choice_ends_the_old_listener_first() {
         app.status_text(),
         "CW keying: listening to Input B.",
         "no warning was said"
+    );
+}
+
+#[test]
+fn each_midi_input_is_its_own_source_and_goes_with_left() {
+    let (mut app, stand_in, inputs) = with_inputs(
+        Settings::default(),
+        vec![port("usb-1", "CTR2-MIDI"), port("usb-2", "Vail adapter")],
+    );
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    // Both are open, in either order.
+    let mut opened = opens(&stand_in);
+    opened.sort();
+    assert_eq!(opened, ["open usb-1", "open usb-2"]);
+    assert!(stand_in.send("usb-1", 0, &NOTE_ON_DIT));
+    assert!(stand_in.send("usb-2", 0, &NOTE_ON_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    // One lets go: the other still holds the dit.
+    assert!(stand_in.send("usb-1", 1000, &NOTE_OFF_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    // The other leaves the list, its note-off never sent: the dit opens.
+    stand_in.set_ports(vec![port("usb-1", "CTR2-MIDI")]);
+    inputs.tick();
+    settle(&mut app, &inputs);
+    assert!(closed(&app).is_empty());
+}
+
+#[test]
+fn a_midi_note_change_while_held_releases() {
+    let (mut app, stand_in, inputs) =
+        with_inputs(Settings::default(), vec![port("usb-1", "CTR2-MIDI")]);
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    assert!(stand_in.send("usb-1", 0, &NOTE_ON_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_setting("speech.cw.dit_note", serde_json::json!(25))
+        .unwrap();
+    assert!(closed(&app).is_empty());
+    // The old note's off changes nothing; the new note keys.
+    assert!(stand_in.send("usb-1", 1000, &NOTE_OFF_DIT));
+    settle(&mut app, &inputs);
+    assert!(closed(&app).is_empty());
+    assert!(stand_in.send("usb-1", 2000, &[0x90, 25, 100]));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+}
+
+#[test]
+fn a_new_midi_choice_drops_the_old_sources() {
+    let (mut app, stand_in, inputs) = with_inputs(
+        chosen("usb-a", "Input A"),
+        vec![port("usb-a", "Input A"), port("usb-b", "Input B")],
+    );
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    assert!(stand_in.send("usb-a", 0, &NOTE_ON_DIT));
+    settle(&mut app, &inputs);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.set_setting("speech.cw.midi_input", serde_json::json!("usb-b"))
+        .unwrap();
+    settle(&mut app, &inputs);
+    assert!(closed(&app).is_empty());
+}
+
+#[test]
+fn a_midi_hold_outlasts_the_key_limit() {
+    let (mut app, stand_in, inputs, said) =
+        with_inputs_said(Settings::default(), vec![port("usb-1", "CTR2-MIDI")]);
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    assert!(stand_in.send("usb-1", 0, &NOTE_ON_DIT));
+    inputs.settle();
+    let t0 = stand_in.now();
+    app.tick(t0);
+    assert_eq!(closed(&app), [Input::Dit]);
+    app.tick(t0 + ms(11_000));
+    assert_eq!(closed(&app), [Input::Dit], "a MIDI key may hold 60 seconds");
+    assert!(
+        !texts(&said).iter().any(|t| t.contains("stopped: held")),
+        "{:?}",
+        texts(&said)
+    );
+    app.tick(t0 + ms(61_000));
+    assert!(closed(&app).is_empty());
+    let log = log_of(&said);
+    assert!(
+        log.iter()
+            .any(|(t, p)| t == "MIDI key stopped: held 60 seconds." && *p == Priority::Assertive),
+        "{log:?}"
     );
 }
