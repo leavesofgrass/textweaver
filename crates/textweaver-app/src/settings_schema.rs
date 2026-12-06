@@ -40,7 +40,7 @@ use textweaver_store::settings_io::settings_to_json;
 use textweaver_store::{
     CW_MAX_KEYING_WPM, CW_MAX_WPM, CW_MIDI_OFF, CW_MIN_WPM, CW_PRACTICE_DELAY_MS,
     CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_SEND_PAUSE_MS, CW_PRACTICE_THRESHOLD,
-    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, CwKeys, DISPLAY_CELLS_RANGE,
+    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, DISPLAY_CELLS_RANGE,
     PREVIEW_DELAY_RANGE_MS, Settings,
 };
 
@@ -2926,75 +2926,17 @@ const OWN_KEYS: [&str; 3] = [
 ];
 
 /// What is wrong with a key name typed for an own Morse key (the sources
-/// spec's R17 and R19), as the message to add: unknown or refused.
-///
-/// The names follow the list the sources build keeps in
-/// `textweaver_cw::input` (task 1.2); until that list exists, this one
-/// stands in for it, and it is to be replaced by a call to it.
+/// spec's R17 and R19), as the message to add: unknown or refused. The
+/// list is keying's own ([`textweaver_cw::KeyName`]).
 fn own_key_fault(name: &str) -> Option<&'static str> {
     let name = name.trim();
     if name.is_empty() || name.eq_ignore_ascii_case("none") {
         return None;
     }
-    let refused = [
-        "Escape",
-        "ShiftLeft",
-        "ShiftRight",
-        "AltLeft",
-        "AltRight",
-        "MetaLeft",
-        "MetaRight",
-        "ContextMenu",
-        "Insert",
-        "CapsLock",
-        "NumLock",
-        "ScrollLock",
-    ];
-    if refused.contains(&name) || name.starts_with("Numpad") {
-        return Some("cw-keys-refused");
-    }
-    let named = [
-        "Backquote",
-        "Minus",
-        "Equal",
-        "BracketLeft",
-        "BracketRight",
-        "Backslash",
-        "Semicolon",
-        "Quote",
-        "Comma",
-        "Period",
-        "Slash",
-        "Space",
-        "Enter",
-        "Tab",
-        "Backspace",
-        "Delete",
-        "ArrowLeft",
-        "ArrowRight",
-        "ArrowUp",
-        "ArrowDown",
-        "Home",
-        "End",
-        "PageUp",
-        "PageDown",
-        "ControlLeft",
-        "ControlRight",
-    ];
-    let letter = name
-        .strip_prefix("Key")
-        .is_some_and(|l| l.len() == 1 && l.as_bytes()[0].is_ascii_uppercase());
-    let digit = name
-        .strip_prefix("Digit")
-        .is_some_and(|d| d.len() == 1 && d.as_bytes()[0].is_ascii_digit());
-    let function = name
-        .strip_prefix('F')
-        .and_then(|n| n.parse::<u8>().ok())
-        .is_some_and(|n| (1..=24).contains(&n) && !name.starts_with("F0"));
-    if named.contains(&name) || letter || digit || function {
-        None
-    } else {
-        Some("cw-keys-unknown")
+    match textweaver_cw::KeyName::parse(name) {
+        Ok(_) => None,
+        Err(textweaver_cw::KeyNameError::Refused) => Some("cw-keys-refused"),
+        Err(textweaver_cw::KeyNameError::Unknown) => Some("cw-keys-unknown"),
     }
 }
 
@@ -3005,28 +2947,8 @@ fn own_key_fault(name: &str) -> Option<&'static str> {
 /// removes the ids its code then says.
 #[cfg(test)]
 pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
-    // The sources (task 1.2).
-    "cw-source-held",
-    "cw-source-keying-failed",
-    "cw-source-kind-controller",
-    "cw-source-kind-keys",
-    "cw-source-kind-midi",
-    "cw-source-kind-mouse",
-    "cw-source-kind-serial",
-    "cw-keys-now-unproven",
-    "cw-keys-terminal-all",
-    "cw-keys-terminal-control",
-    "cw-keys-terminal-none",
-    "cw-keys-terminal-unproven",
-    "cw-mouse-off",
-    "cw-mouse-on",
-    "cw-mouse-on-swapped",
-    "cw-mouse-set",
+    // The sources: the terminal reader (task 2.2).
     "cw-mouse-terminal-failed",
-    // The keyer (task 1.3).
-    "cw-decoder-spaces-off",
-    "cw-keyer-status",
-    "cw-keyer-status-straight",
     // Typing (task 2.3).
     "cw-code-bad-pair",
     "cw-code-name-backspace",
@@ -3240,36 +3162,10 @@ impl App {
     }
 
     /// The words of the row "Keying now": "off" while keying is off, else
-    /// the parts that key ("Control, brackets, mouse"), or "no key".
-    ///
-    /// Until the sources build (task 1.2) gives `App::cw_keying_now`, which
-    /// reads the live key map and the MIDI inputs listening, this reads the
-    /// settings that choose the keys: the keyboard keys and the mouse. No
-    /// MIDI name is listed yet, and the terminal's "not proven" is not
-    /// known here.
+    /// the parts that key ("Control, brackets, mouse"), or "no key", from
+    /// what keying itself uses ([`App::cw_keying_now`]).
     fn keying_now_words(&self) -> String {
-        if !self.cw_keying_active() {
-            return self.msg("cw-source-now-off");
-        }
-        let cw = &self.settings.speech.cw;
-        let mut parts: Vec<String> = Vec::new();
-        let keys = match cw.keys_preset {
-            CwKeys::ControlAndBrackets => Some("cw-keys-now-control-brackets"),
-            CwKeys::Control => Some("cw-keys-now-control"),
-            CwKeys::Brackets => Some("cw-keys-now-brackets"),
-            CwKeys::Custom => Some("cw-keys-now-custom"),
-            CwKeys::Off => None,
-        };
-        if let Some(id) = keys {
-            parts.push(self.msg(id));
-        }
-        if cw.mouse_keying {
-            parts.push(self.msg("cw-mouse-now"));
-        }
-        if parts.is_empty() {
-            return self.msg("cw-source-now-none");
-        }
-        parts.join(", ")
+        self.cw_keying_now()
     }
 
     /// The sound devices as choices of `speech.output_device` (the midi

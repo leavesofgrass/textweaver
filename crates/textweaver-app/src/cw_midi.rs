@@ -193,11 +193,21 @@ pub enum Unresolved {
     NoInputs,
 }
 
+/// True when `midi_input` is "off" ([`textweaver_store::CW_MIDI_OFF`]),
+/// in any letter case, spaces around it ignored: no MIDI input at all.
+fn is_off(midi_input: &str) -> bool {
+    midi_input
+        .trim()
+        .eq_ignore_ascii_case(textweaver_store::CW_MIDI_OFF)
+}
+
 /// The choice `[speech.cw]` makes: `midi_input` and `midi_input_name`,
-/// each trimmed. An empty `midi_input` is `Automatic`.
+/// each trimmed. An empty `midi_input` is `Automatic`. "Off" is never an
+/// input's identity or name: it is `Automatic` here, for the listings
+/// that have no choice for none; keying uses [`keying_choice`].
 pub fn choice_from(cw: &textweaver_store::CwSettings) -> MidiChoice {
     let id = cw.midi_input.trim();
-    if id.is_empty() {
+    if id.is_empty() || is_off(id) {
         MidiChoice::Automatic
     } else {
         MidiChoice::Chosen {
@@ -205,6 +215,12 @@ pub fn choice_from(cw: &textweaver_store::CwSettings) -> MidiChoice {
             name: cw.midi_input_name.trim().to_owned(),
         }
     }
+}
+
+/// What keying listens to: `None` for "off", in any letter case (no
+/// listener, nothing said about a missing input), else [`choice_from`].
+pub fn keying_choice(cw: &textweaver_store::CwSettings) -> Option<MidiChoice> {
+    (!is_off(&cw.midi_input)).then(|| choice_from(cw))
 }
 
 /// True for a known key adapter's name: a run of letters and digits that

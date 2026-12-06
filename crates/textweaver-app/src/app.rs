@@ -593,6 +593,9 @@ pub struct App {
     pub(crate) cw: crate::cw::CwState,
     /// CW keying while it is on (crate::cw_keying).
     pub(crate) cw_keying: Option<crate::cw_keying::Keying>,
+    /// The keys and the mouse as frontends hand them to keying, kept
+    /// while keying is off (crate::cw_source).
+    pub(crate) cw_input: crate::cw_source::CwInput,
     /// The MIDI inputs keying uses, when a test gave them
     /// (crate::cw_midi); `None` follows the session's rule.
     pub(crate) midi_inputs: Option<std::sync::Arc<crate::cw_midi::MidiInputs>>,
@@ -771,6 +774,7 @@ impl App {
             dictation: crate::dictation::DictationSlot::default(),
             cw: crate::cw::CwState::default(),
             cw_keying: None,
+            cw_input: crate::cw_source::CwInput::default(),
             midi_inputs: None,
             device_lists: crate::device_lists::DeviceLists::default(),
             cw_practice: crate::cw_practice::CwPracticeState::default(),
@@ -1887,7 +1891,7 @@ impl App {
         effects.extend(self.define_tick());
         effects.extend(self.voices_tick());
         effects.extend(self.dictation_tick());
-        effects.extend(self.cw_keying_tick());
+        effects.extend(self.cw_keying_tick(now));
         effects.extend(self.device_lists_tick(now));
         effects.extend(self.batch_tick(now));
         effects.extend(self.audio_tick(now));
@@ -2551,11 +2555,10 @@ impl App {
             | A::CwPracticeWords
             | A::CwPracticeProgress => return self.cw_practice_action(a),
             // Beta 7: named and in the menus; their builders replace this.
-            A::CwPracticeCallsigns
-            | A::CwPracticeDocument
-            | A::CwPracticeMode
-            | A::CwTree
-            | A::CwMouseKeying => return self.cw_not_built_yet(a),
+            A::CwPracticeCallsigns | A::CwPracticeDocument | A::CwPracticeMode | A::CwTree => {
+                return self.cw_not_built_yet(a);
+            }
+            A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
             A::AcceptAllChanges => return self.decide_all(true, None),
             A::RejectAllChanges => return self.decide_all(false, None),
             A::AddComment => return self.prompt(PromptPurpose::CommentText),
