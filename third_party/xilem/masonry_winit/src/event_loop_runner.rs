@@ -32,7 +32,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window as WindowHandle, WindowAttributes, WindowId as HandleId};
 
 use crate::app::{
-    AppDriver, DriverCtx, WgpuContext, WgpuLimits, masonry_resize_direction_to_winit,
+    AppDriver, DriverCtx, RawInput, WgpuContext, WgpuLimits, masonry_resize_direction_to_winit,
     winit_ime_to_masonry,
 };
 use crate::app_driver::WindowId;
@@ -858,16 +858,47 @@ impl MasonryState {
             .accesskit_adapter
             .process_event(&window.handle, &event);
 
-        if !matches!(
+        let translated = if matches!(
             event,
             WinitWindowEvent::KeyboardInput {
                 is_synthetic: true,
                 ..
             }
-        ) && let Some(wet) = window
-            .event_reducer
-            .reduce(window.handle.scale_factor(), &event)
-        {
+        ) {
+            None
+        } else {
+            window
+                .event_reducer
+                .reduce(window.handle.scale_factor(), &event)
+        };
+        // textweaver patch: the driver sees each key and pointer event before
+        // the widgets, and may keep it from them (`AppDriver::on_raw_input`).
+        // It runs before the paste chord's test, so a key it changes is
+        // tested as changed.
+        let window_id = window.id;
+        let mut translated = translated;
+        let taken = match translated.as_mut() {
+            Some(WindowEventTranslation::Keyboard(k)) => app_driver.on_raw_input(
+                window_id,
+                &mut DriverCtx::new(self, event_loop),
+                RawInput::Key(k),
+            ),
+            Some(WindowEventTranslation::Pointer(p)) => app_driver.on_raw_input(
+                window_id,
+                &mut DriverCtx::new(self, event_loop),
+                RawInput::Pointer(p),
+            ),
+            None => false,
+        };
+        // The driver may have closed the window.
+        let Some(window) = self.windows.get_mut(&handle_id) else {
+            self.handle_signals(event_loop, app_driver);
+            if self.exit {
+                event_loop.exit();
+            }
+            return;
+        };
+        if !taken && let Some(wet) = translated {
             match wet {
                 WindowEventTranslation::Keyboard(k) => {
                     // TODO - Detect in Masonry code instead
@@ -954,9 +985,18 @@ impl MasonryState {
                 window.render_root.handle_text_event(TextEvent::Ime(ime));
             }
             WinitWindowEvent::Focused(new_focus) => {
-                window
-                    .render_root
-                    .handle_text_event(TextEvent::WindowFocusChange(new_focus));
+                // textweaver patch: the driver hears the focus change first.
+                let window_id = window.id;
+                app_driver.on_raw_input(
+                    window_id,
+                    &mut DriverCtx::new(self, event_loop),
+                    RawInput::Focus(new_focus),
+                );
+                if let Some(window) = self.windows.get_mut(&handle_id) {
+                    window
+                        .render_root
+                        .handle_text_event(TextEvent::WindowFocusChange(new_focus));
+                }
             }
             _ => (),
         }
