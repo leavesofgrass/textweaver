@@ -497,7 +497,20 @@ pub struct CwSettings {
 /// `[speech.cw] midi_input` for no MIDI input: keying listens to none.
 pub const CW_MIDI_OFF: &str = "off";
 
+/// True when `text` is [`CW_MIDI_OFF`] in any letter case, spaces around
+/// it ignored: no MIDI input at all, never an input's name.
+fn is_midi_off(text: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(CW_MIDI_OFF)
+}
+
 impl CwSettings {
+    /// True when `text`, as typed or read for `midi_input`, means no MIDI
+    /// input: [`CW_MIDI_OFF`] in any letter case, spaces around it
+    /// ignored. It is never an input's name.
+    pub fn is_midi_off(text: &str) -> bool {
+        is_midi_off(text)
+    }
+
     /// The speed the keyer runs at, in words per minute: `wpm` when the
     /// keying follows the character speed, else `keying_wpm`.
     pub fn keying_speed(&self) -> u16 {
@@ -511,7 +524,7 @@ impl CwSettings {
     /// True when keying listens to no MIDI input (`midi_input` is
     /// [`CW_MIDI_OFF`]).
     pub fn midi_off(&self) -> bool {
-        self.midi_input.trim() == CW_MIDI_OFF
+        is_midi_off(&self.midi_input)
     }
 }
 
@@ -3016,6 +3029,10 @@ impl Settings {
                 *text = trimmed.to_owned();
             }
         }
+        // "Off" in any letter case is saved as "off".
+        if is_midi_off(&cw.midi_input) && cw.midi_input != CW_MIDI_OFF {
+            cw.midi_input = CW_MIDI_OFF.to_owned();
+        }
         if cw.midi_input.is_empty() || cw.midi_input == CW_MIDI_OFF {
             cw.midi_input_name.clear();
         }
@@ -4951,6 +4968,24 @@ shape = \"brackets\"
         assert_eq!(cw_code_in_words("dit-dah"), None);
         assert!(!cw_shift_pairs_shaped("ab cde"));
         assert!(cw_shift_pairs_shaped(""));
+    }
+
+    /// "Off" in any letter case is read as "off", saved as "off", and
+    /// keeps no name: it is never an input called "Off".
+    #[test]
+    fn midi_off_in_any_letter_case_is_off() {
+        for written in ["OFF", "Off", " oFF "] {
+            let toml =
+                format!("[speech.cw]\nmidi_input = \"{written}\"\nmidi_input_name = \"Takeoff\"\n");
+            let (s, w) = Settings::from_table(toml.parse().unwrap());
+            assert!(w.is_empty(), "{w:?}");
+            assert!(s.speech.cw.midi_off(), "{written:?}");
+            assert_eq!(s.speech.cw.midi_input, CW_MIDI_OFF, "{written:?}");
+            assert_eq!(s.speech.cw.midi_input_name, "", "{written:?}");
+        }
+        assert!(CwSettings::is_midi_off("OFF"));
+        assert!(!CwSettings::is_midi_off("Takeoff"));
+        assert!(!CwSettings::is_midi_off("off-board"));
     }
 
     /// `[speech.cw] midi_input = "off"` keeps no name, and the new keys
