@@ -1,30 +1,69 @@
-//! The keyer: paddle contacts in, tone on and off out.
+//! The keyer: key contacts in, tone on and off out.
 //!
-//! A paddle has two contacts, dit and dah. Pressed alone, each sends its
-//! element again and again while it is held; pressed together (a
-//! squeeze), an iambic keyer sends dits and dahs in turn, starting with
-//! the contact closed first. Each element is followed by one unit of
-//! silence, so the elements of a character keep their spacing whatever
-//! the hand does. Spacing between characters and words is the
-//! operator's.
+//! A paddle has two contacts, dit and dah. A contact the keyer times
+//! sends its element again and again while it is held; each element is
+//! followed by one element space of silence, so the elements of a
+//! character keep their spacing whatever the hand does. Spacing between
+//! characters and words is the operator's. A contact the keyer does not
+//! time keys the tone by hand: the tone follows it.
 //!
-//! - **Mode A** finishes the element sounding when the squeeze is
-//!   released, and stops.
-//! - **Mode B** also sends one opposite element after it, if both contacts
-//!   were closed at any time during the element (squeeze, release during
-//!   the dah of A: di-dah-dit, an R in mode B, an A in mode A).
-//! - **Dot and dash memory**: a contact pressed while an element sounds,
-//!   or in the silence after it, is remembered and its element sent next,
-//!   even if it was released before then.
-//! - **Straight**: no timing at all; the tone follows the contact, as for
-//!   a straight key (a straight key on either contact of a paddle
-//!   adapter). The [`Input::Straight`] contact is always straight, in
-//!   every mode.
+//! Six types ([`KeyerMode`]):
+//!
+//! - **Iambic A**: both contacts timed; a squeeze sends dits and dahs in
+//!   turn, starting with the contact closed first, and stops with the
+//!   element sounding when the squeeze is let go.
+//! - **Iambic B**: as A, and one opposite element follows an element
+//!   during which both contacts were closed (squeeze, let go during the
+//!   dah of A: di-dah-dit, an R in B, an A in A).
+//! - **Ultimatic**: both timed; of two contacts held, the one pressed last
+//!   repeats.
+//! - **Single lever**: both timed; the contact closed first owns the lever
+//!   and the other is ignored until it is let go.
+//! - **Bug**: the dit contact is timed; the dah contact keys the tone by
+//!   hand.
+//! - **Straight**: nothing timed; any contact keys the tone.
+//!
+//! The [`Input::Straight`] contact keys by hand in every type.
+//!
+//! **Dot and dash memory** ([`KeyerOptions::memory`]): a timed contact
+//! pressed while an element sounds, in the silence after it, or in the
+//! silence after a hand-keyed tone, is remembered and its element sent
+//! later, in the order pressed, even if it was let go before then.
+//!
+//! **Weighting** ([`KeyerOptions::weight`]): the share of a dit and the
+//! silence after it that is tone, in percent. 50 is standard. The speed
+//! does not change, and the decoder is given unweighted times
+//! ([`ToneEdge::decode_ms`]).
 //!
 //! Time is a virtual clock in milliseconds, given with every call, so the
 //! keyer is tested without waiting and driven by a real clock in the app:
 //! [`Keyer::next_deadline`] says when it next needs [`Keyer::advance`].
-//! Events must be given in time order.
+//! The keyer keeps the latest time it was given; a time earlier than that,
+//! or not a number, is taken as that time. A contact is never dropped for
+//! its time, and no edge goes back. Options are checked when they are
+//! given ([`KeyerOptions::checked`]), so no value can hang the keyer, and
+//! one call starts at most [`MAX_CATCH_UP`] elements.
+
+/// The fastest keying speed, in words per minute: a unit of 20 ms, the
+/// shortest the decoder believes.
+pub const MAX_KEYING_WPM: u16 = 60;
+
+/// The most elements one call may start before the keyer lets go.
+pub const MAX_CATCH_UP: usize = 256;
+
+/// The unit a unit that cannot be run on becomes, in milliseconds.
+const FALLBACK_UNIT_MS: f64 = 60.0;
+
+/// The shortest unit the keyer runs on, in milliseconds (60 words per
+/// minute).
+const MIN_UNIT_MS: f64 = 20.0;
+
+/// The longest unit the keyer runs on, in milliseconds (5 words per
+/// minute).
+const MAX_UNIT_MS: f64 = 240.0;
+
+/// The lightest and heaviest weighting, in percent.
+const WEIGHT_RANGE: (u8, u8) = (25, 75);
 
 /// A contact of a key or paddle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -35,6 +74,16 @@ pub enum Input {
     Dah,
     /// A straight key: the tone follows it.
     Straight,
+}
+
+impl Input {
+    fn index(self) -> usize {
+        match self {
+            Input::Dit => 0,
+            Input::Dah => 1,
+            Input::Straight => 2,
+        }
+    }
 }
 
 /// An element the keyer sends.
@@ -60,9 +109,25 @@ impl Element {
             Element::Dah => 1,
         }
     }
+
+    /// The element's tone, in units, unweighted.
+    fn units(self) -> f64 {
+        match self {
+            Element::Dit => 1.0,
+            Element::Dah => 3.0,
+        }
+    }
+
+    fn of(input: Input) -> Option<Element> {
+        match input {
+            Input::Dit => Some(Element::Dit),
+            Input::Dah => Some(Element::Dah),
+            Input::Straight => None,
+        }
+    }
 }
 
-/// How the paddle contacts become elements.
+/// How the contacts become elements (see the module docs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum KeyerMode {
     /// Iambic mode A.
@@ -70,20 +135,41 @@ pub enum KeyerMode {
     /// Iambic mode B (the default).
     #[default]
     IambicB,
-    /// No keyer: either contact keys the tone directly.
+    /// No keyer: every contact keys the tone directly.
     Straight,
+    /// The contact pressed last is sent.
+    Ultimatic,
+    /// The contact closed first is sent; the other waits.
+    SingleLever,
+    /// Timed dits; the dah contact keys the tone by hand.
+    Bug,
+}
+
+impl KeyerMode {
+    /// True when this type times the contact's elements; false when the
+    /// contact keys the tone by hand.
+    fn times(self, input: Input) -> bool {
+        match input {
+            Input::Straight => false,
+            Input::Dit => self != KeyerMode::Straight,
+            Input::Dah => !matches!(self, KeyerMode::Straight | KeyerMode::Bug),
+        }
+    }
 }
 
 /// The keyer's settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyerOptions {
-    /// The mode.
+    /// The type.
     pub mode: KeyerMode,
-    /// One unit (a dit, and the silence after each element), in
-    /// milliseconds: `1200 / wpm`.
+    /// One unit (a dit, and the silence after each element, at a weight
+    /// of 50), in milliseconds: `1200 / wpm`.
     pub unit_ms: f64,
     /// Dot and dash memory.
     pub memory: bool,
+    /// Weighting, in percent: the share of a dit and its silence that
+    /// is tone. 50 is standard. 25 to 75.
+    pub weight: u8,
 }
 
 impl Default for KeyerOptions {
@@ -92,40 +178,77 @@ impl Default for KeyerOptions {
             mode: KeyerMode::IambicB,
             unit_ms: 1200.0 / f64::from(crate::timing::DEFAULT_CHAR_WPM),
             memory: true,
+            weight: 50,
         }
     }
 }
 
 impl KeyerOptions {
     /// Options for `wpm` words per minute (kept within
-    /// [`crate::MIN_WPM`] to [`crate::MAX_WPM`]).
+    /// [`crate::MIN_WPM`] to [`MAX_KEYING_WPM`]), with memory on and a
+    /// weight of 50.
     pub fn at_wpm(mode: KeyerMode, wpm: u16) -> Self {
-        let wpm = wpm.clamp(crate::MIN_WPM, crate::MAX_WPM);
+        let wpm = wpm.clamp(crate::MIN_WPM, MAX_KEYING_WPM);
         KeyerOptions {
             mode,
             unit_ms: 1200.0 / f64::from(wpm),
             memory: true,
+            weight: 50,
         }
+    }
+
+    /// These options with every field made safe to run on: a unit that is
+    /// not a positive number becomes 60 ms, any other is kept within 20 to
+    /// 240 ms; the weight is kept within 25 to 75.
+    #[must_use]
+    pub fn checked(self) -> Self {
+        let unit_ms = if self.unit_ms.is_finite() && self.unit_ms > 0.0 {
+            self.unit_ms.clamp(MIN_UNIT_MS, MAX_UNIT_MS)
+        } else {
+            FALLBACK_UNIT_MS
+        };
+        KeyerOptions {
+            unit_ms,
+            weight: self.weight.clamp(WEIGHT_RANGE.0, WEIGHT_RANGE.1),
+            ..self
+        }
+    }
+
+    /// How much weighting adds to a tone and takes from its silence, in
+    /// milliseconds.
+    fn weight_ms(&self) -> f64 {
+        self.unit_ms * (f64::from(self.weight) - 50.0) / 50.0
     }
 }
 
 /// The tone turned on or off at a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToneEdge {
-    /// When, in milliseconds on the caller's clock.
+    /// When, in milliseconds on the caller's clock: when the tone is
+    /// heard to change.
     pub at_ms: f64,
     /// On (true) or off.
     pub on: bool,
+    /// The time to give a decoder for this edge: the unweighted end of a
+    /// timed element, or the time the caller gave for a hand-keyed one.
+    pub decode_ms: f64,
 }
 
-/// An element being sent.
+/// What is in progress: an element (its tone, then its silence), or a
+/// bare space (silence only, after a hand-keyed tone).
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Sending {
-    element: Element,
-    start_ms: f64,
+struct Progress {
+    /// The element, or `None` for a bare space.
+    element: Option<Element>,
+    /// When the tone ends (heard).
+    tone_end: f64,
+    /// When the tone ends, for a decoder (unweighted).
+    decode_end: f64,
+    /// The decision point: when what comes next is chosen.
+    decision: f64,
     /// The tone's end was reported.
     ended: bool,
-    /// Both contacts were closed at some time during it (mode B).
+    /// Both timed contacts were down at some time during it (iambic B).
     squeezed: bool,
 }
 
@@ -133,15 +256,26 @@ struct Sending {
 #[derive(Clone, Debug)]
 pub struct Keyer {
     options: KeyerOptions,
-    /// Dit and dah contacts closed.
-    down: [bool; 2],
-    /// Dit and dah remembered.
-    memory: [bool; 2],
-    /// The straight contact closed.
-    straight: bool,
-    sending: Option<Sending>,
+    /// Dit, dah and straight contacts down.
+    down: [bool; 3],
+    /// The press number of the dit and dah contacts' latest press.
+    pressed: [u64; 2],
+    /// The counter press numbers come from; it only rises.
+    presses: u64,
+    /// Timed contacts remembered, in the order pressed.
+    memory: Vec<Element>,
+    /// Single lever: the contact that owns the lever.
+    owner: Option<Element>,
+    progress: Option<Progress>,
+    /// Elements started in the current call.
+    started: usize,
+    /// The latest time the keyer was given.
+    clock: f64,
     /// The tone is on (as reported).
     tone: bool,
+    /// The last edge's times, so none goes back.
+    last_at: f64,
+    last_decode: f64,
     edges: Vec<ToneEdge>,
 }
 
@@ -149,141 +283,288 @@ impl Keyer {
     /// A keyer with nothing pressed.
     pub fn new(options: KeyerOptions) -> Self {
         Keyer {
-            options,
-            down: [false; 2],
-            memory: [false; 2],
-            straight: false,
-            sending: None,
+            options: options.checked(),
+            down: [false; 3],
+            pressed: [0; 2],
+            presses: 0,
+            memory: Vec::with_capacity(2),
+            owner: None,
+            progress: None,
+            started: 0,
+            clock: 0.0,
             tone: false,
+            last_at: f64::NEG_INFINITY,
+            last_decode: f64::NEG_INFINITY,
             edges: Vec::new(),
         }
     }
 
-    /// The options.
+    /// The options in use.
     pub fn options(&self) -> KeyerOptions {
         self.options
     }
 
-    /// New options, from the next element on.
+    /// New options, checked, from the next element on. A change of type
+    /// lets go of everything; memory turned off forgets what it held.
     pub fn set_options(&mut self, options: KeyerOptions) {
+        let options = options.checked();
+        if options.mode != self.options.mode {
+            self.reset(self.clock);
+        }
+        if !options.memory {
+            self.memory.clear();
+        }
         self.options = options;
     }
 
-    fn element_ms(&self, e: Element) -> f64 {
-        match e {
-            Element::Dit => self.options.unit_ms,
-            Element::Dah => 3.0 * self.options.unit_ms,
-        }
+    /// The latest time the keyer was given.
+    pub fn clock_ms(&self) -> f64 {
+        self.clock
     }
 
-    fn set_tone(&mut self, on: bool, at_ms: f64) {
-        if self.tone != on {
-            self.tone = on;
-            self.edges.push(ToneEdge { at_ms, on });
+    /// Moves the clock to `at_ms` if it is a later time, and gives the
+    /// time to act at.
+    fn time(&mut self, at_ms: f64) -> f64 {
+        if at_ms.is_finite() && at_ms > self.clock {
+            self.clock = at_ms;
         }
+        self.clock
+    }
+
+    fn set_tone(&mut self, on: bool, at_ms: f64, decode_ms: f64) {
+        if self.tone == on {
+            return;
+        }
+        self.tone = on;
+        let at_ms = at_ms.max(self.last_at);
+        let decode_ms = decode_ms.max(self.last_decode);
+        self.last_at = at_ms;
+        self.last_decode = decode_ms;
+        self.edges.push(ToneEdge {
+            at_ms,
+            on,
+            decode_ms,
+        });
+    }
+
+    /// True when a timed contact counts as down: down, timed in this type,
+    /// and in single lever the owner.
+    fn held(&self, e: Element) -> bool {
+        let input = match e {
+            Element::Dit => Input::Dit,
+            Element::Dah => Input::Dah,
+        };
+        self.down[e.index()]
+            && self.options.mode.times(input)
+            && (self.options.mode != KeyerMode::SingleLever || self.owner == Some(e))
+    }
+
+    /// True when a timed contact is down or remembered.
+    fn closed(&self, e: Element) -> bool {
+        self.held(e) || self.memory.contains(&e)
+    }
+
+    /// True while a contact that keys by hand is down.
+    fn manual_down(&self) -> bool {
+        [Input::Dit, Input::Dah, Input::Straight]
+            .into_iter()
+            .any(|i| self.down[i.index()] && !self.options.mode.times(i))
     }
 
     /// A contact closed (`down`) or opened at `at_ms`.
     pub fn input(&mut self, input: Input, down: bool, at_ms: f64) {
-        self.advance(at_ms);
-        let paddle = match input {
-            Input::Straight => None,
-            Input::Dit => Some(Element::Dit),
-            Input::Dah => Some(Element::Dah),
-        };
-        let Some(e) = paddle.filter(|_| self.options.mode != KeyerMode::Straight) else {
-            // The tone follows the contact; the paddle contacts too in
-            // straight mode. Any contact closed keeps the tone on.
-            match input {
-                Input::Straight => self.straight = down,
-                Input::Dit => self.down[0] = down,
-                Input::Dah => self.down[1] = down,
-            }
-            if self.sending.is_none() {
-                let on = self.straight
-                    || (self.options.mode == KeyerMode::Straight && self.down.iter().any(|d| *d));
-                self.set_tone(on, at_ms);
-            }
+        self.started = 0;
+        if !self.run_to(at_ms) {
             return;
-        };
-        let was = self.down[e.index()];
-        self.down[e.index()] = down;
-        if down && !was {
-            match self.sending.as_mut() {
-                // Remembered while an element sounds or in its silence.
-                Some(_) if self.options.memory => self.memory[e.index()] = true,
-                Some(_) => {}
-                None if self.straight => {}
-                None => self.start(e, at_ms),
-            }
         }
-        if self.down[0]
-            && self.down[1]
-            && let Some(s) = self.sending.as_mut()
-        {
-            s.squeezed = true;
+        let at = self.clock;
+        // The caller's time, for a hand-keyed edge's decoder time.
+        let given = if at_ms.is_finite() { at_ms } else { at };
+        let was = self.down[input.index()];
+        if was == down {
+            return;
+        }
+        self.down[input.index()] = down;
+        match Element::of(input).filter(|_| self.options.mode.times(input)) {
+            Some(e) if down => self.timed_down(e, at),
+            Some(e) => self.timed_up(e),
+            None => self.manual(at, given),
         }
     }
 
-    fn start(&mut self, e: Element, at_ms: f64) {
-        self.memory[e.index()] = false;
-        self.sending = Some(Sending {
-            element: e,
-            start_ms: at_ms,
+    fn timed_down(&mut self, e: Element, at: f64) {
+        self.presses += 1;
+        self.pressed[e.index()] = self.presses;
+        if self.options.mode == KeyerMode::SingleLever {
+            if self.owner.is_some() {
+                // The other contact owns the lever: this press does not
+                // count.
+                return;
+            }
+            self.owner = Some(e);
+        }
+        if let Some(p) = self.progress.as_mut() {
+            if self.options.memory && !self.memory.contains(&e) {
+                self.memory.push(e);
+            }
+            if self.options.mode == KeyerMode::IambicB
+                && p.element.is_some()
+                && self.down[0]
+                && self.down[1]
+            {
+                p.squeezed = true;
+            }
+            return;
+        }
+        if !self.manual_down() {
+            // Idle: a new start can never pass the limit of one call.
+            self.start(e, at);
+        }
+    }
+
+    fn timed_up(&mut self, e: Element) {
+        if self.options.mode == KeyerMode::SingleLever && self.owner == Some(e) {
+            let other = e.other();
+            self.owner = self.down[other.index()].then_some(other);
+        }
+    }
+
+    fn manual(&mut self, at: f64, given: f64) {
+        if self.progress.is_some() {
+            // Recorded only: a hand-keyed contact waits for the elements.
+            return;
+        }
+        if self.manual_down() {
+            self.set_tone(true, at, given);
+            return;
+        }
+        self.set_tone(false, at, given);
+        if self.held(Element::Dit) || self.held(Element::Dah) {
+            let space = self.options.unit_ms - self.options.weight_ms();
+            self.progress = Some(Progress {
+                element: None,
+                tone_end: at,
+                decode_end: at,
+                decision: at + space,
+                ended: true,
+                squeezed: false,
+            });
+        }
+    }
+
+    /// Starts `e` at `at`, with its times fixed now. False, having started
+    /// nothing, when it would pass [`MAX_CATCH_UP`] in this call.
+    fn start(&mut self, e: Element, at: f64) -> bool {
+        if self.started >= MAX_CATCH_UP {
+            return false;
+        }
+        self.started += 1;
+        self.memory.retain(|m| *m != e);
+        let unit = self.options.unit_ms;
+        let d = self.options.weight_ms();
+        let decode_end = at + e.units() * unit;
+        self.progress = Some(Progress {
+            element: Some(e),
+            tone_end: decode_end + d,
+            decode_end,
+            decision: decode_end + unit,
             ended: false,
             squeezed: self.down[0] && self.down[1],
         });
-        self.set_tone(true, at_ms);
+        self.set_tone(true, at, at);
+        true
+    }
+
+    /// What the type picks at a decision point, after `p`.
+    fn pick(&self, p: &Progress) -> Option<Element> {
+        use Element::{Dah, Dit};
+        let first_in_memory = self.memory.first().copied();
+        match self.options.mode {
+            KeyerMode::Straight => None,
+            KeyerMode::Bug => self.closed(Dit).then_some(Dit),
+            KeyerMode::SingleLever => first_in_memory.or(self.owner.filter(|o| self.held(*o))),
+            KeyerMode::Ultimatic => {
+                first_in_memory.or_else(|| match (self.held(Dit), self.held(Dah)) {
+                    (true, true) => Some(if self.pressed[1] > self.pressed[0] {
+                        Dah
+                    } else {
+                        Dit
+                    }),
+                    (true, false) => Some(Dit),
+                    (false, true) => Some(Dah),
+                    (false, false) => None,
+                })
+            }
+            KeyerMode::IambicA | KeyerMode::IambicB => match p.element {
+                Some(last) => {
+                    let other = last.other();
+                    let squeeze_b = self.options.mode == KeyerMode::IambicB && p.squeezed;
+                    if self.closed(other) || squeeze_b {
+                        Some(other)
+                    } else if self.closed(last) {
+                        Some(last)
+                    } else {
+                        None
+                    }
+                }
+                None => match (self.closed(Dit), self.closed(Dah)) {
+                    (true, true) => Some(if self.pressed[1] < self.pressed[0] {
+                        Dah
+                    } else {
+                        Dit
+                    }),
+                    (true, false) => Some(Dit),
+                    (false, true) => Some(Dah),
+                    (false, false) => None,
+                },
+            },
+        }
     }
 
     /// Runs the keyer up to `now_ms`: tones end and the next elements
     /// start at their exact times.
     pub fn advance(&mut self, now_ms: f64) {
-        while let Some(s) = self.sending {
-            let tone_end = s.start_ms + self.element_ms(s.element);
-            if !s.ended && now_ms >= tone_end {
-                self.set_tone(false, tone_end);
-                if let Some(s) = self.sending.as_mut() {
-                    s.ended = true;
+        self.started = 0;
+        self.run_to(now_ms);
+    }
+
+    /// Runs up to `now_ms` (raised to the clock). False when the limit of
+    /// one call was reached and the keyer let go.
+    fn run_to(&mut self, now_ms: f64) -> bool {
+        let now = self.time(now_ms);
+        while let Some(mut p) = self.progress {
+            if !p.ended && p.tone_end <= now {
+                self.set_tone(false, p.tone_end, p.decode_end);
+                p.ended = true;
+                self.progress = Some(p);
+            }
+            if p.decision > now {
+                return true;
+            }
+            self.progress = None;
+            match self.pick(&p) {
+                Some(e) => {
+                    if !self.start(e, p.decision) {
+                        self.reset(now);
+                        return false;
+                    }
                 }
-            }
-            let space_end = tone_end + self.options.unit_ms;
-            if now_ms < space_end {
-                return;
-            }
-            self.sending = None;
-            let last = s.element;
-            let other = last.other();
-            let squeeze_b = self.options.mode == KeyerMode::IambicB && s.squeezed;
-            let next = if self.down[other.index()] || self.memory[other.index()] || squeeze_b {
-                Some(other)
-            } else if self.down[last.index()] || self.memory[last.index()] {
-                Some(last)
-            } else {
-                None
-            };
-            match next {
-                Some(e) => self.start(e, space_end),
                 None => {
-                    self.memory = [false; 2];
-                    if self.straight {
-                        self.set_tone(true, space_end);
+                    self.memory.clear();
+                    if self.manual_down() {
+                        self.set_tone(true, p.decision, p.decision);
                     }
                 }
             }
         }
+        true
     }
 
-    /// When the keyer next changes on its own (a tone ends, or the
-    /// silence after an element ends), if it will.
+    /// When the keyer next changes on its own (a tone ends, or a silence
+    /// ends at a decision point), if it will.
     pub fn next_deadline(&self) -> Option<f64> {
-        let s = self.sending?;
-        let tone_end = s.start_ms + self.element_ms(s.element);
-        Some(if s.ended {
-            tone_end + self.options.unit_ms
-        } else {
-            tone_end
-        })
+        let p = self.progress?;
+        Some(if p.ended { p.decision } else { p.tone_end })
     }
 
     /// True while the tone is on.
@@ -297,13 +578,15 @@ impl Keyer {
     }
 
     /// Lets go of every contact and stops at once: no element is
-    /// finished, nothing is remembered.
+    /// finished, nothing is remembered, no contact owns the lever. The
+    /// clock and the press count stay.
     pub fn reset(&mut self, at_ms: f64) {
-        self.down = [false; 2];
-        self.memory = [false; 2];
-        self.straight = false;
-        self.sending = None;
-        self.set_tone(false, at_ms);
+        let at = self.time(at_ms);
+        self.down = [false; 3];
+        self.memory.clear();
+        self.owner = None;
+        self.progress = None;
+        self.set_tone(false, at, at);
     }
 }
 
@@ -313,37 +596,57 @@ mod tests {
 
     const U: f64 = 60.0;
 
-    fn keyer(mode: KeyerMode) -> Keyer {
-        Keyer::new(KeyerOptions {
+    fn opts(mode: KeyerMode) -> KeyerOptions {
+        KeyerOptions {
             mode,
             unit_ms: U,
             memory: true,
-        })
+            weight: 50,
+        }
     }
 
-    /// Runs `events` (contact, down, time in units), then the keyer to the
-    /// end, and gives the elements sent as dots and dashes, with each
-    /// tone's start in units.
-    fn run(mode: KeyerMode, events: &[(Input, bool, f64)]) -> (String, Vec<f64>) {
-        let mut k = keyer(mode);
+    fn keyer(mode: KeyerMode) -> Keyer {
+        Keyer::new(opts(mode))
+    }
+
+    /// Runs `events` (contact, down, time in units) on `k`, then the keyer
+    /// to the end, and gives the tones as (start, end) in units.
+    fn tones_of(k: &mut Keyer, events: &[(Input, bool, f64)]) -> Vec<(f64, f64)> {
         for (input, down, at) in events {
             k.input(*input, *down, at * U);
         }
         k.advance(1000.0 * U);
         let edges = k.take_edges();
-        let mut code = String::new();
-        let mut starts = Vec::new();
-        for pair in edges.chunks(2) {
-            assert!(pair[0].on && !pair[1].on, "{edges:?}");
-            let len = (pair[1].at_ms - pair[0].at_ms) / U;
-            code.push(if (len - 1.0).abs() < 1e-9 { '.' } else { '-' });
-            starts.push(pair[0].at_ms / U);
-        }
-        (code, starts)
+        edges
+            .chunks(2)
+            .map(|pair| {
+                assert!(pair.len() == 2 && pair[0].on && !pair[1].on, "{edges:?}");
+                (pair[0].at_ms / U, pair[1].at_ms / U)
+            })
+            .collect()
     }
 
-    use Input::{Dah, Dit};
-    use KeyerMode::{IambicA, IambicB};
+    /// The elements sent as dots and dashes, with each tone's start in
+    /// units, for a weight of 50.
+    fn run_with(k: &mut Keyer, events: &[(Input, bool, f64)]) -> (String, Vec<f64>) {
+        let tones = tones_of(k, events);
+        let code = tones
+            .iter()
+            .map(|(a, b)| if (b - a - 1.0).abs() < 1e-9 { '.' } else { '-' })
+            .collect();
+        (code, tones.iter().map(|t| t.0).collect())
+    }
+
+    fn run(mode: KeyerMode, events: &[(Input, bool, f64)]) -> (String, Vec<f64>) {
+        run_with(&mut keyer(mode), events)
+    }
+
+    fn close(a: &[f64], b: &[f64]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-9)
+    }
+
+    use Input::{Dah, Dit, Straight};
+    use KeyerMode::{Bug, IambicA, IambicB, SingleLever, Ultimatic};
 
     #[test]
     fn one_contact_repeats_its_element_while_held() {
@@ -424,6 +727,7 @@ mod tests {
             mode: IambicA,
             unit_ms: U,
             memory: false,
+            weight: 50,
         });
         for (i, d, at) in events {
             k.input(i, d, at * U);
@@ -513,5 +817,594 @@ mod tests {
         let edges = k.take_edges();
         assert_eq!(edges.last().map(|e| (e.at_ms, e.on)), Some((10.0, false)));
         assert!(!k.tone());
+    }
+
+    // Options and times.
+
+    #[test]
+    fn checked_corrects_every_field() {
+        let unit = |u: f64| {
+            KeyerOptions {
+                unit_ms: u,
+                ..KeyerOptions::default()
+            }
+            .checked()
+            .unit_ms
+        };
+        assert_eq!(unit(0.0), 60.0);
+        assert_eq!(unit(-5.0), 60.0);
+        assert_eq!(unit(f64::NAN), 60.0);
+        assert_eq!(unit(f64::INFINITY), 60.0);
+        assert_eq!(unit(f64::NEG_INFINITY), 60.0);
+        assert_eq!(unit(1.0), 20.0);
+        assert_eq!(unit(1_000_000.0), 240.0);
+        assert_eq!(unit(75.0), 75.0);
+        let weight = |w: u8| {
+            KeyerOptions {
+                weight: w,
+                ..KeyerOptions::default()
+            }
+            .checked()
+            .weight
+        };
+        assert_eq!(weight(0), 25);
+        assert_eq!(weight(255), 75);
+        assert_eq!(weight(60), 60);
+        let o = KeyerOptions {
+            mode: Bug,
+            memory: false,
+            ..KeyerOptions::default()
+        }
+        .checked();
+        assert_eq!((o.mode, o.memory), (Bug, false));
+    }
+
+    #[test]
+    fn a_bad_unit_cannot_hang_the_keyer() {
+        let mut k = Keyer::new(KeyerOptions {
+            unit_ms: 0.0,
+            ..opts(IambicB)
+        });
+        assert_eq!(k.options().unit_ms, 60.0);
+        k.input(Dit, true, 0.0);
+        k.advance(1.0e12);
+        assert!(!k.tone());
+        assert_eq!(k.next_deadline(), None);
+        k.set_options(KeyerOptions {
+            unit_ms: f64::NAN,
+            ..opts(IambicB)
+        });
+        assert_eq!(k.options().unit_ms, 60.0);
+    }
+
+    #[test]
+    fn one_call_sends_at_most_256_elements_then_lets_go() {
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        k.take_edges();
+        k.advance(10_000.0 * U);
+        let edges = k.take_edges();
+        let starts = edges.iter().filter(|e| e.on).count();
+        assert!(starts <= MAX_CATCH_UP, "{starts}");
+        assert_eq!(starts, MAX_CATCH_UP);
+        assert!(!k.tone());
+        assert_eq!(k.next_deadline(), None);
+        // A new press afterward starts an element.
+        k.input(Dit, true, 10_001.0 * U);
+        assert!(k.tone());
+    }
+
+    #[test]
+    fn the_clock_and_the_press_count_stay_after_a_reset() {
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        k.advance(10_000.0 * U);
+        let clock = k.clock_ms();
+        assert_eq!(clock, 10_000.0 * U);
+        k.take_edges();
+        // An earlier time is still raised to the clock.
+        k.input(Dah, true, 5.0 * U);
+        assert_eq!(k.clock_ms(), clock);
+        let edges = k.take_edges();
+        assert_eq!(edges[0].at_ms, clock);
+        // Of two presses made afterward, after a bare space, the first
+        // given still starts.
+        k.reset(clock);
+        k.take_edges();
+        k.input(Straight, true, clock);
+        k.input(Dah, true, clock + U);
+        k.input(Dit, true, clock + U);
+        k.input(Straight, false, clock + 2.0 * U);
+        k.advance(clock + 3.0 * U);
+        let edges = k.take_edges();
+        // The hand tone, then the dah one bare space later.
+        assert_eq!(edges[2].at_ms, clock + 3.0 * U);
+        assert_eq!(k.next_deadline(), Some(clock + 6.0 * U));
+    }
+
+    #[test]
+    fn at_wpm_gives_the_unit_and_the_defaults() {
+        let o = KeyerOptions::at_wpm(IambicA, 20);
+        assert_eq!((o.unit_ms, o.weight, o.memory), (60.0, 50, true));
+        assert_eq!(KeyerOptions::at_wpm(IambicA, 60).unit_ms, 20.0);
+        assert_eq!(KeyerOptions::at_wpm(IambicA, 200).unit_ms, 20.0);
+        assert_eq!(KeyerOptions::at_wpm(IambicA, 1).unit_ms, 240.0);
+    }
+
+    #[test]
+    fn a_contact_reported_twice_changes_nothing() {
+        let events = [
+            (Dit, true, 0.0),
+            (Dah, true, 0.3),
+            (Dah, false, 0.5),
+            (Dit, false, 0.6),
+        ];
+        let with_repeats = [
+            (Dit, true, 0.0),
+            (Dah, true, 0.3),
+            (Dah, true, 0.35),
+            (Dit, true, 0.4),
+            (Dah, false, 0.5),
+            (Dah, false, 0.55),
+            (Dit, false, 0.6),
+            (Dit, false, 0.7),
+        ];
+        for mode in [IambicA, IambicB, Ultimatic, SingleLever, Bug] {
+            let mut a = keyer(mode);
+            let mut b = keyer(mode);
+            assert_eq!(tones_of(&mut a, &events), tones_of(&mut b, &with_repeats));
+        }
+        // A repeat does not move a press in the order: dah then dit
+        // pressed, dah reported again; with both held, ultimatic still
+        // sends dit, the one pressed last.
+        let (code, _) = run(
+            Ultimatic,
+            &[
+                (Dah, true, 0.0),
+                (Dit, true, 0.5),
+                (Dah, true, 0.7),
+                (Dah, false, 6.5),
+                (Dit, false, 6.5),
+            ],
+        );
+        assert_eq!(code, "-..");
+    }
+
+    #[test]
+    fn a_time_that_is_not_a_number_is_the_clock() {
+        let mut k = keyer(IambicB);
+        k.advance(100.0);
+        k.input(Dit, true, f64::NAN);
+        k.input(Dit, false, f64::INFINITY);
+        let edges = k.take_edges();
+        assert_eq!(edges[0].at_ms, 100.0);
+        assert_eq!(k.clock_ms(), 100.0);
+        k.advance(f64::NEG_INFINITY);
+        assert_eq!(k.clock_ms(), 100.0);
+        assert_eq!(k.next_deadline(), Some(100.0 + U));
+    }
+
+    #[test]
+    fn an_earlier_time_is_raised_never_dropped() {
+        let mut k = keyer(KeyerMode::Straight);
+        k.advance(500.0);
+        k.input(Dit, true, 400.0);
+        k.input(Dit, false, 300.0);
+        let edges = k.take_edges();
+        assert_eq!(edges.len(), 2);
+        assert_eq!((edges[0].at_ms, edges[1].at_ms), (500.0, 500.0));
+    }
+
+    #[test]
+    fn a_contact_timed_up_to_15_ms_back_is_accepted() {
+        let mut k = keyer(IambicB);
+        k.advance(100.0);
+        k.input(Dit, true, 85.0);
+        k.input(Dit, false, 90.0);
+        k.advance(300.0);
+        let edges = k.take_edges();
+        assert_eq!(edges[0].at_ms, 100.0);
+        assert!(edges.windows(2).all(|w| w[1].at_ms >= w[0].at_ms));
+        // The same after `input` set the largest time.
+        k.input(Dah, true, 400.0);
+        k.input(Dah, false, 385.0);
+        k.input(Dit, true, 386.0);
+        k.advance(1000.0);
+        let edges = k.take_edges();
+        assert_eq!(edges[0].at_ms, 400.0);
+        assert!(edges.windows(2).all(|w| w[1].at_ms >= w[0].at_ms));
+        assert!(edges.windows(2).all(|w| w[1].decode_ms >= w[0].decode_ms));
+    }
+
+    #[test]
+    fn a_press_handed_over_after_its_decision_point_counts_after_it() {
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        k.input(Dit, false, 70.0);
+        k.advance(125.0);
+        assert_eq!(k.next_deadline(), None);
+        k.input(Dah, true, 115.0);
+        k.input(Dah, false, 116.0);
+        k.advance(1000.0);
+        let edges = k.take_edges();
+        assert_eq!(edges.len(), 4);
+        assert_eq!(edges[2].at_ms, 125.0);
+        assert_eq!(edges[3].at_ms, 125.0 + 3.0 * U);
+    }
+
+    #[test]
+    fn new_options_wait_for_the_next_element() {
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        k.advance(0.25 * U);
+        k.set_options(KeyerOptions {
+            unit_ms: U / 2.0,
+            ..opts(IambicB)
+        });
+        k.input(Dit, false, 2.1 * U);
+        let tones = tones_of(&mut k, &[]);
+        assert!(close(&[tones[0].0, tones[0].1], &[0.0, 1.0]), "{tones:?}");
+        assert!(close(&[tones[1].0, tones[1].1], &[2.0, 2.5]), "{tones:?}");
+    }
+
+    #[test]
+    fn a_change_of_type_lets_go() {
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        k.input(Dah, true, 0.3 * U);
+        k.set_options(opts(Ultimatic));
+        assert!(!k.tone());
+        assert_eq!(k.next_deadline(), None);
+        k.advance(100.0 * U);
+        let edges = k.take_edges();
+        assert_eq!(edges.len(), 2);
+        assert_eq!(edges[1].at_ms, 0.3 * U);
+        // The held contact keys again only after it is let go and pressed:
+        // its release changes nothing, its next press keys.
+        k.input(Dit, false, 102.0 * U);
+        assert!(!k.tone());
+        k.input(Dit, true, 103.0 * U);
+        assert!(k.tone());
+        // Memory turned off forgets what it held.
+        let mut k = keyer(IambicA);
+        k.input(Dit, true, 0.0);
+        k.input(Dah, true, 0.2 * U);
+        k.input(Dah, false, 0.3 * U);
+        k.input(Dit, false, 0.4 * U);
+        k.set_options(KeyerOptions {
+            memory: false,
+            ..opts(IambicA)
+        });
+        assert_eq!(tones_of(&mut k, &[]).len(), 1);
+    }
+
+    #[test]
+    fn edges_never_go_back() {
+        for mode in [
+            IambicA,
+            IambicB,
+            Ultimatic,
+            SingleLever,
+            Bug,
+            KeyerMode::Straight,
+        ] {
+            let mut k = keyer(mode);
+            let events = [
+                (Dit, true, 10.0),
+                (Straight, true, 5.0),
+                (Dah, true, 70.0),
+                (Straight, false, 60.0),
+                (Dit, false, 300.0),
+                (Dah, true, 200.0),
+                (Dah, false, 450.0),
+                (Straight, true, 449.0),
+                (Straight, false, 700.0),
+            ];
+            for (i, d, t) in events {
+                k.input(i, d, t);
+                if let Some(t) = k.next_deadline() {
+                    assert!(t.is_finite());
+                }
+            }
+            k.advance(5000.0);
+            let edges = k.take_edges();
+            assert!(
+                edges.windows(2).all(|w| w[1].at_ms >= w[0].at_ms),
+                "{mode:?}"
+            );
+            assert!(
+                edges.windows(2).all(|w| w[1].decode_ms >= w[0].decode_ms),
+                "{mode:?}"
+            );
+            assert!(edges.windows(2).all(|w| w[1].on != w[0].on), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn weighting_moves_the_tone_end_and_keeps_the_speed() {
+        let mut k = Keyer::new(KeyerOptions {
+            weight: 60,
+            ..opts(IambicB)
+        });
+        k.input(Dit, true, 0.0);
+        k.input(Dit, false, 2.5 * U);
+        k.advance(100.0 * U);
+        let edges = k.take_edges();
+        let at: Vec<f64> = edges.iter().map(|e| e.at_ms / U).collect();
+        assert!(close(&at, &[0.0, 1.2, 2.0, 3.2]), "{at:?}");
+        let off: Vec<f64> = edges
+            .iter()
+            .filter(|e| !e.on)
+            .map(|e| e.decode_ms / U)
+            .collect();
+        assert!(close(&off, &[1.0, 3.0]), "{off:?}");
+        let mut k = Keyer::new(KeyerOptions {
+            weight: 25,
+            ..opts(IambicB)
+        });
+        let tones = tones_of(&mut k, &[(Dit, true, 0.0), (Dit, false, 0.2)]);
+        assert!(close(&[tones[0].1], &[0.5]), "{tones:?}");
+    }
+
+    // The types.
+
+    #[test]
+    fn ultimatic_sends_the_contact_pressed_last() {
+        let (code, starts) = run(
+            Ultimatic,
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 0.5),
+                (Dit, false, 9.5),
+                (Dah, false, 9.5),
+            ],
+        );
+        assert_eq!(code, ".--");
+        assert_eq!(starts, [0.0, 2.0, 6.0]);
+    }
+
+    #[test]
+    fn ultimatic_goes_back_to_the_first_contact() {
+        let (code, starts) = run(
+            Ultimatic,
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 0.5),
+                (Dah, false, 6.5),
+                (Dit, false, 10.5),
+            ],
+        );
+        assert_eq!(code, ".--.");
+        assert_eq!(starts, [0.0, 2.0, 6.0, 10.0]);
+    }
+
+    #[test]
+    fn ultimatic_memory_keeps_taps_in_order() {
+        let events = [
+            (Dit, true, 0.0),
+            (Dit, false, 0.2),
+            (Dit, true, 0.4),
+            (Dit, false, 0.5),
+            (Dah, true, 0.6),
+            (Dah, false, 0.7),
+        ];
+        let (code, starts) = run(Ultimatic, &events);
+        assert_eq!(code, "..-");
+        assert_eq!(starts, [0.0, 2.0, 4.0]);
+        assert_eq!(run(IambicA, &events).0, ".-.");
+    }
+
+    #[test]
+    fn single_lever_heeds_the_contact_closed_first() {
+        let (code, starts) = run(
+            SingleLever,
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 0.5),
+                (Dit, false, 5.5),
+                (Dah, false, 5.5),
+            ],
+        );
+        assert_eq!(code, "...");
+        assert_eq!(starts, [0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn single_lever_passes_to_the_other_contact() {
+        let (code, starts) = run(
+            SingleLever,
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 0.5),
+                (Dit, false, 2.5),
+                (Dah, false, 6.5),
+            ],
+        );
+        assert_eq!(code, "..-");
+        assert_eq!(starts, [0.0, 2.0, 4.0]);
+    }
+
+    #[test]
+    fn single_lever_remembers_a_tap_made_after_the_lever_is_let_go() {
+        let events = [
+            (Dit, true, 0.0),
+            (Dit, false, 0.3),
+            (Dah, true, 0.5),
+            (Dah, false, 0.6),
+        ];
+        assert_eq!(run(SingleLever, &events).0, ".-");
+        let mut k = Keyer::new(KeyerOptions {
+            memory: false,
+            ..opts(SingleLever)
+        });
+        assert_eq!(run_with(&mut k, &events).0, ".");
+    }
+
+    #[test]
+    fn bug_times_dits_and_keys_dahs_by_hand() {
+        let tones = tones_of(
+            &mut keyer(Bug),
+            &[
+                (Dit, true, 0.0),
+                (Dit, false, 4.5),
+                (Dah, true, 10.0),
+                (Dah, false, 12.5),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0), (4.0, 5.0), (10.0, 12.5)]);
+    }
+
+    #[test]
+    fn bug_dits_go_on_while_the_dit_contact_is_closed() {
+        let tones = tones_of(
+            &mut keyer(Bug),
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 2.5),
+                (Dit, false, 5.5),
+                (Dah, false, 7.0),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0), (4.0, 5.0), (6.0, 7.0)]);
+    }
+
+    #[test]
+    fn a_manual_tap_during_an_element_sends_nothing() {
+        let tones = tones_of(
+            &mut keyer(Bug),
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 0.2),
+                (Dah, false, 0.6),
+                (Dit, false, 0.8),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 1.0)]);
+    }
+
+    #[test]
+    fn bug_dits_resume_one_space_after_the_dah() {
+        let tones = tones_of(
+            &mut keyer(Bug),
+            &[
+                (Dah, true, 0.0),
+                (Dit, true, 2.0),
+                (Dah, false, 3.0),
+                (Dit, false, 4.5),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 3.0), (4.0, 5.0)]);
+    }
+
+    #[test]
+    fn bug_memory_is_the_dit_contact_only() {
+        let tones = tones_of(
+            &mut keyer(Bug),
+            &[
+                (Dit, true, 0.0),
+                (Dit, false, 0.2),
+                (Dit, true, 0.5),
+                (Dit, false, 0.7),
+                (Dah, true, 0.8),
+                (Dah, false, 0.9),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0)]);
+    }
+
+    #[test]
+    fn a_paddle_wins_over_a_straight_contact_at_a_decision() {
+        let tones = tones_of(
+            &mut keyer(IambicB),
+            &[
+                (Dit, true, 0.0),
+                (Straight, true, 0.5),
+                (Dit, false, 3.0),
+                (Straight, false, 6.0),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0), (4.0, 6.0)]);
+    }
+
+    #[test]
+    fn a_paddle_held_under_a_straight_tone_is_sent_after_it() {
+        let tones = tones_of(
+            &mut keyer(IambicB),
+            &[
+                (Straight, true, 0.0),
+                (Dit, true, 1.0),
+                (Straight, false, 3.0),
+                (Dit, false, 4.5),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 3.0), (4.0, 5.0)]);
+    }
+
+    #[test]
+    fn iambic_after_a_bare_space_starts_with_the_contact_pressed_first() {
+        let tones = tones_of(
+            &mut keyer(IambicA),
+            &[
+                (Straight, true, 0.0),
+                (Dah, true, 1.0),
+                (Dit, true, 2.0),
+                (Straight, false, 3.0),
+                (Dah, false, 5.0),
+                (Dit, false, 5.0),
+            ],
+        );
+        assert_eq!(tones, [(0.0, 3.0), (4.0, 7.0)]);
+    }
+
+    #[test]
+    fn memory_off_still_sees_a_held_contact() {
+        for mode in [IambicA, IambicB, Ultimatic, SingleLever, Bug] {
+            let mut k = Keyer::new(KeyerOptions {
+                memory: false,
+                ..opts(mode)
+            });
+            let tones = tones_of(&mut k, &[(Dit, true, 0.0), (Dit, false, 2.5)]);
+            assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0)], "{mode:?}");
+        }
+    }
+
+    // Contact times.
+
+    #[test]
+    fn a_hand_keyed_tone_is_measured_from_the_times_given() {
+        let mut k = keyer(KeyerMode::Straight);
+        k.advance(100.0);
+        k.input(Dit, true, 90.0);
+        k.advance(290.0);
+        k.input(Dit, false, 270.0);
+        let edges = k.take_edges();
+        let got: Vec<(f64, f64)> = edges.iter().map(|e| (e.at_ms, e.decode_ms)).collect();
+        assert_eq!(got, [(100.0, 90.0), (290.0, 270.0)]);
+    }
+
+    #[test]
+    fn hand_keyed_decoder_times_never_go_backward() {
+        let mut k = keyer(KeyerMode::Straight);
+        k.advance(100.0);
+        k.input(Straight, true, 95.0);
+        k.input(Straight, false, 80.0);
+        let edges = k.take_edges();
+        assert_eq!(edges[1].decode_ms, edges[0].decode_ms);
+        assert_eq!(edges[0].decode_ms, 95.0);
+    }
+
+    #[test]
+    fn an_early_time_does_not_move_a_timed_element() {
+        let mut k = keyer(IambicB);
+        k.advance(100.0);
+        k.input(Dah, true, 90.0);
+        k.input(Dah, false, 95.0);
+        k.advance(1000.0);
+        let edges = k.take_edges();
+        assert_eq!((edges[0].at_ms, edges[0].decode_ms), (100.0, 100.0));
+        assert_eq!(
+            (edges[1].at_ms, edges[1].decode_ms),
+            (100.0 + 3.0 * U, 100.0 + 3.0 * U)
+        );
     }
 }
