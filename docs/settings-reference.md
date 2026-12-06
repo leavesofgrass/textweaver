@@ -269,7 +269,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
 ## Word by word (RSVP)
 
-- `reading_aids.rsvp.wpm`: default 300 words per minute. RSVP rate. Words per minute of rapid serial visual presentation. From 60 to 1500 words per minute, in steps of 20. Syncs between computers.
+- `reading_aids.rsvp.wpm`: default 300 words per minute. RSVP rate. Words per minute of rapid serial visual presentation. From 50 to 1500 words per minute, in steps of 20. Syncs between computers.
 - `reading_aids.rsvp.pacing`: default its own timer (`"timer"`). RSVP pacing. What moves the RSVP word on: its own timer, or speech. Choices: `"timer"` (its own timer), `"external"` (speech). Syncs between computers.
 - `reading_aids.rsvp.clause_pause`: default 50 percent. RSVP clause pause. Extra time after a comma, colon, dash, or bracket, in percent of a word's time. From 0 to 500 percent, in steps of 10. Syncs between computers.
 - `reading_aids.rsvp.sentence_pause`: default 100 percent. RSVP sentence pause. Extra time at the end of a sentence, in percent. From 0 to 500 percent, in steps of 10. Syncs between computers.

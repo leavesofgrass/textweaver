@@ -414,7 +414,7 @@ Reading aids for words: bionic reading, syllables, and difficult words. See [Rea
 
 RSVP shows one word at a time. See [Reading aids](reading-aids.md).
 
-- `reading_aids.rsvp.wpm`, default `300`: words per minute, from 50 to 1,500 in this file; the Settings dialog starts at 60.
+- `reading_aids.rsvp.wpm`, default `300`: words per minute, from 50 to 1,500, in this file and in the Settings dialog alike.
 - `reading_aids.rsvp.pacing`, default `"timer"`: `"timer"` uses the words-per-minute rate. `"external"` follows speech: it shows the word being spoken.
 - `reading_aids.rsvp.clause_pause`, `reading_aids.rsvp.sentence_pause`, and `reading_aids.rsvp.paragraph_pause`, defaults `50`, `100`, and `150`: extra time, in percent of a word's time, after a comma, a sentence, and a paragraph.
 - `reading_aids.rsvp.long_word_len`, default `8`, `reading_aids.rsvp.long_word_step`, default `10`, and `reading_aids.rsvp.long_word_max`, default `80`: a word longer than `long_word_len` letters gets `long_word_step` percent more time per extra letter, up to `long_word_max` percent.

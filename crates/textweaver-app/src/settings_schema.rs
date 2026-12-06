@@ -1414,7 +1414,13 @@ pub const INFO: &[Info] = &[
         "reading_aids.rsvp.wpm",
         "RSVP rate",
         "Words per minute of rapid serial visual presentation.",
-        (60.0, 1500.0, 20.0),
+        // The engine's own limits, which it clamps a saved rate to, so the
+        // screen and settings.toml take the same range.
+        (
+            textweaver_aids::rsvp::MIN_WPM as f64,
+            textweaver_aids::rsvp::MAX_WPM as f64,
+            20.0,
+        ),
         "words per minute",
     ),
     choice(
@@ -4377,6 +4383,38 @@ mod tests {
             panic!("not a number: {:?}", s.kind);
         };
         assert_eq!((min, max, step, unit), (5.0, 60.0, 1.0, "words per minute"));
+    }
+
+    /// The RSVP rate takes on screen exactly the range the engine keeps a
+    /// saved rate in: each end is a rate the engine uses as written, one
+    /// past it is clamped to it, and the store keeps either end unchanged.
+    /// Before, the screen stopped at 60 while the file and the engine
+    /// took 50.
+    #[test]
+    fn the_rsvp_rate_range_is_the_engines() {
+        let schema = SettingsSchema::generate();
+        let s = schema.get("reading_aids.rsvp.wpm").unwrap();
+        let SettingKind::Number { min, max, unit, .. } = s.kind else {
+            panic!("not a number: {:?}", s.kind);
+        };
+        assert_eq!(unit, "words per minute");
+        let clamped = |wpm: u32| {
+            textweaver_aids::rsvp::RsvpSettings {
+                wpm,
+                ..Default::default()
+            }
+            .clamped_wpm()
+        };
+        for (end, past) in [(min, min - 1.0), (max, max + 1.0)] {
+            assert_eq!(end.fract(), 0.0, "{end}");
+            let end = end as u32;
+            assert_eq!(clamped(end), end, "the engine changes {end}");
+            assert_eq!(clamped(past as u32), end, "the engine takes {past}");
+            let mut back = Settings::default();
+            back.reading_aids.rsvp.wpm = end;
+            back.validate();
+            assert_eq!(back.reading_aids.rsvp.wpm, end, "the store changes {end}");
+        }
     }
 
     /// "Keying now" is shown and never set: a change says the row again,
