@@ -575,6 +575,25 @@ impl App {
         self.cw_unseen(typed);
     }
 
+    /// The frontend's prompt field shows `text` as the result of a keyed
+    /// step ([`FieldEdit::Replace`]): the prompt model takes it through
+    /// the router, so the keyed run goes on. A keyboard edit sends
+    /// `PromptKey::SetText` through [`dispatch`](Self::dispatch) instead,
+    /// which ends the run. Does nothing with no prompt open.
+    pub fn cw_prompt_text_keyed(&mut self, text: &str) -> Vec<Effect> {
+        if self.prompt_model().is_none() {
+            return Vec::new();
+        }
+        self.cw_dispatch(Command::PromptKey(PromptKey::SetText(text.to_owned())))
+    }
+
+    /// A field of the frontend's was edited by the keyboard, even back to
+    /// the same text and caret: the keyed run there ends, so the
+    /// Backspace code never erases what was typed.
+    pub fn cw_field_edited(&mut self) {
+        self.cw_typing.mark = None;
+    }
+
     /// For tests: routes `decoded` as a tick does, with no keying thread
     /// and no clock. Keying must be on.
     #[doc(hidden)]
