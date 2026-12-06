@@ -73,7 +73,17 @@ These limits apply to the textweaver app (`textweaver`). The terminal reader doe
 - **With a Piper voice, the rate reached falls short of the rate asked for from about 300 words a minute up.** Measured with one voice (en_US-joe-medium) on one passage of 118 words, reading speed taken as written words over audio length (pauses included): asking for 300 words a minute gave 234, 400 gave 282, 500 gave 309, and 600 gave 342. textweaver still reports the rate you asked for. Other voices were not measured, and nothing below 300 was.
 - **Source code** opens as plain text. It is not read as a structured document.
 - **CW sends messages in Morse code too.** With CW as the engine, textweaver's own messages are sent in Morse code; use a screen reader for messages in speech. Repeat sentence slower does not slow CW down ([CW](cw.md)).
-- **CW keying in the terminal reader is MIDI only.** Keyboard key adapters (VBand, Vail, the TinyMIDI in keyboard mode) need each key's release, which most terminals never report; they work in the textweaver app. The sidetone plays only when the speech engine plays its own audio (not with the silent engine), and the keying adapters were tested from their manuals, not yet with the hardware ([CW keying](cw.md#key-morse-code-into-a-document)).
+
+## Morse code keying
+
+- **Some codes are shared by two characters.** Where the text goes decides which one is typed: BT is a paragraph in the document and `=` in a one-line place, AR is `<AR>` in the document and `+` in a one-line place, AS is `<AS>` in the document and `&` in a one-line place, and Shift reverses this. CT and KA are always `<CT>`, KN is always `(`. The letters a-grave and a-ring share one code, which is always typed as a-grave ([Codes that two characters share](cw.md#codes-that-two-characters-share)).
+- **The palette code is the Backspace code with one more dah.** A dah too many after the Backspace code opens the command palette instead of erasing a character ([The codes for editing](cw.md#the-codes-for-editing)).
+- **A terminal that sends no key releases cannot key from keys.** The terminal reader judges this from the events it receives: when key presses and releases arrive together three times with no real release among them, it concludes the terminal sends none, and says so. Mouse buttons and MIDI still key. The Windows console and terminals with the kitty keyboard protocol report releases.
+- **A Control key alone gives a terminal no event.** The Control keys as paddles (the VBand and Vail adapters) work in the terminal reader only where the terminal reports Control pressed and released on its own. The graphical app reports them.
+- **Two MIDI inputs with the same name are opened together or not at all.** When the system gives them no identity of their own, textweaver cannot tell them apart. If the saved name fits several such inputs it opens none and says so.
+- **Beta 6 replaces a keyer type it does not know with iambic B.** A keyer type that a newer version of textweaver wrote, and that reaches beta 6 through sync, is read by beta 6 as iambic B.
+- **The sidetone needs a speech engine that plays its own audio.** There is none with the silent engine or when a screen reader speaks for textweaver.
+- **The adapters were tested from their manuals, not with the hardware** ([Adapters](cw.md#adapters)).
 
 ## Documents
 
