@@ -84,6 +84,11 @@ pub const PROSIGNS: &[(&str, &str)] = &[
 /// One character for each code that types a character, in lower case, as
 /// the decoder types it, searched in this order. The decoder borrows its
 /// slices.
+///
+/// Which of À and Å the shared code types back (the owner's choice) is
+/// set in three places: `à` here, `å` in [`SENT_ONLY`], and the test
+/// constant `SHARED_LETTER` in `decode.rs`. Swap the two letters and the
+/// constant together.
 pub(crate) const KEYED: &str = "abcdefghijklmnopqrstuvwxyz0123456789.,:?'-/()\"=+@!&;_$éäöüñçàè";
 
 /// Characters that are sent with a code that types another character:
@@ -419,6 +424,28 @@ mod tests {
                 assert_eq!(sent_as(*c), Some(*c), "{c}");
             }
         }
+    }
+
+    #[test]
+    fn every_character_with_a_code_is_an_entry() {
+        let chars: Vec<Symbol> = entries().map(|(s, _)| s).collect();
+        let mut keyed = 0;
+        for c in (0..=0xFFFFu32).filter_map(char::from_u32) {
+            if let Some(sent) = sent_as(c) {
+                keyed += 1;
+                assert!(
+                    chars.contains(&Symbol::Char(sent)),
+                    "{} is sent as {sent} but is not an entry",
+                    c as u32
+                );
+                assert!(
+                    KEYED.contains(sent.to_lowercase().next().unwrap_or(sent))
+                        || SENT_ONLY.contains(&sent.to_lowercase().next().unwrap_or(sent)),
+                    "{sent} is not in KEYED or SENT_ONLY"
+                );
+            }
+        }
+        assert!(keyed > 0);
     }
 
     #[test]

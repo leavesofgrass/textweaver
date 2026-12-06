@@ -323,7 +323,8 @@ impl Keyer {
     }
 
     /// Moves the clock to `at_ms` if it is a later time, and gives the
-    /// time to act at.
+    /// time to act at. A finite time far ahead is kept as the clock, as
+    /// the rule requires; times come from a real clock in the app.
     fn time(&mut self, at_ms: f64) -> f64 {
         if at_ms.is_finite() && at_ms > self.clock {
             self.clock = at_ms;
@@ -417,8 +418,11 @@ impl Keyer {
             return;
         }
         if !self.manual_down() {
-            // Idle: a new start can never pass the limit of one call.
-            self.start(e, at);
+            // Idle. A refusal is not possible here: 256 starts in this
+            // call's run need a contact held throughout, so the keyer
+            // cannot have gone idle in it.
+            let started = self.start(e, at);
+            debug_assert!(started, "a start from idle was refused");
         }
     }
 
@@ -895,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_and_the_press_count_stay_after_a_reset() {
+    fn the_clock_stays_after_a_reset() {
         let mut k = keyer(IambicB);
         k.input(Dit, true, 0.0);
         k.advance(10_000.0 * U);
@@ -907,8 +911,8 @@ mod tests {
         assert_eq!(k.clock_ms(), clock);
         let edges = k.take_edges();
         assert_eq!(edges[0].at_ms, clock);
-        // Of two presses made afterward, after a bare space, the first
-        // given still starts.
+        // Two presses made afterward, under a hand-keyed tone, are sent
+        // in the order given, one bare space after it.
         k.reset(clock);
         k.take_edges();
         k.input(Straight, true, clock);

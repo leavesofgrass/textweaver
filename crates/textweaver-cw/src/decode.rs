@@ -44,6 +44,10 @@ pub const HISTORY: usize = 24;
 /// split between them to be believed.
 pub const SPLIT_RATIO: f64 = 1.6;
 
+/// The most tones one character holds; later tones of the same
+/// character are learned from but not kept.
+pub const MAX_PENDING: usize = 64;
+
 /// The shortest unit the decoder believes, in milliseconds (60 words per
 /// minute).
 const MIN_UNIT_MS: f64 = 20.0;
@@ -144,8 +148,8 @@ pub enum Keyed {
     Paragraph,
     /// HH, eight dits or more: the error sign.
     Error,
-    /// A code Morse code does not have.
-    Unknown,
+    /// A pattern the Morse table does not have, as it was keyed.
+    Unknown(Code),
 }
 
 /// The decoder's output.
@@ -178,7 +182,7 @@ pub fn decode(pattern: &str) -> Keyed {
             return Keyed::Text(&KEYED[i..i + c.len_utf8()]);
         }
     }
-    Keyed::Unknown
+    Keyed::Unknown(Code::parse(pattern).unwrap_or(Code::EMPTY))
 }
 
 /// The decoder's options. Corrected when given, never refused
@@ -347,7 +351,11 @@ impl Decoder {
                 self.on_since = None;
                 self.off_since = Some(at_ms);
                 let len = (at_ms - start).max(0.0);
-                self.pending.push(len);
+                // Bounded across calls: past the limit a character is
+                // already the error sign, and a `Code` keeps 32 elements.
+                if self.pending.len() < MAX_PENDING {
+                    self.pending.push(len);
+                }
                 if self.recent.len() == HISTORY {
                     self.recent.pop_front();
                 }
@@ -468,8 +476,8 @@ mod tests {
         assert_eq!(decode("-...-"), Keyed::Paragraph);
         assert_eq!(decode("........"), Keyed::Error);
         assert_eq!(decode("..........."), Keyed::Error);
-        assert_eq!(decode("......"), Keyed::Unknown);
-        assert_eq!(decode("--..-"), Keyed::Unknown);
+        assert!(matches!(decode("......"), Keyed::Unknown(_)));
+        assert!(matches!(decode("--..-"), Keyed::Unknown(_)));
     }
 
     /// A tiny random number generator, so jitter is the same every run.
@@ -522,7 +530,7 @@ mod tests {
                 Decoded::Char(Keyed::Text(s)) => (*s).to_owned(),
                 Decoded::Char(Keyed::Paragraph) => "\n".to_owned(),
                 Decoded::Char(Keyed::Error) => "#".to_owned(),
-                Decoded::Char(Keyed::Unknown) => "*".to_owned(),
+                Decoded::Char(Keyed::Unknown(_)) => "*".to_owned(),
                 Decoded::WordSpace => " ".to_owned(),
             })
             .collect()
@@ -762,12 +770,58 @@ mod tests {
             ..DecoderOptions::default()
         });
         assert_eq!(d.unit_ms(), 100.0);
+        // The history was emptied: one dit of 90 ms gives a unit of 90,
+        // which the old 40 and 120 ms tones would pull elsewhere.
+        d.tone(true, t + 1000.0);
+        d.tone(false, t + 1090.0);
+        assert!((d.unit_ms() - 90.0).abs() < 1e-9, "{}", d.unit_ms());
         // The same start unit again keeps what is learned.
         d.set_options(DecoderOptions {
             start_unit_ms: 100.0,
             ..DecoderOptions::default()
         });
-        assert_eq!(d.unit_ms(), 100.0);
+        assert!((d.unit_ms() - 90.0).abs() < 1e-9, "{}", d.unit_ms());
+    }
+
+    #[test]
+    fn an_unknown_code_carries_its_pattern() {
+        assert_eq!(
+            decode("--..-"),
+            Keyed::Unknown(Code::parse("--..-").unwrap_or(Code::EMPTY))
+        );
+        // Keyed by tones, the decoder builds the code from them.
+        let mut d = Decoder::new(20);
+        let t = key(&mut d, 0.0, &[1.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
+        d.advance(t + 1000.0);
+        let out = d.take();
+        let Some(Decoded::Char(Keyed::Unknown(code))) = out.first() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(code.to_string(), "......");
+        let t = key(&mut d, t + 2000.0, &[3.0, 1.0, 3.0, 3.0, 1.0, 1.0]);
+        d.advance(t + 1000.0);
+        let out = d.take();
+        let Some(Decoded::Char(Keyed::Unknown(code))) = out.first() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(code.to_string(), "-.--..");
+    }
+
+    #[test]
+    fn a_character_under_way_is_bounded() {
+        // Tones a unit apart, over many calls, never end a character.
+        let mut d = Decoder::new(20);
+        let mut t = 0.0;
+        for _ in 0..10_000 {
+            d.tone(true, t);
+            d.advance(t + 30.0);
+            t += 60.0;
+            d.tone(false, t);
+            t += 60.0;
+        }
+        assert!(d.pending.len() <= MAX_PENDING, "{}", d.pending.len());
+        d.advance(t + 1000.0);
+        assert_eq!(d.take().first(), Some(&Decoded::Char(Keyed::Error)));
     }
 
     #[test]
@@ -856,6 +910,7 @@ mod tests {
             ("--.--", "ñ"),
             ("-.-..", "ç"),
             (".-..-", "è"),
+            (".--.-", "à"),
             ("..-..", "é"),
         ] {
             assert_eq!(decode(pattern), Keyed::Text(want), "{pattern}");

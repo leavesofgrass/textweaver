@@ -108,6 +108,9 @@ impl KeyingCore {
     /// operator keyed. The character under way is forgotten; what was
     /// already decoded is kept for [`KeyingCore::take`].
     pub fn reset(&mut self, now_ms: f64) {
+        // Both run up to `now_ms` first, so a character whose gap ended by
+        // then is decoded, not dropped.
+        self.keyer.advance(now_ms);
         self.settle();
         self.keyer.reset(now_ms);
         self.edges.extend(self.keyer.take_edges());
@@ -128,7 +131,7 @@ mod tests {
                 Decoded::Char(Keyed::Text(s)) => (*s).to_owned(),
                 Decoded::Char(Keyed::Paragraph) => "\n".to_owned(),
                 Decoded::Char(Keyed::Error) => "#".to_owned(),
-                Decoded::Char(Keyed::Unknown) => "*".to_owned(),
+                Decoded::Char(Keyed::Unknown(_)) => "*".to_owned(),
                 Decoded::WordSpace => " ".to_owned(),
             })
             .collect()
@@ -283,6 +286,17 @@ mod tests {
         assert_eq!(text(&k.take()), "e");
         k.advance(t + 5000.0);
         assert!(k.take().is_empty());
+    }
+
+    #[test]
+    fn a_character_that_ended_before_a_reset_is_kept() {
+        // An E keyed, nothing called after, then a reset three units on:
+        // its gap ended before the reset, so it is decoded, not dropped.
+        let mut k = core(KeyerMode::Straight, 20);
+        k.input(Input::Straight, true, 0.0);
+        k.input(Input::Straight, false, 60.0);
+        k.reset(60.0 + 180.0);
+        assert_eq!(text(&k.take()), "e");
     }
 
     #[test]

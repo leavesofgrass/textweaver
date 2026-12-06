@@ -602,7 +602,7 @@ impl App {
                 " ".to_owned()
             }
             Decoded::Char(Keyed::Error) => return self.cw_erase_word(),
-            Decoded::Char(Keyed::Unknown) => {
+            Decoded::Char(Keyed::Unknown(_)) => {
                 let msg = self.msg("cw-keying-unknown");
                 self.tell(&msg);
                 return;
