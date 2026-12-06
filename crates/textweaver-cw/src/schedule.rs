@@ -3,8 +3,10 @@
 //!
 //! The text is sent exactly as written: letters in either case, figures,
 //! the punctuation Morse code has, and, with prosigns on, a prosign
-//! written in angle brackets (`<BT>`). Whitespace separates words. A
-//! character Morse code does not have is skipped and counted
+//! written in angle brackets (`<BT>`). Each character is sent as
+//! [`crate::sent_as`] gives it (a dash as the hyphen, a curly quote as the
+//! plain one), and an ellipsis as three full stops. Whitespace separates
+//! words. A character Morse code does not have is skipped and counted
 //! ([`Schedule::skipped`]); a word with nothing sendable in it sends
 //! nothing and takes no time.
 //!
@@ -14,8 +16,11 @@
 
 use std::ops::Range;
 
-use crate::table::{Symbol, code, prosign_name};
+use crate::table::{Symbol, prosign_name, sent_as};
 use crate::timing::Timing;
+
+/// The horizontal ellipsis, sent as three full stops.
+const ELLIPSIS: char = '\u{2026}';
 
 /// How a text is scheduled.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -110,15 +115,14 @@ fn symbols(text: &str, base: usize, prosigns: bool) -> (Vec<(Symbol, Range<u32>)
             }
             continue;
         }
-        let upper = if c.is_ascii_lowercase() {
-            c.to_ascii_uppercase()
-        } else if c == 'é' {
-            'É'
-        } else {
-            c
-        };
-        if code(c).is_some() {
-            out.push((Symbol::Char(upper), at(i, i + c.len_utf8())));
+        let range = at(i, i + c.len_utf8());
+        if c == ELLIPSIS {
+            // Three full stops, each with the ellipsis's own byte range.
+            for _ in 0..3 {
+                out.push((Symbol::Char('.'), range.clone()));
+            }
+        } else if let Some(sent) = sent_as(c) {
+            out.push((Symbol::Char(sent), range));
         } else {
             skipped += 1;
         }
@@ -285,6 +289,36 @@ mod tests {
         let odd = schedule("<QQ>", &plain(20));
         assert_eq!(odd.skipped, 2);
         assert_eq!(odd.chars.len(), 2);
+    }
+
+    #[test]
+    fn an_ellipsis_is_three_full_stops() {
+        let s = schedule("a\u{2026}", &plain(20));
+        assert_eq!(s.skipped, 0);
+        let labels: Vec<String> = s.chars.iter().map(|c| c.symbol.label()).collect();
+        assert_eq!(labels, ["A", ".", ".", "."]);
+        for c in &s.chars[1..] {
+            assert_eq!(c.byte_range, 1..4);
+        }
+        // Three full stops' tones: 6 elements each.
+        assert_eq!(s.tones.len(), 2 + 18);
+    }
+
+    #[test]
+    fn a_symbol_holds_what_is_sent() {
+        let s = schedule("\u{2014}\u{201C}\u{00D7}\u{00F1}\u{00E4}", &plain(20));
+        let labels: Vec<String> = s.chars.iter().map(|c| c.symbol.label()).collect();
+        assert_eq!(labels, ["-", "\"", "X", "\u{00D1}", "\u{00C4}"]);
+        assert_eq!(s.skipped, 0);
+        // An accented letter Morse code does not have is still skipped.
+        assert_eq!(schedule("\u{00F8}", &plain(20)).skipped, 1);
+    }
+
+    #[test]
+    fn the_new_prosigns_are_one_character() {
+        let s = schedule("<SOS> <bk> <KA>", &plain(20));
+        let labels: Vec<String> = s.chars.iter().map(|c| c.symbol.label()).collect();
+        assert_eq!(labels, ["<SOS>", "<BK>", "<KA>"]);
     }
 
     #[test]
