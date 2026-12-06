@@ -181,6 +181,7 @@ mod cw;
 mod cw_keying;
 pub mod cw_midi;
 mod cw_practice;
+mod cw_setup;
 pub mod cw_source;
 mod cw_typing;
 mod details_form;

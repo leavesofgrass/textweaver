@@ -432,7 +432,7 @@ impl App {
 
     /// True while mouse buttons key.
     pub fn cw_mouse_live(&self) -> bool {
-        self.cw_keying.is_some() && self.cw_input.mouse.live()
+        (self.cw_keying.is_some() && self.cw_input.mouse.live()) || self.cw_setup_wants_mouse()
     }
 
     /// One key event from a frontend: hand it on, hand it on changed, or
@@ -445,6 +445,9 @@ impl App {
         mods: KeyMods,
         at: Instant,
     ) -> KeyVerdict {
+        if let Some(v) = self.cw_setup_key(key, phase, mods, at) {
+            return v;
+        }
         let (verdict, change) = self.cw_input.keys.event(key, phase, mods);
         if let (Some((input, down)), Some(k)) = (change, self.cw_keying.as_ref()) {
             k.keys.contact(input, down, at);
@@ -456,6 +459,9 @@ impl App {
     /// One mouse button event (`None`: a button that is not named). True
     /// when it is taken.
     pub fn cw_mouse(&mut self, button: Option<MouseButton>, down: bool, at: Instant) -> bool {
+        if let Some(t) = self.cw_setup_mouse(button, down, at) {
+            return t;
+        }
         let (taken, changes) = self.cw_input.mouse.button(button, down);
         if let Some(k) = self.cw_keying.as_ref() {
             for (input, down) in changes {

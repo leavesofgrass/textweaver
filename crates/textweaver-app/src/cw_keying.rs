@@ -947,7 +947,7 @@ impl App {
     /// tests never open this machine's MIDI devices (the WinRT MIDI
     /// library has crashed a test program opening and closing them from
     /// many threads at once); otherwise none.
-    fn keying_midi_inputs(&self) -> Option<Arc<MidiInputs>> {
+    pub(crate) fn keying_midi_inputs(&self) -> Option<Arc<MidiInputs>> {
         if let Some(inputs) = &self.midi_inputs {
             return Some(Arc::clone(inputs));
         }
@@ -969,6 +969,7 @@ impl App {
     /// new identity or name, the pair is saved, silently. The names of
     /// the inputs listening are kept for the row "Keying now".
     fn cw_midi_status(&mut self, status: MidiStatus) {
+        self.cw_setup_note_status(&status);
         if let Some(k) = self.cw_keying.as_mut() {
             match &status {
                 MidiStatus::Listening { port, .. } => {
