@@ -107,6 +107,13 @@ fn skipped(a: ActionId) -> bool {
     )
 }
 
+/// Lists where a letter is a Morse key press, not a jump: the guided key
+/// setup (beta 7 setup spec, R25). A letter there never moves the focus,
+/// and in the chooser it says nothing, by design.
+fn letters_are_keys(a: ActionId) -> bool {
+    matches!(a, ActionId::CwSetupKey | ActionId::CwChooseInput)
+}
+
 /// "k of n" as the list says it, first or (in the file browser) last.
 fn says_place(line: &str, k: usize, n: usize) -> bool {
     let place = format!("{k} of {n}");
@@ -244,22 +251,32 @@ fn sweep() -> Vec<String> {
             .find(|c| Some(*c) != first && c.is_ascii_alphabetic())
         {
             let at = said.len();
+            let before = app.list_model().map(|l| l.selected);
             app.dispatch(Command::ListKey(ListKey::Char(c)));
             let heard = said.since(at);
-            match app.list_model() {
-                // An accelerator chose an item and closed the list.
-                None => {}
-                Some(l) if l.items.len() == n && l.title == title => {
-                    let now = l.current().and_then(initial);
-                    if now != Some(c) {
-                        fail(format!("letter {c} lands on {:?}", l.current()));
-                    }
+            if letters_are_keys(a) {
+                // The setup lists: a letter never works the list (its
+                // R25); the focus stays and the list stays open.
+                let now = app.list_model().map(|l| (l.selected, l.title.clone()));
+                if now != before.map(|s| (s, title.clone())) {
+                    fail(format!("letter {c} worked the list: {now:?}"));
                 }
-                // A list that filters as you type.
-                Some(_) => {}
-            }
-            if heard.iter().all(|l| l.trim().is_empty()) {
-                fail(format!("letter {c} says nothing"));
+            } else {
+                match app.list_model() {
+                    // An accelerator chose an item and closed the list.
+                    None => {}
+                    Some(l) if l.items.len() == n && l.title == title => {
+                        let now = l.current().and_then(initial);
+                        if now != Some(c) {
+                            fail(format!("letter {c} lands on {:?}", l.current()));
+                        }
+                    }
+                    // A list that filters as you type.
+                    Some(_) => {}
+                }
+                if heard.iter().all(|l| l.trim().is_empty()) {
+                    fail(format!("letter {c} says nothing"));
+                }
             }
         }
         // Escape closes it, and says so.
