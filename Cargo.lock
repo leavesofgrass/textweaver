@@ -10118,6 +10118,7 @@ dependencies = [
 name = "textweaver-engines"
 version = "0.1.0-beta.6"
 dependencies = [
+ "log",
  "tempfile",
  "textweaver-apple",
  "textweaver-core",

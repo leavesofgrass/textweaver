@@ -41,6 +41,8 @@ textweaver-apple.workspace = true
 textweaver-piper = { workspace = true, features = ["playback", "espeak-lib", "espeak-rs"] }
 # CW (Morse code) as an engine: tables, timing and tone (pure), played here.
 textweaver-cw.workspace = true
+# The keying sidetone's watch logs why an output failed or was lost.
+log.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

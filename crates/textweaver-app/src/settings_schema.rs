@@ -474,7 +474,7 @@ pub const INFO: &[Info] = &[
     open_choice(
         "speech.output_device",
         "Output device",
-        "The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back.",
+        "The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too.",
         &[],
     ),
     choice(
@@ -688,6 +688,11 @@ pub const INFO: &[Info] = &[
         "The pitch of the tone heard while keying Morse code. It is apart from the CW tone of sent Morse, and a change is heard at once, even while keying.",
         (CW_TONE_RANGE_HZ.0 as f64, CW_TONE_RANGE_HZ.1 as f64, 10.0),
         "hertz",
+    ),
+    toggle(
+        "speech.cw.sidetone_low_delay",
+        "CW sidetone low delay",
+        "Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on.",
     ),
     choice(
         "speech.cw.keys_preset",

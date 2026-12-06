@@ -60,7 +60,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.speed_presets`: default 4 entries. Speed presets. Named rates that F8 cycles through. A table of names and values, edited in the file. Applies when CW (Morse code) is not the speech engine. Syncs between computers.
 - `speech.voices_by_language`: default none. Voices by language. The voice for each interface language, by language tag, such as es = the voice's id. A language not listed uses the engine's first voice for it. A table of names and values, edited in the file. Applies when CW (Morse code) is not the speech engine. Stays on this computer.
 - `speech.voice_params`: default none. Rate and pitch per voice. The rate and pitch each voice was last used at. Choosing a voice again brings them back. A table of names and values, edited in the file. Applies when CW (Morse code) is not the speech engine. Stays on this computer.
-- `speech.output_device`: default not set. Output device. The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. Any value may be written. Stays on this computer.
+- `speech.output_device`: default not set. Output device. The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too. Any value may be written. Stays on this computer.
 
 ## Pauses and verbosity
 
@@ -167,6 +167,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.cw.swap_paddles`: default off (`false`). Swap CW paddles. Swap dit and dah, for a paddle used with the other hand. Every kind of key follows it: MIDI, keyboard keys and the left and right mouse buttons. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.sidetone`: default on (`true`). CW sidetone. Play a tone while the key is down when keying Morse code. Its pitch is CW sidetone pitch. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.sidetone_hz`: default 600 hertz. CW sidetone pitch. The pitch of the tone heard while keying Morse code. It is apart from the CW tone of sent Morse, and a change is heard at once, even while keying. From 200 to 1500 hertz, in steps of 10. Syncs between computers.
+- `speech.cw.sidetone_low_delay`: default on (`true`). CW sidetone low delay. Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on. On or off: `true` or `false`. Stays on this computer.
 
 ## Morse code: keys
 

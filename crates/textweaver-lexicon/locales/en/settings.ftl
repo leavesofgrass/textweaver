@@ -43,7 +43,7 @@ setting-speech-pause-list-item-ms-help = Silence after a list item, shorter at f
 setting-speech-markup-pauses = Pauses written as markup
 setting-speech-markup-pauses-help = Read pause markup in a document, such as <break time="1s"/>, as a pause. Turn it off for documents that quote such markup.
 setting-speech-output-device = Output device
-setting-speech-output-device-help = The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back.
+setting-speech-output-device-help = The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too.
 setting-speech-verbosity = Verbosity
 setting-speech-verbosity-help = How much textweaver says about what it does.
 setting-speech-eci-dictionaries = Eloquence dictionaries
@@ -385,6 +385,8 @@ setting-speech-cw-sidetone = CW sidetone
 setting-speech-cw-sidetone-help = Play a tone while the key is down when keying Morse code. Its pitch is CW sidetone pitch.
 setting-speech-cw-sidetone-hz = CW sidetone pitch
 setting-speech-cw-sidetone-hz-help = The pitch of the tone heard while keying Morse code. It is apart from the CW tone of sent Morse, and a change is heard at once, even while keying.
+setting-speech-cw-sidetone-low-delay = CW sidetone low delay
+setting-speech-cw-sidetone-low-delay-help = Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on.
 setting-speech-cw-midi-input = CW MIDI input
 setting-speech-cw-keying-now = Keying now
 setting-speech-cw-keying-now-help = What keys Morse code now: the keyboard keys, the mouse and each listening MIDI input. Off means CW keying is off. Change it with the rows below.

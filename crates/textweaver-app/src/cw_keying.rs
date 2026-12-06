@@ -46,7 +46,7 @@ use textweaver_cw::{
     AdapterKey, Decoded, DecoderOptions, Input, KeyMods, KeyPhase, KeyVerdict, Keyed, KeyerMode,
     KeyerOptions, KeyingCore, MidiMap,
 };
-use textweaver_engines::cw::Sidetone;
+use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_speech::Caps;
@@ -100,6 +100,8 @@ pub(crate) enum FromKeyer {
     Midi(u64, MidiStatus),
     /// A source's news.
     Source(SourceStatus),
+    /// The sidetone's news.
+    Sidetone(SidetoneStatus),
 }
 
 /// What the keying thread owns: the core, the sidetone, and the shared
@@ -529,18 +531,22 @@ impl App {
         // The sidetone shares the speech engine's output: none when the
         // engine plays no audio of its own (a screen reader's, the silent
         // engine, the tests' recorder).
+        let (to_keyer, rx) = channel();
+        let (out, from_keyer) = channel();
         let tones = self.speech.capabilities().contains(Caps::TONES);
         let mut sidetone_failed = None;
         let sidetone = if self.settings.speech.cw.sidetone && tones {
             let cw = &self.settings.speech.cw;
-            Sidetone::start(cw.sidetone_hz, cw.volume)
-                .map_err(|e| sidetone_failed = Some(e.to_string()))
-                .ok()
+            let (status_out, wake) = (out.clone(), self.wake.clone());
+            Sidetone::start(cw.sidetone_hz, cw.volume, cw.sidetone_low_delay, move |s| {
+                let _ = status_out.send(FromKeyer::Sidetone(s));
+                wake.wake();
+            })
+            .map_err(|e| sidetone_failed = Some(e.to_string()))
+            .ok()
         } else {
             None
         };
-        let (to_keyer, rx) = channel();
-        let (out, from_keyer) = channel();
         let stepped = self.cw_input.stepped;
         let origin = if stepped {
             let now = Instant::now();
@@ -799,7 +805,8 @@ impl App {
     /// `[speech.cw]` changed: keying follows it at once (the keyer and
     /// decoder options, the notes, channel and paddle swap, the keys, the
     /// mouse, the MIDI input, and the sidetone's pitch and level; the
-    /// sidetone switch the next time keying turns on).
+    /// sidetone switch and its low delay switch the next time keying
+    /// turns on).
     pub(crate) fn cw_keying_settings_changed(&mut self) {
         let now = Instant::now();
         let options = keyer_options(&self.settings);
@@ -987,6 +994,30 @@ impl App {
         }
     }
 
+    /// A sidetone status: said, as a warning when it is one. Keying goes
+    /// on whatever it says.
+    fn cw_sidetone_status(&mut self, status: SidetoneStatus) {
+        let id = status.message_id();
+        let msg = match status.seconds() {
+            Some(seconds) => self.msg_args(id, &args!["seconds" => seconds]),
+            None => self.msg(id),
+        };
+        if status.is_warning() {
+            self.warn(&msg);
+        } else {
+            self.tell(&msg);
+        }
+    }
+
+    /// Tests: hands keying a sidetone status as the watch would. Does
+    /// nothing while keying is off.
+    #[doc(hidden)]
+    pub fn cw_sidetone_report(&mut self, status: SidetoneStatus) {
+        if let Some(k) = &self.cw_keying {
+            let _ = k.out.send(FromKeyer::Sidetone(status));
+        }
+    }
+
     /// RSVP's key in edit mode while keying: RSVP shows the words keyed,
     /// or stops. False when keying is off.
     pub(crate) fn cw_keying_rsvp_toggle(&mut self) -> bool {
@@ -1039,6 +1070,7 @@ impl App {
                     }
                 }
                 FromKeyer::Source(status) => self.cw_source_status(status),
+                FromKeyer::Sidetone(status) => self.cw_sidetone_status(status),
             }
         }
         self.show_keyed_line();
