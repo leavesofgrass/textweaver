@@ -1,0 +1,321 @@
+//! The keyer and the decoder on one virtual clock.
+//!
+//! [`KeyingCore`] holds every rule of keying time in one place: contacts
+//! go to the [`Keyer`], each tone edge it gives goes to the [`Decoder`]
+//! with its decoder time ([`ToneEdge::decode_ms`]), and the decoder is
+//! run to the same time. It has no clock of its own, no thread and no
+//! device, so tests step it with plain numbers, and the app's keying
+//! thread hands it one time for each pass.
+
+use crate::decode::{Decoded, Decoder, DecoderOptions};
+use crate::keyer::{Input, Keyer, KeyerOptions, ToneEdge};
+
+/// The keyer and the decoder on one virtual clock (see the module docs).
+#[derive(Clone, Debug)]
+pub struct KeyingCore {
+    keyer: Keyer,
+    decoder: Decoder,
+    /// Edges not yet taken, for the sidetone.
+    edges: Vec<ToneEdge>,
+    /// Decoded output not yet taken.
+    out: Vec<Decoded>,
+}
+
+impl KeyingCore {
+    /// A core with nothing pressed. The decoder starts from the keyer's
+    /// unit; the start unit given in `decoder` is not used.
+    pub fn new(keyer: KeyerOptions, decoder: DecoderOptions) -> Self {
+        let keyer = Keyer::new(keyer);
+        let decoder = Decoder::with_options(DecoderOptions {
+            start_unit_ms: keyer.options().unit_ms,
+            ..decoder
+        });
+        KeyingCore {
+            keyer,
+            decoder,
+            edges: Vec::new(),
+            out: Vec::new(),
+        }
+    }
+
+    /// New options for both. A change of keyer type first resets the core
+    /// at the keyer's clock. The decoder starts from the keyer's unit and
+    /// learns again only when that unit changes.
+    pub fn set_options(&mut self, keyer: KeyerOptions, decoder: DecoderOptions) {
+        if keyer.mode != self.keyer.options().mode {
+            self.reset(self.keyer.clock_ms());
+        }
+        self.keyer.set_options(keyer);
+        self.decoder.set_options(DecoderOptions {
+            start_unit_ms: self.keyer.options().unit_ms,
+            ..decoder
+        });
+    }
+
+    /// The keyer.
+    pub fn keyer(&self) -> &Keyer {
+        &self.keyer
+    }
+
+    /// The decoder.
+    pub fn decoder(&self) -> &Decoder {
+        &self.decoder
+    }
+
+    /// A contact closed (`down`) or opened at `at_ms`.
+    pub fn input(&mut self, input: Input, down: bool, at_ms: f64) {
+        self.keyer.input(input, down, at_ms);
+        self.settle();
+    }
+
+    /// Runs both up to `now_ms`.
+    pub fn advance(&mut self, now_ms: f64) {
+        self.keyer.advance(now_ms);
+        self.settle();
+    }
+
+    /// Gives the keyer's new edges to the decoder, then runs the decoder
+    /// to the keyer's clock.
+    fn settle(&mut self) {
+        for edge in self.keyer.take_edges() {
+            self.decoder.tone(edge.on, edge.decode_ms);
+            self.edges.push(edge);
+        }
+        self.decoder.advance(self.keyer.clock_ms());
+        self.out.extend(self.decoder.take());
+    }
+
+    /// When either next changes on its own, if it will.
+    pub fn next_deadline(&self) -> Option<f64> {
+        match (self.keyer.next_deadline(), self.decoder.next_deadline()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// The tone's edges since the last call, for the sidetone.
+    pub fn take_edges(&mut self) -> Vec<ToneEdge> {
+        std::mem::take(&mut self.edges)
+    }
+
+    /// What was decoded since the last call, in order.
+    pub fn take(&mut self) -> Vec<Decoded> {
+        std::mem::take(&mut self.out)
+    }
+
+    /// Lets go of everything at `now_ms`. The tone's off edge goes to the
+    /// sidetone, not to the decoder: a tone cut short is not something the
+    /// operator keyed. The character under way is forgotten; what was
+    /// already decoded is kept for [`KeyingCore::take`].
+    pub fn reset(&mut self, now_ms: f64) {
+        self.settle();
+        self.keyer.reset(now_ms);
+        self.edges.extend(self.keyer.take_edges());
+        self.out.extend(self.decoder.take());
+        self.decoder.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::decode::Keyed;
+    use crate::keyer::KeyerMode;
+
+    fn text(out: &[Decoded]) -> String {
+        out.iter()
+            .map(|o| match o {
+                Decoded::Char(Keyed::Text(s)) => (*s).to_owned(),
+                Decoded::Char(Keyed::Paragraph) => "\n".to_owned(),
+                Decoded::Char(Keyed::Error) => "#".to_owned(),
+                Decoded::Char(Keyed::Unknown) => "*".to_owned(),
+                Decoded::WordSpace => " ".to_owned(),
+            })
+            .collect()
+    }
+
+    fn core(mode: KeyerMode, wpm: u16) -> KeyingCore {
+        KeyingCore::new(KeyerOptions::at_wpm(mode, wpm), DecoderOptions::default())
+    }
+
+    /// Keys `pattern` on a straight key with `unit` ms units, from `t`,
+    /// handing each contact `late` ms after its time; gives the end.
+    fn straight(k: &mut KeyingCore, pattern: &str, unit: f64, mut t: f64, late: f64) -> f64 {
+        for (i, e) in pattern.chars().enumerate() {
+            if i > 0 {
+                t += unit;
+            }
+            k.advance(t + late);
+            k.input(Input::Straight, true, t);
+            t += if e == '-' { 3.0 } else { 1.0 } * unit;
+            k.advance(t + late);
+            k.input(Input::Straight, false, t);
+        }
+        t
+    }
+
+    #[test]
+    fn a_straight_key_types_at_its_own_speed() {
+        // The keyer runs at 20; the hand keys at 12 (a unit of 100 ms).
+        let mut k = core(KeyerMode::IambicB, 20);
+        let mut t = 0.0;
+        for c in ["-.-.", "--.-"] {
+            t = straight(&mut k, c, 100.0, t, 0.0) + 300.0;
+        }
+        k.advance(t + 2000.0);
+        assert_eq!(text(&k.take()), "cq ");
+    }
+
+    #[test]
+    fn mode_b_adds_the_squeezed_element() {
+        // Squeeze for A, let go during the dah: R in mode B, A in mode A.
+        for (mode, want) in [(KeyerMode::IambicB, "r "), (KeyerMode::IambicA, "a ")] {
+            let mut k = core(mode, 20);
+            k.input(Input::Dit, true, 0.0);
+            k.input(Input::Dah, true, 12.0);
+            k.input(Input::Dit, false, 180.0);
+            k.input(Input::Dah, false, 180.0);
+            k.advance(5000.0);
+            assert_eq!(text(&k.take()), want, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn the_decoder_starts_from_the_keyers_unit() {
+        let k = KeyingCore::new(
+            KeyerOptions::at_wpm(KeyerMode::IambicB, 15),
+            DecoderOptions {
+                start_unit_ms: 33.0,
+                ..DecoderOptions::default()
+            },
+        );
+        assert_eq!(k.decoder().options().start_unit_ms, 80.0);
+        assert_eq!(k.decoder().unit_ms(), 80.0);
+    }
+
+    #[test]
+    fn a_new_keying_speed_restarts_the_decoder() {
+        let mut k = core(KeyerMode::Straight, 20);
+        // Teach it 12 words per minute by hand.
+        let t = straight(&mut k, ".-.-", 100.0, 0.0, 0.0);
+        k.advance(t + 1000.0);
+        k.take();
+        assert!((k.decoder().unit_ms() - 100.0).abs() < 1.0);
+        // Other changes keep what was learned.
+        k.set_options(
+            KeyerOptions {
+                weight: 60,
+                ..KeyerOptions::at_wpm(KeyerMode::Straight, 20)
+            },
+            DecoderOptions {
+                word_gap_units: 7.0,
+                ..DecoderOptions::default()
+            },
+        );
+        assert!((k.decoder().unit_ms() - 100.0).abs() < 1.0);
+        // A new keying speed starts it again from the keyer's unit.
+        k.set_options(
+            KeyerOptions::at_wpm(KeyerMode::Straight, 30),
+            DecoderOptions::default(),
+        );
+        assert_eq!(k.decoder().unit_ms(), 40.0);
+    }
+
+    #[test]
+    fn weighting_does_not_change_what_is_decoded() {
+        let run = |weight: u8| {
+            let mut k = KeyingCore::new(
+                KeyerOptions {
+                    weight,
+                    ..KeyerOptions::at_wpm(KeyerMode::IambicB, 20)
+                },
+                DecoderOptions::default(),
+            );
+            // Dit held for three dits, a character gap, then a dah tapped.
+            k.input(Input::Dit, true, 0.0);
+            k.input(Input::Dit, false, 290.0);
+            k.input(Input::Dah, true, 500.0);
+            k.input(Input::Dah, false, 510.0);
+            k.advance(5000.0);
+            let decode: Vec<f64> = k.take_edges().iter().map(|e| e.decode_ms).collect();
+            (text(&k.take()), decode)
+        };
+        let standard = run(50);
+        assert_eq!(standard.0, "st ");
+        assert_eq!(run(25), standard);
+        assert_eq!(run(75), standard);
+    }
+
+    #[test]
+    fn hand_keyed_lengths_come_from_the_times_given() {
+        // Each contact handed over up to 15 ms late, with its true time.
+        let mut k = core(KeyerMode::Straight, 20);
+        let mut t = 0.0;
+        for c in ["-..", "---", "--."] {
+            t = straight(&mut k, c, 60.0, t, 15.0) + 180.0;
+        }
+        k.advance(t + 2000.0);
+        assert_eq!(text(&k.take()), "dog ");
+    }
+
+    #[test]
+    fn a_reset_does_not_reach_the_decoder_as_a_tone() {
+        let mut k = core(KeyerMode::Straight, 20);
+        k.input(Input::Straight, true, 0.0);
+        k.reset(500.0);
+        let edges = k.take_edges();
+        assert_eq!(edges.len(), 2);
+        assert!(!edges[1].on);
+        k.advance(10_000.0);
+        assert!(k.take().is_empty());
+        assert_eq!(k.next_deadline(), None);
+    }
+
+    #[test]
+    fn what_was_decoded_before_a_reset_is_kept() {
+        let mut k = core(KeyerMode::Straight, 20);
+        let t = straight(&mut k, ".", 60.0, 0.0, 0.0);
+        k.advance(t + 150.0);
+        // An E was decoded and not taken; a T is under way.
+        k.input(Input::Straight, true, t + 200.0);
+        k.input(Input::Straight, false, t + 380.0);
+        k.reset(t + 400.0);
+        assert_eq!(text(&k.take()), "e");
+        k.advance(t + 5000.0);
+        assert!(k.take().is_empty());
+    }
+
+    #[test]
+    fn one_long_step_equals_many_short_ones() {
+        let events = [
+            (Input::Dah, true, 0.0),
+            (Input::Dit, true, 30.0),
+            (Input::Dah, false, 330.0),
+            (Input::Dit, false, 640.0),
+            (Input::Dit, true, 1500.0),
+            (Input::Dit, false, 1530.0),
+            (Input::Dah, true, 1600.0),
+            (Input::Dah, false, 1700.0),
+        ];
+        let end = 4000.0;
+        let mut one = core(KeyerMode::IambicB, 20);
+        for (i, d, t) in events {
+            one.input(i, d, t);
+        }
+        one.advance(end);
+        let mut many = core(KeyerMode::IambicB, 20);
+        let mut next = events.iter().peekable();
+        let mut now = 0.0;
+        while now <= end {
+            while let Some((i, d, t)) = next.next_if(|e| e.2 <= now) {
+                many.input(*i, *d, *t);
+            }
+            many.advance(now);
+            now += 1.0;
+        }
+        assert_eq!(one.take_edges(), many.take_edges());
+        let (a, b) = (one.take(), many.take());
+        assert_eq!(a, b);
+        assert_eq!(text(&a), "c a ");
+    }
+}

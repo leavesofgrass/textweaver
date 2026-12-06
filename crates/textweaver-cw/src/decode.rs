@@ -4,7 +4,8 @@
 //! Each tone is a dit or a dah by its length; a silence of about two
 //! units ends a character, and about five units a word (the midpoints
 //! between the one-unit gap inside a character and the three-unit gap
-//! between characters, and between three and seven units).
+//! between characters, and between three and seven units). Both gaps are
+//! options ([`DecoderOptions`]), and word spaces can be turned off.
 //!
 //! **It adapts to the operator's speed.** A straight key's elements are
 //! as long as the hand makes them, so the decoder keeps the lengths of
@@ -20,18 +21,21 @@
 //!
 //! Time is in milliseconds on the caller's clock, as in [`crate::keyer`];
 //! [`Decoder::next_deadline`] says when silence next ends a character or
-//! a word.
+//! a word. A time that is not a number is taken as the latest time given,
+//! and an edge is never taken as earlier than the one before it.
 //!
 //! **What characters become** ([`decode`]): the letters, figures and
-//! punctuation of the Morse table; the accented E; prosigns that have no
-//! character of their own in angle brackets (`<AR>`, `<AS>`, `<CT>`,
-//! `<SK>`, `<SN>`), the form textweaver sends back as the prosign; BT a
+//! punctuation of the Morse table; the accented letters, in lower case
+//! (the code À and Å share types `à`); prosigns that have no character of
+//! their own in angle brackets (`<AR>`, `<AS>`, `<BK>`, `<CT>`, `<SK>`,
+//! `<SN>`, `<SOS>`), the form textweaver sends back as the prosign; BT a
 //! new paragraph; HH (eight dits or more) the error sign. KN shares its
-//! code with the open bracket, and becomes `(`.
+//! code with the open bracket, and becomes `(`; KA is CT.
 
 use std::collections::VecDeque;
+use std::fmt;
 
-use crate::table::code;
+use crate::table::{KEYED, code};
 
 /// How many recent tones the speed is learned from.
 pub const HISTORY: usize = 24;
@@ -47,6 +51,89 @@ const MIN_UNIT_MS: f64 = 20.0;
 /// The longest unit the decoder believes, in milliseconds (4 words per
 /// minute).
 const MAX_UNIT_MS: f64 = 300.0;
+
+/// The most elements a [`Code`] holds.
+const CODE_MAX: u8 = 32;
+
+/// A keyed pattern of dits and dahs: what was heard between two character
+/// gaps. It holds up to 32 elements; a longer pattern keeps its first 32.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Code {
+    elements: u8,
+    /// Bit `i` is element `i`: 0 a dit, 1 a dah.
+    bits: u32,
+}
+
+impl Code {
+    /// The code of no elements.
+    pub const EMPTY: Code = Code {
+        elements: 0,
+        bits: 0,
+    };
+
+    /// From dots and dashes, such as "..--."; spaces are skipped. `None`
+    /// when empty, or when it holds anything else.
+    pub fn parse(pattern: &str) -> Option<Code> {
+        let mut code = Code::EMPTY;
+        for c in pattern.chars() {
+            let dah = match c {
+                '.' => false,
+                '-' => true,
+                ' ' => continue,
+                _ => return None,
+            };
+            if let Some(next) = code.with(dah) {
+                code = next;
+            }
+        }
+        (code.elements > 0).then_some(code)
+    }
+
+    /// How many dits and dahs.
+    pub fn elements(self) -> usize {
+        usize::from(self.elements)
+    }
+
+    /// True when element `i` is a dah.
+    pub fn is_dah(self, i: usize) -> bool {
+        i < self.elements() && self.bits & (1 << i) != 0
+    }
+
+    /// This code with a dit or a dah added; `None` at 32 elements.
+    pub fn with(self, dah: bool) -> Option<Code> {
+        if self.elements >= CODE_MAX {
+            return None;
+        }
+        Some(Code {
+            elements: self.elements + 1,
+            bits: self.bits | (u32::from(dah) << self.elements),
+        })
+    }
+
+    /// This code without its last element; `None` for the empty code.
+    pub fn parent(self) -> Option<Code> {
+        let elements = self.elements.checked_sub(1)?;
+        let mask = if elements == 0 {
+            0
+        } else {
+            u32::MAX >> (32 - u32::from(elements))
+        };
+        Some(Code {
+            elements,
+            bits: self.bits & mask,
+        })
+    }
+}
+
+/// Dots and dashes.
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for i in 0..self.elements() {
+            f.write_str(if self.is_dah(i) { "-" } else { "." })?;
+        }
+        Ok(())
+    }
+}
 
 /// What a character decodes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,20 +169,86 @@ pub fn decode(pattern: &str) -> Keyed {
         "-.-.-" => return Keyed::Text("<CT>"),
         "...-.-" => return Keyed::Text("<SK>"),
         "...-." => return Keyed::Text("<SN>"),
+        "...---..." => return Keyed::Text("<SOS>"),
+        "-...-.-" => return Keyed::Text("<BK>"),
         _ => {}
     }
-    const CHARS: &str = "abcdefghijklmnopqrstuvwxyz0123456789.,:?'-/()\"=+@!&;_$é";
-    for (i, c) in CHARS.char_indices() {
+    for (i, c) in KEYED.char_indices() {
         if code(c) == Some(pattern) {
-            return Keyed::Text(&CHARS[i..i + c.len_utf8()]);
+            return Keyed::Text(&KEYED[i..i + c.len_utf8()]);
         }
     }
     Keyed::Unknown
 }
 
+/// The decoder's options. Corrected when given, never refused
+/// ([`DecoderOptions::checked`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecoderOptions {
+    /// The unit the decoder expects before it has heard any tone, in
+    /// milliseconds.
+    pub start_unit_ms: f64,
+    /// The silence that ends a character, in units.
+    pub char_gap_units: f64,
+    /// The silence that ends a word, in units.
+    pub word_gap_units: f64,
+    /// Give a word space when a word ends.
+    pub auto_space: bool,
+}
+
+impl Default for DecoderOptions {
+    fn default() -> Self {
+        DecoderOptions {
+            start_unit_ms: 60.0,
+            char_gap_units: 2.0,
+            word_gap_units: 5.0,
+            auto_space: true,
+        }
+    }
+}
+
+impl DecoderOptions {
+    /// These options made safe: a start unit that is not a positive number
+    /// becomes 60 ms, any other is kept within 20 to 300 ms; the character
+    /// gap within 1.5 to 6 units (2 if not a number); the word gap within 4
+    /// to 20 units (5 if not a number), and at least the character gap
+    /// plus one.
+    #[must_use]
+    pub fn checked(self) -> Self {
+        let start_unit_ms = if self.start_unit_ms.is_finite() && self.start_unit_ms > 0.0 {
+            self.start_unit_ms.clamp(MIN_UNIT_MS, MAX_UNIT_MS)
+        } else {
+            60.0
+        };
+        let char_gap_units = if self.char_gap_units.is_finite() {
+            self.char_gap_units.clamp(1.5, 6.0)
+        } else {
+            2.0
+        };
+        let word_gap_units = if self.word_gap_units.is_finite() {
+            self.word_gap_units.clamp(4.0, 20.0)
+        } else {
+            5.0
+        }
+        .max(char_gap_units + 1.0);
+        DecoderOptions {
+            start_unit_ms,
+            char_gap_units,
+            word_gap_units,
+            auto_space: self.auto_space,
+        }
+    }
+}
+
 /// The decoder (see the module docs).
 #[derive(Clone, Debug)]
 pub struct Decoder {
+    /// The options in use, checked.
+    options: DecoderOptions,
+    /// The latest finite time given, 0 before any.
+    latest_ms: f64,
+    /// The time of the last edge taken.
+    last_edge_ms: Option<f64>,
     /// Recent tone lengths, newest last.
     recent: VecDeque<f64>,
     /// The unit and the dit/dah boundary, learned.
@@ -116,16 +269,50 @@ impl Decoder {
     /// A decoder expecting `wpm` words per minute at first.
     pub fn new(wpm: u16) -> Self {
         let unit = 1200.0 / f64::from(wpm.clamp(crate::MIN_WPM, crate::MAX_WPM));
+        Decoder::with_options(DecoderOptions {
+            start_unit_ms: unit,
+            ..DecoderOptions::default()
+        })
+    }
+
+    /// A decoder with `options`, checked.
+    pub fn with_options(options: DecoderOptions) -> Self {
+        let options = options.checked();
         Decoder {
+            options,
+            latest_ms: 0.0,
+            last_edge_ms: None,
             recent: VecDeque::with_capacity(HISTORY),
-            unit_ms: unit,
-            boundary_ms: 2.0 * unit,
+            unit_ms: options.start_unit_ms,
+            boundary_ms: 2.0 * options.start_unit_ms,
             pending: Vec::new(),
             on_since: None,
             off_since: None,
             in_word: false,
             out: Vec::new(),
         }
+    }
+
+    /// The options in use.
+    pub fn options(&self) -> DecoderOptions {
+        self.options
+    }
+
+    /// New options, checked. The gaps apply from the next call. A new
+    /// start unit forgets the speed learned and starts from it; the
+    /// character under way is kept. A change of the word space switch
+    /// drops a word space not yet given.
+    pub fn set_options(&mut self, options: DecoderOptions) {
+        let options = options.checked();
+        if options.start_unit_ms != self.options.start_unit_ms {
+            self.recent.clear();
+            self.unit_ms = options.start_unit_ms;
+            self.boundary_ms = 2.0 * options.start_unit_ms;
+        }
+        if options.auto_space != self.options.auto_space {
+            self.in_word = false;
+        }
+        self.options = options;
     }
 
     /// The unit learned so far, in milliseconds.
@@ -140,7 +327,17 @@ impl Decoder {
 
     /// The tone went on or off at `at_ms`.
     pub fn tone(&mut self, on: bool, at_ms: f64) {
+        let mut at_ms = if at_ms.is_finite() {
+            at_ms
+        } else {
+            self.latest_ms
+        };
+        if let Some(last) = self.last_edge_ms {
+            at_ms = at_ms.max(last);
+        }
+        self.latest_ms = self.latest_ms.max(at_ms);
         self.advance(at_ms);
+        self.last_edge_ms = Some(at_ms);
         match (on, self.on_since) {
             (true, None) => {
                 self.on_since = Some(at_ms);
@@ -196,11 +393,15 @@ impl Decoder {
     /// Ends characters and words whose silence has lasted long enough by
     /// `now_ms`.
     pub fn advance(&mut self, now_ms: f64) {
+        if !now_ms.is_finite() || self.last_edge_ms.is_some_and(|last| now_ms < last) {
+            return;
+        }
+        self.latest_ms = self.latest_ms.max(now_ms);
         let Some(off) = self.off_since else {
             return;
         };
         let silent = now_ms - off;
-        if !self.pending.is_empty() && silent >= 2.0 * self.unit_ms {
+        if !self.pending.is_empty() && silent >= self.options.char_gap_units * self.unit_ms {
             let pattern: String = self
                 .pending
                 .drain(..)
@@ -209,7 +410,11 @@ impl Decoder {
             self.out.push(Decoded::Char(decode(&pattern)));
             self.in_word = true;
         }
-        if self.pending.is_empty() && self.in_word && silent >= 5.0 * self.unit_ms {
+        if self.pending.is_empty()
+            && self.in_word
+            && self.options.auto_space
+            && silent >= self.options.word_gap_units * self.unit_ms
+        {
             self.in_word = false;
             self.out.push(Decoded::WordSpace);
         }
@@ -219,9 +424,9 @@ impl Decoder {
     pub fn next_deadline(&self) -> Option<f64> {
         let off = self.off_since?;
         if !self.pending.is_empty() {
-            Some(off + 2.0 * self.unit_ms)
-        } else if self.in_word {
-            Some(off + 5.0 * self.unit_ms)
+            Some(off + self.options.char_gap_units * self.unit_ms)
+        } else if self.in_word && self.options.auto_space {
+            Some(off + self.options.word_gap_units * self.unit_ms)
         } else {
             None
         }
@@ -439,5 +644,285 @@ mod tests {
         k.input(Input::Dah, false, t0 + 10.5 * u);
         feed(&mut k, &mut d, t0 + 40.0 * u);
         assert_eq!(render(&d.take()), "cq ");
+    }
+
+    /// Feeds tones of `lens` units (a unit of 60 ms), one unit apart,
+    /// from `t`, and gives the time after the last.
+    fn key(d: &mut Decoder, mut t: f64, lens: &[f64]) -> f64 {
+        for (i, l) in lens.iter().enumerate() {
+            if i > 0 {
+                t += 60.0;
+            }
+            d.tone(true, t);
+            t += l * 60.0;
+            d.tone(false, t);
+        }
+        t
+    }
+
+    #[test]
+    fn decoder_options_are_corrected() {
+        let o = DecoderOptions {
+            start_unit_ms: 0.0,
+            char_gap_units: f64::NAN,
+            word_gap_units: f64::INFINITY,
+            auto_space: false,
+        }
+        .checked();
+        assert_eq!(
+            (
+                o.start_unit_ms,
+                o.char_gap_units,
+                o.word_gap_units,
+                o.auto_space
+            ),
+            (60.0, 2.0, 5.0, false)
+        );
+        let o = DecoderOptions {
+            start_unit_ms: 1000.0,
+            char_gap_units: 5.5,
+            word_gap_units: 4.0,
+            auto_space: true,
+        }
+        .checked();
+        assert_eq!(o.start_unit_ms, 300.0);
+        assert_eq!(o.word_gap_units, 6.5);
+        let o = DecoderOptions {
+            start_unit_ms: 1.0,
+            char_gap_units: 0.0,
+            word_gap_units: 100.0,
+            auto_space: true,
+        }
+        .checked();
+        assert_eq!(
+            (o.start_unit_ms, o.char_gap_units, o.word_gap_units),
+            (20.0, 1.5, 20.0)
+        );
+        assert_eq!(
+            DecoderOptions::default().checked(),
+            DecoderOptions::default()
+        );
+    }
+
+    #[test]
+    fn the_character_gap_is_an_option() {
+        let mut d = Decoder::with_options(DecoderOptions {
+            char_gap_units: 4.0,
+            ..DecoderOptions::default()
+        });
+        let t = key(&mut d, 0.0, &[1.0]);
+        d.advance(t + 3.0 * 60.0);
+        assert!(d.take().is_empty());
+        assert_eq!(d.next_deadline(), Some(t + 4.0 * 60.0));
+        d.advance(t + 4.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
+    }
+
+    #[test]
+    fn the_word_gap_is_an_option() {
+        let mut d = Decoder::with_options(DecoderOptions {
+            word_gap_units: 8.0,
+            ..DecoderOptions::default()
+        });
+        let t = key(&mut d, 0.0, &[1.0]);
+        d.advance(t + 7.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
+        d.advance(t + 8.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::WordSpace]);
+    }
+
+    #[test]
+    fn no_word_space_with_automatic_spaces_off() {
+        let mut d = Decoder::with_options(DecoderOptions {
+            auto_space: false,
+            ..DecoderOptions::default()
+        });
+        let t = key(&mut d, 0.0, &[1.0]);
+        d.advance(t + 2.0 * 60.0);
+        assert_eq!(d.next_deadline(), None);
+        d.advance(t + 1000.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
+        assert_eq!(d.next_deadline(), None);
+    }
+
+    #[test]
+    fn a_new_start_unit_restarts_learning() {
+        let mut d = Decoder::new(20);
+        // Learn 30 words per minute.
+        let mut t = 0.0;
+        for e in [1.0, 3.0, 1.0, 3.0] {
+            d.tone(true, t);
+            t += e * 40.0;
+            d.tone(false, t);
+            t += 40.0;
+        }
+        assert!((d.wpm() - 30.0).abs() < 0.01);
+        d.set_options(DecoderOptions {
+            start_unit_ms: 100.0,
+            ..DecoderOptions::default()
+        });
+        assert_eq!(d.unit_ms(), 100.0);
+        // The same start unit again keeps what is learned.
+        d.set_options(DecoderOptions {
+            start_unit_ms: 100.0,
+            ..DecoderOptions::default()
+        });
+        assert_eq!(d.unit_ms(), 100.0);
+    }
+
+    #[test]
+    fn other_changes_keep_the_learned_speed() {
+        let mut d = Decoder::new(20);
+        let mut t = 0.0;
+        for e in [1.0, 3.0, 1.0, 3.0] {
+            d.tone(true, t);
+            t += e * 40.0;
+            d.tone(false, t);
+            t += 40.0;
+        }
+        let start = d.options().start_unit_ms;
+        d.set_options(DecoderOptions {
+            start_unit_ms: start,
+            word_gap_units: 9.0,
+            auto_space: false,
+            ..DecoderOptions::default()
+        });
+        assert!((d.wpm() - 30.0).abs() < 0.01);
+        assert_eq!(d.options().word_gap_units, 9.0);
+    }
+
+    #[test]
+    fn a_changed_space_switch_drops_a_pending_word_space() {
+        let mut d = Decoder::new(20);
+        let t = key(&mut d, 0.0, &[1.0]);
+        d.advance(t + 2.0 * 60.0);
+        d.set_options(DecoderOptions {
+            start_unit_ms: 60.0,
+            auto_space: false,
+            ..DecoderOptions::default()
+        });
+        d.set_options(DecoderOptions {
+            start_unit_ms: 60.0,
+            ..DecoderOptions::default()
+        });
+        d.advance(t + 100.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
+    }
+
+    #[test]
+    fn times_that_are_not_numbers_do_no_harm() {
+        let mut d = Decoder::new(20);
+        d.tone(true, f64::NAN);
+        d.tone(false, 60.0);
+        d.advance(f64::NAN);
+        d.advance(f64::INFINITY);
+        assert!(d.take().is_empty());
+        // An edge earlier than the last is taken at the last.
+        d.tone(true, 30.0);
+        d.tone(false, f64::NAN);
+        // Earlier than the last edge: nothing.
+        d.advance(10.0);
+        assert!(d.take().is_empty());
+        d.advance(1000.0);
+        // One character of two tones (the second of no length), then a
+        // word space.
+        let out = d.take();
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert!(matches!(out[0], Decoded::Char(Keyed::Text(_))), "{out:?}");
+        assert_eq!(out[1], Decoded::WordSpace);
+        assert!(d.next_deadline().is_none_or(f64::is_finite));
+    }
+
+    #[test]
+    fn sos_and_bk_are_keyed() {
+        assert_eq!(decode("...---..."), Keyed::Text("<SOS>"));
+        assert_eq!(decode("-...-.-"), Keyed::Text("<BK>"));
+    }
+
+    #[test]
+    fn ka_is_keyed_as_ct() {
+        assert_eq!(
+            decode(crate::table::prosign("KA").unwrap_or("")),
+            Keyed::Text("<CT>")
+        );
+    }
+
+    #[test]
+    fn accented_letters_are_keyed_in_lower_case() {
+        for (pattern, want) in [
+            (".-.-", "ä"),
+            ("---.", "ö"),
+            ("..--", "ü"),
+            ("--.--", "ñ"),
+            ("-.-..", "ç"),
+            (".-..-", "è"),
+            ("..-..", "é"),
+        ] {
+            assert_eq!(decode(pattern), Keyed::Text(want), "{pattern}");
+        }
+    }
+
+    /// The letter the code À and Å share types (the owner's question 6;
+    /// the default is à).
+    const SHARED_LETTER: &str = "à";
+
+    #[test]
+    fn the_shared_code_types_the_one_letter_ruled() {
+        assert_eq!(decode(".--.-"), Keyed::Text(SHARED_LETTER));
+        assert_eq!(code('å'), code('à'));
+    }
+
+    #[test]
+    fn every_keyed_code_types_what_was_sent() {
+        for c in KEYED.chars().chain(crate::table::SENT_ONLY.iter().copied()) {
+            let Some(pattern) = code(c) else {
+                panic!("{c} has no code");
+            };
+            let got = decode(pattern);
+            let want = match c {
+                '=' => Keyed::Paragraph,
+                '+' => Keyed::Text("<AR>"),
+                '&' => Keyed::Text("<AS>"),
+                'å' => Keyed::Text(SHARED_LETTER),
+                _ => {
+                    let lower = c.to_lowercase().to_string();
+                    assert!(matches!(got, Keyed::Text(s) if s == lower), "{c}: {got:?}");
+                    continue;
+                }
+            };
+            assert_eq!(got, want, "{c}");
+        }
+    }
+
+    #[test]
+    fn codes_parse_and_walk() {
+        assert_eq!(Code::parse(""), None);
+        assert_eq!(Code::parse("  "), None);
+        assert_eq!(Code::parse(".x-"), None);
+        let Some(c) = Code::parse(". .-") else {
+            panic!("no code");
+        };
+        assert_eq!(c.elements(), 3);
+        assert!(!c.is_dah(0) && !c.is_dah(1) && c.is_dah(2) && !c.is_dah(3));
+        assert_eq!(c.to_string(), "..-");
+        assert_eq!(Code::EMPTY.elements(), 0);
+        assert_eq!(Code::EMPTY.to_string(), "");
+        assert_eq!(Code::EMPTY.parent(), None);
+        assert_eq!(
+            Code::EMPTY.with(true).map(|c| c.to_string()).as_deref(),
+            Some("-")
+        );
+        assert_eq!(c.parent().map(|p| p.to_string()).as_deref(), Some(".."));
+        assert_eq!(c.parent().and_then(|p| p.with(true)), Some(c));
+        // 32 elements at most; a longer pattern keeps its first 32.
+        let long = "-".repeat(40);
+        let Some(l) = Code::parse(&long) else {
+            panic!("no code");
+        };
+        assert_eq!(l.elements(), 32);
+        assert_eq!(l.with(false), None);
+        assert_eq!(l.parent().map(Code::elements), Some(31));
+        assert!(l.is_dah(31));
+        assert_eq!(l.to_string(), "-".repeat(32));
     }
 }

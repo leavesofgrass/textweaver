@@ -29,15 +29,18 @@
 //!
 //! - [`input`]: MIDI messages and keyboard keys from key adapters (the
 //!   N6ARA TinyMIDI, the CTR2 MIDI, VBand and Vail) as key contacts.
-//! - [`keyer`]: an iambic keyer (modes A and B, dot and dash memory) and
-//!   straight keying, on a virtual clock.
+//! - [`keyer`]: a keyer of six types (iambic A and B, ultimatic, single
+//!   lever, bug and straight), with dot and dash memory and weighting,
+//!   on a virtual clock.
 //! - [`mod@decode`]: tone timing to characters and word spaces, adapting to
 //!   the operator's speed.
 //! - [`mod@sidetone`]: the tone heard while keying, made sample by sample.
+//! - [`keying`]: the keyer and the decoder joined on one virtual clock.
 
 pub mod decode;
 pub mod input;
 pub mod keyer;
+pub mod keying;
 pub mod render;
 pub mod schedule;
 pub mod sending;
@@ -46,12 +49,13 @@ pub mod table;
 pub mod timing;
 pub mod training;
 
-pub use decode::{Decoded, Decoder, Keyed, decode};
+pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, decode};
 pub use input::{AdapterKey, MidiMap};
-pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, ToneEdge};
+pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, ToneEdge};
+pub use keying::KeyingCore;
 pub use render::{RenderOptions, render, to_samples};
 pub use schedule::{Options, Schedule, SentChar, SentWord, Tone, schedule};
 pub use sending::{Sending, SendingSnapshot, sending};
 pub use sidetone::Sidetone;
-pub use table::{PROSIGNS, Symbol, code, prosign};
+pub use table::{PROSIGNS, Symbol, code, entries, prosign, sent_as};
 pub use timing::{DEFAULT_CHAR_WPM, DEFAULT_EFFECTIVE_WPM, MAX_WPM, MIN_WPM, Timing};
