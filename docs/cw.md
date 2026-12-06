@@ -239,7 +239,7 @@ Six codes of textweaver's own let you edit with the key alone. They are not Mors
 - **Enter**: dit dah dah dit dit dah (`.--..-`). Acts as the Enter key where it is allowed.
 - **Space**: dah dah dit dit dah (`--..-`). Types a space.
 - **Escape**: dah dah dit dah dit dit (`--.-..`). Acts as the Escape key.
-- **Command palette**: dah dit dit dah dah dah (`-..---`). Opens the command palette. It is the Backspace code with one more dah, so a dah too many after Backspace opens the palette, and a dah too few is not a code at all.
+- **Command palette**: dah dit dit dah dah dah (`-..---`). Opens the command palette. It is the Backspace code with one more dah, so a dah too many after Backspace opens the palette, and the palette code with its last dah lost erases a character.
 
 The codes are settings, CW Shift code, CW Backspace code, CW Enter code, CW Space code, CW Escape code and CW palette code, in Settings under Morse code: typing. Write a code as dit and dah, or as dots and dashes. An empty code turns that one off. A code that is already a Morse character, or the error sign, is kept in the settings and not used: "Backspace code not used: it is a Morse character." Two codes alike use the first: "Escape code not used: Enter has the same code." A pair of Shift signs is the character keyed, then the sign typed, with a space between pairs; a bad pair says "Shift pair" and the pair "not used". These problems are said when keying turns on and when you change the setting.
 
