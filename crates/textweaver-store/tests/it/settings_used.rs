@@ -71,6 +71,24 @@ const SETTINGS_FILES: [&str; 2] = [
     "crates/textweaver-store/src/reading_aids.rs",
 ];
 
+/// Files whose string literals name settings by path without reading
+/// them: the schema, its sections, and the sync scopes.
+const LISTS_BY_PATH: [&str; 3] = [
+    "crates/textweaver-app/src/settings_schema.rs",
+    "crates/textweaver-app/src/settings_sections.rs",
+    "crates/textweaver-store/src/sync_scope.rs",
+];
+
+/// `text` with every Morse setting's path in quotes emptied, so a path
+/// listed for the screen or sync does not count as reading the setting.
+/// (Beta 7. Only `speech.cw.` paths for now: some older settings, such
+/// as `rsvp.pacing`, would read as unread without their quoted paths, and
+/// that is for their own owners to look at.)
+fn without_strings(text: &str) -> String {
+    let string = Regex::new(r#""speech\.cw\.[a-z_]+""#).unwrap();
+    string.replace_all(text, "\"\"").into_owned()
+}
+
 /// `(struct, field)` for every settings field in [`SETTINGS_FILES`].
 fn all_fields(root: &Path) -> Vec<(String, String)> {
     SETTINGS_FILES
@@ -127,6 +145,14 @@ fn sources(root: &Path, out: &mut Vec<(PathBuf, String)>) {
                 || s.ends_with("textweaver-cli/src/cmd/settings.rs")
                 || s.contains("/tests/");
             if !excluded && let Ok(text) = std::fs::read_to_string(&p) {
+                // The files that list settings by path ("speech.cw.wpm") for
+                // the settings screen and sync: a path there names a
+                // setting, it does not read it. Their code still counts.
+                let text = if LISTS_BY_PATH.iter().any(|f| s.ends_with(f)) {
+                    without_strings(&text)
+                } else {
+                    text
+                };
                 out.push((p, text));
             }
         }
@@ -228,6 +254,18 @@ fn reserved_settings_are_real_and_still_unread() {
             "{key} is read now; take it off RESERVED_SETTINGS"
         );
     }
+}
+
+/// A setting's path in quotes, as the schema lists it, is not a read;
+/// code beside it still is.
+#[test]
+fn a_quoted_path_is_not_a_read() {
+    let listed = without_strings("toggle(\"speech.cw.tree_sound\", \"Sound\"),");
+    let reader = vec![(PathBuf::from("settings_schema.rs"), listed)];
+    assert!(!is_read(&reader, "CwSettings", "cw", "tree_sound"));
+    let code = without_strings("if s.speech.cw.tree_sound { say(\"cw.tree_sound\") }");
+    let reader = vec![(PathBuf::from("settings_schema.rs"), code)];
+    assert!(is_read(&reader, "CwSettings", "cw", "tree_sound"));
 }
 
 /// The check itself: a field only its own settings file mentions is

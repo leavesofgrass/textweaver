@@ -237,6 +237,12 @@ pub fn run() -> anyhow::Result<()> {
         Ok(list) => problems.extend(untranslated_problem(&list)),
         Err(e) => problems.push(format!("could not read {UNTRANSLATED}: {e}")),
     }
+    // Settings shown before their code reads them (beta 7): each builder
+    // takes its line off RESERVED_SETTINGS; none may ship.
+    match fs::read_to_string(root.join(STORE_SETTINGS)) {
+        Ok(text) => problems.extend(unwired_problem(&text)),
+        Err(e) => problems.push(format!("could not read {STORE_SETTINGS}: {e}")),
+    }
     let twice = duplicate_headings(&changelog);
     if !twice.is_empty() {
         problems.push(format!(
@@ -751,6 +757,24 @@ fn untranslated_problem(list: &str) -> Option<String> {
     }
 }
 
+/// The store's settings, whose RESERVED_SETTINGS marks the settings not
+/// wired yet.
+const STORE_SETTINGS: &str = "crates/textweaver-store/src/settings.rs";
+
+/// The stop for settings shown but not wired yet: `None` when no reason in
+/// the store's settings says "not wired yet".
+fn unwired_problem(settings: &str) -> Option<String> {
+    match settings.matches("\"not wired yet").count() {
+        0 => None,
+        1 => Some(format!(
+            "1 setting is not wired yet (RESERVED_SETTINGS in {STORE_SETTINGS}). Wire it, or take it out, first."
+        )),
+        n => Some(format!(
+            "{n} settings are not wired yet (RESERVED_SETTINGS in {STORE_SETTINGS}). Wire them, or take them out, first."
+        )),
+    }
+}
+
 /// Headings that appear twice: a version's `## [x.y.z]` anywhere in the
 /// changelog, or an area's `### ...` within one version's section (two
 /// agents each starting "### Fixed" under `[Unreleased]`). Compared
@@ -944,6 +968,23 @@ mod tests {
         );
         let p = untranslated_problem("# The list.\nabout-title\n\nhelp-key\n").unwrap();
         assert!(p.starts_with("2 messages are not translated yet"), "{p}");
+    }
+
+    #[test]
+    fn settings_not_wired_yet_stop_the_release() {
+        assert_eq!(unwired_problem("pub const RESERVED_SETTINGS = &[];"), None);
+        let one = "(\"cw.a\", \"not wired yet, beta 7 task 1.2: a\"),";
+        assert!(
+            unwired_problem(one)
+                .unwrap()
+                .starts_with("1 setting is not wired yet")
+        );
+        let real = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("..")
+                .join(STORE_SETTINGS),
+        );
+        assert!(real.is_ok(), "the store's settings read");
     }
 
     #[test]
