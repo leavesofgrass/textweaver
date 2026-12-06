@@ -365,6 +365,11 @@ pub struct CwSettings {
     pub straight_note: u8,
     /// Keying: the MIDI channel listened to, 1 to 16, or 0 for any.
     pub midi_channel: u8,
+    /// Keying: the chosen MIDI input's identity; empty for automatic.
+    pub midi_input: String,
+    /// Keying: the chosen MIDI input's name, kept to find it again when
+    /// its identity changes. Written with `midi_input`, not by hand.
+    pub midi_input_name: String,
     /// Practice: the score, in percent of a round, that adds the next
     /// Koch character (50 to 100; 90 is the Koch method's usual mark).
     pub practice_threshold: u8,
@@ -399,6 +404,8 @@ impl Default for CwSettings {
             dah_note: 21,
             straight_note: 30,
             midi_channel: 0,
+            midi_input: String::new(),
+            midi_input_name: String::new(),
             practice_threshold: 90,
             practice_group: 5,
             practice_groups: 10,
@@ -2699,6 +2706,16 @@ impl Settings {
                 "0".into(),
             );
             cw.midi_channel = 0;
+        }
+        // The chosen MIDI input, trimmed; automatic (empty) keeps no name.
+        for text in [&mut cw.midi_input, &mut cw.midi_input_name] {
+            let trimmed = text.trim();
+            if trimmed.len() != text.len() {
+                *text = trimmed.to_owned();
+            }
+        }
+        if cw.midi_input.is_empty() {
+            cw.midi_input_name.clear();
         }
         for (key, value, (lo, hi), unit) in [
             (

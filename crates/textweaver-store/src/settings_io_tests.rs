@@ -79,6 +79,8 @@ fn everything_changed() -> Settings {
         dah_note: 97,
         straight_note: 98,
         midi_channel: 1,
+        midi_input: "usb-ctr2".into(),
+        midi_input_name: "CTR2-MIDI".into(),
         practice_threshold: 80,
         practice_group: 4,
         practice_groups: 5,

@@ -110,6 +110,9 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.dah_note", Machine),
     ("speech.cw.straight_note", Machine),
     ("speech.cw.midi_channel", Machine),
+    // The chosen MIDI input: a device plugged into this computer.
+    ("speech.cw.midi_input", Machine),
+    ("speech.cw.midi_input_name", Machine),
     ("speech.cw.practice_threshold", Portable),
     ("speech.cw.practice_group", Portable),
     ("speech.cw.practice_groups", Portable),
