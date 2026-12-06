@@ -786,6 +786,17 @@ impl App {
         self.cw_key(Some(key.name()), phase, KeyMods::default(), at) == KeyVerdict::Taken
     }
 
+    /// Right Alt went down, as AltGr sends it right after Left Control
+    /// (the sources spec's R56). If Left Control is a taken key, it stops
+    /// being one: its contact opens and its later release is handed on.
+    pub fn cw_alt_graph(&mut self, at: Instant) {
+        let change = self.cw_input.keys.alt_graph();
+        if let (Some((input, down)), Some(k)) = (change, self.cw_keying.as_ref()) {
+            k.keys.contact(input, down, at);
+        }
+        self.cw_keying_step(at);
+    }
+
     /// In stepped mode, a pass at `at`: what the sources queued is
     /// applied, and what the pass gives waits for the next tick.
     pub(crate) fn cw_keying_step(&mut self, at: Instant) {
@@ -1318,6 +1329,39 @@ mod tests {
     fn newest_keeps_the_end() {
         assert_eq!(newest("cq de", 30), "cq de");
         assert_eq!(newest("abcdef", 3), "def");
+    }
+
+    /// AltGr after a taken Left Control (R56): the dit opens, and Left
+    /// Control's later release is handed on.
+    #[test]
+    fn alt_graph_hands_left_control_back() {
+        use crate::cw_source::{CwFrontend, Input, KeyName, KeyPhase as Phase};
+        let mut app = App::new(crate::AppConfig::for_tests());
+        app.cw_keying_stepped();
+        app.set_cw_frontend(CwFrontend::app());
+        let _ = app.dispatch(crate::command::Command::Action(ActionId::CwKeying));
+        assert!(app.cw_keying_active());
+        let at = Instant::now();
+        let left = Some(KeyName::CONTROL_LEFT);
+        let control = KeyMods {
+            control: true,
+            ..KeyMods::default()
+        };
+        assert_eq!(
+            app.cw_key(left, Phase::Press, control, at),
+            KeyVerdict::Taken
+        );
+        assert!(app.cw_contact_closed(Input::Dit));
+        app.cw_alt_graph(at);
+        assert!(!app.cw_contact_closed(Input::Dit), "the dit opens");
+        assert_eq!(
+            app.cw_key(left, Phase::Release, KeyMods::default(), at),
+            KeyVerdict::Pass,
+            "the release is handed on"
+        );
+        // With nothing taken, AltGr changes nothing.
+        app.cw_alt_graph(at);
+        assert!(!app.cw_contact_closed(Input::Dit));
     }
 
     #[test]

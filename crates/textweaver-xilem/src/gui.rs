@@ -31,7 +31,7 @@ use masonry::properties::{Background, LineBreaking, Padding};
 use masonry::widgets::{Checkbox, Flex, Label, SizedBox, TextArea, TextInput};
 use masonry_winit::app::{
     AppDriver, DriverCtx, EventLoop, EventLoopProxy, MasonryState, MasonryUserEvent, NewWindow,
-    WindowId,
+    RawInput, WindowId,
 };
 use masonry_winit::winit::dpi::{LogicalSize, PhysicalPosition};
 use masonry_winit::winit::window::{Fullscreen, Window as WinitWindow};
@@ -200,6 +200,11 @@ pub struct Experiments {
 #[derive(Debug)]
 struct Tick;
 
+/// A held Left Control press waited out AltGr's Right Alt
+/// (`cw_input::ALT_GRAPH_WAIT`): it keys now.
+#[derive(Debug)]
+struct CwHeld;
+
 /// The app's announcer for the GUI: queues messages for the live region
 /// (and the log). `muted` silences bookkeeping dispatches.
 struct QueueAnnouncer {
@@ -251,8 +256,6 @@ struct Shown {
     font: Option<DocFont>,
     /// Edit mode, as the view shows it.
     editing: bool,
-    /// CW keying, as the view knows it.
-    cw_keying: bool,
     /// Edit mode, as the Edit button says it.
     edit_button: bool,
     /// Dictation, as the Dictate and Pause dictation buttons say it.
@@ -693,6 +696,8 @@ pub struct Gui {
     window_title: String,
     /// The ticker starts once the window exists (in `on_start`).
     ticker: Option<EventLoopProxy>,
+    /// Morse keying's view of the keys and buttons (`cw_input`).
+    cw_input: crate::cw_input::CwInput,
     /// Posts answers from other threads (the file chooser's).
     proxy: EventLoopProxy,
     /// The next Open prompt is the typed one (the Open Path key), not the
@@ -2346,11 +2351,6 @@ fn refresh_host(app: &App, shown: &mut Shown, host: &mut impl Host, log: bool) -
         host.edit(DOC, |mut d| DocumentView::set_editing(&mut d, editing));
         shown.editing = editing;
     }
-    let keying = app.cw_keying_active();
-    if keying != shown.cw_keying {
-        host.edit(DOC, |mut d| DocumentView::set_cw_keying(&mut d, keying));
-        shown.cw_keying = keying;
-    }
     // The reader's marks and the search matches in the window.
     let (marks, names) = shown
         .window
@@ -2840,10 +2840,22 @@ impl Gui {
         }
     }
 
+    /// A native menu or its loop is about to take the keys and buttons
+    /// while the window keeps the focus, so their releases would never
+    /// reach keying: every Morse contact opens now, as on focus loss.
+    fn cw_menu_opens(&mut self) {
+        if self.app.cw_keying_active() {
+            self.cw_input.lost(&mut self.app, Instant::now());
+        }
+    }
+
     /// Shows the hidden menu bar (`gui.auto_hide_menu`) before a key or
     /// the menu command enters it; the window then looks back soon to
     /// hide it again.
     fn reveal_menu_bar(&mut self) {
+        // Windows' menu loop takes the keys from here on: every Morse
+        // contact opens first (the GUI review's S2).
+        self.cw_menu_opens();
         if self.native.as_mut().is_some_and(|n| n.reveal()) {
             self.tick_ms.store(
                 u64::try_from(MENU_TICK.as_millis()).unwrap_or(150),
@@ -3200,6 +3212,9 @@ impl Gui {
                 .map(|p| (p.x, p.y))
         });
         let window = ctx.window(self.window_id).handle();
+        // The menu's loop hears the keys and buttons the window would:
+        // every Morse contact opens first (the GUI review's S2).
+        self.cw_menu_opens();
         let shown = crate::menus::show_context(window, &entries, at);
         if self.log {
             match &shown {
@@ -3376,6 +3391,9 @@ impl Gui {
         };
         if letter != ' ' {
             self.reveal_menu_bar();
+        } else {
+            // The system menu's loop takes the keys, as the bar's does.
+            self.cw_menu_opens();
         }
         let hwnd = self.window_handle(ctx);
         let entered = crate::menus::enter_menu_bar(hwnd, letter);
@@ -5637,8 +5655,6 @@ impl AppDriver for Gui {
             }
         } else if let Some(DocAction::Paste(text)) = action.downcast_ref::<DocAction>() {
             self.paste_key(ctx, text.clone());
-        } else if let Some(DocAction::CwKey { key, down }) = action.downcast_ref::<DocAction>() {
-            self.app.cw_adapter_key(*key, *down);
         } else if let Some(DocAction::TableCell { forward }) = action.downcast_ref::<DocAction>() {
             let a = if *forward {
                 ActionId::NextTableCell
@@ -5658,7 +5674,6 @@ impl AppDriver for Gui {
                 | DocAction::TableCell { .. }
                 | DocAction::WindowFocused
                 | DocAction::ContextMenu { .. }
-                | DocAction::CwKey { .. }
                 | DocAction::Paste(_) => return,
             };
             if self.log {
@@ -6049,6 +6064,10 @@ impl AppDriver for Gui {
             self.menu_picked(ctx, &id);
             return;
         }
+        if action.downcast_ref::<CwHeld>().is_some() {
+            self.cw_input.give_held(&mut self.app);
+            return;
+        }
         if action.downcast_ref::<Tick>().is_none() {
             return;
         }
@@ -6183,6 +6202,45 @@ impl AppDriver for Gui {
         self.run_effects(ctx, effects);
         self.refresh(ctx);
     }
+
+    /// Every key, pointer event and focus change, before any widget: Morse
+    /// keying takes what it keys, wherever the focus is (`cw_input`).
+    fn on_raw_input(
+        &mut self,
+        _window_id: WindowId,
+        ctx: &mut DriverCtx<'_>,
+        input: RawInput<'_>,
+    ) -> bool {
+        use crate::cw_input::{ALT_GRAPH_WAIT, Raw};
+        let at = std::time::Instant::now();
+        let raw = match input {
+            RawInput::Key(k) => self.cw_input.key(&mut self.app, Platform::current(), k, at),
+            RawInput::Pointer(p) => self.cw_input.pointer(&mut self.app, p, at),
+            RawInput::Focus(focused) => {
+                self.cw_input.focus(&mut self.app, focused, at);
+                Raw::Pass
+            }
+        };
+        if self.cw_input.holding() {
+            // Left Control waits for AltGr's Right Alt; if none comes, it
+            // keys at its own time when the wait is over.
+            let proxy = self.proxy.clone();
+            let window_id = self.window_id;
+            std::thread::spawn(move || {
+                std::thread::sleep(ALT_GRAPH_WAIT);
+                let _ =
+                    proxy.send_event(MasonryUserEvent::AsyncAction(window_id, Box::new(CwHeld)));
+            });
+        }
+        match raw {
+            Raw::Pass => false,
+            Raw::Taken => true,
+            Raw::Command(a) => {
+                self.dispatch(ctx, Command::Action(a));
+                true
+            }
+        }
+    }
 }
 
 /// A window dropped without having closed is one a panic unwound through
@@ -6249,6 +6307,10 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     // inputs, read off this thread; tests, which build the app through
     // `setup` alone, never do.
     app.use_system_devices();
+    // What the window hands to Morse keying: the chosen keys, Control
+    // among them, and the three mouse buttons (`cw_input`), so the row
+    // "Keying now" and the spoken lines tell the truth.
+    crate::cw_input::declare(&mut app);
     startup_phase(opts.log, "settings, app, and color-scheme probe");
     if let Some(scale) = text_scale.and_then(|t| t.join().ok()) {
         theme::set_text_scale(scale);
@@ -6374,6 +6436,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
             u64::try_from(FIRST_TICK.as_millis()).unwrap_or(250),
         )),
         ticker: Some(proxy.clone()),
+        cw_input: crate::cw_input::CwInput::new(),
         proxy,
         typed_open: false,
         char_keys: None,

@@ -7,7 +7,7 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use masonry_core::app::RenderRoot;
-use masonry_core::core::{ErasedAction, WidgetId};
+use masonry_core::core::{ErasedAction, KeyboardEvent, PointerEvent, WidgetId};
 use tracing::field::DisplayValue;
 use winit::event_loop::ActiveEventLoop;
 
@@ -78,6 +78,18 @@ pub enum WgpuLimits {
     Custom(Box<wgpu::Limits>),
 }
 
+/// textweaver patch: an input event on its way to the widgets
+/// ([`AppDriver::on_raw_input`]).
+#[derive(Debug)]
+pub enum RawInput<'a> {
+    /// A keyboard event. The driver may change its modifiers.
+    Key(&'a mut KeyboardEvent),
+    /// A pointer event.
+    Pointer(&'a PointerEvent),
+    /// The window gained (`true`) or lost the focus.
+    Focus(bool),
+}
+
 /// A trait for defining how your app interacts with the Masonry widget tree.
 ///
 /// When launching your app with [`crate::app::run`], you need to provide
@@ -127,6 +139,19 @@ pub trait AppDriver {
 
     /// Called when Masonry has created its WGPU device.
     fn on_wgpu_ready(&mut self, _wgpu: &WgpuContext<'_>) {}
+
+    /// textweaver patch: called for each keyboard event, pointer event and
+    /// focus change before the widget tree sees it. Return `true` to keep a
+    /// key or pointer event from the widgets. The value is ignored for
+    /// [`RawInput::Focus`]. The default hands everything on.
+    fn on_raw_input(
+        &mut self,
+        _window_id: WindowId,
+        _ctx: &mut DriverCtx<'_>,
+        _input: RawInput<'_>,
+    ) -> bool {
+        false
+    }
 }
 
 impl DriverCtx<'_> {

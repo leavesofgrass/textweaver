@@ -16,8 +16,10 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Highlight, 8 settings"
           - ListBoxOption "Math, 5 settings"
           - ListBoxOption "Braille, 8 settings" [selected]
-          - ListBoxOption "Morse code, 12 settings"
-          - ListBoxOption "Morse practice, 4 settings"
+          - ListBoxOption "Morse code, 14 settings"
+          - ListBoxOption "Morse code: keys, 11 settings"
+          - ListBoxOption "Morse code: typing, 10 settings"
+          - ListBoxOption "Morse practice, 9 settings"
           - ListBoxOption "Display, 4 settings"
           - ListBoxOption "Colors, 13 settings"
           - ListBoxOption "Spacing, font and ruler, 12 settings"
@@ -32,7 +34,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Live documents, 13 settings"
           - ListBoxOption "Sync, 15 settings"
           - ListBoxOption "Updates and components, 3 settings"
-          - ListBoxOption "All settings, 231 settings"
+          - ListBoxOption "All settings, 259 settings"
       - Group "Braille settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "Braille grade"]
         - ComboBox "Braille grade" value="uncontracted (grade 1)" description="Uncontracted (grade 1) or contracted (grade 2) braille, in BRF files and the Braille view." [selected]
         - Slider "Braille display cells" value="40 cells" description="How many cells your Braille display has."

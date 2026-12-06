@@ -97,7 +97,9 @@ pub use winit;
 
 /// Types needed for running a Masonry app.
 pub mod app {
-    pub use super::app_driver::{AppDriver, DriverCtx, WgpuContext, WgpuLimits, WindowId};
+    pub use super::app_driver::{
+        AppDriver, DriverCtx, RawInput, WgpuContext, WgpuLimits, WindowId,
+    };
     pub use super::event_loop_runner::{
         EventLoop, EventLoopBuilder, EventLoopProxy, GRAPHICS_FAILURE, MasonryState,
         MasonryUserEvent, NewWindow, Window, run, run_with,
