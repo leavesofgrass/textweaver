@@ -352,9 +352,60 @@ If you hear "Speech stopped working", textweaver restarts speech once on its own
 
 1. Run `tw cw ports`: it lists the MIDI inputs textweaver can see. If your adapter is missing, pair or connect it first. A Bluetooth LE adapter such as the TinyMIDI needs to be paired again after you change its mode.
 2. Run `tw cw monitor` and key. It prints what the adapter sends, in words, so you can compare the note numbers with the CW dit, dah, and straight key MIDI note settings. See [Record what a key adapter sends](cw.md#record-what-a-key-adapter-sends-tw-cw-monitor).
-3. Turn keying on in edit mode with Alt+Shift+F11. Keying is off outside edit mode, and in reading mode the key only says so.
-4. Keyboard adapters (VBand, Vail, and the TinyMIDI in keyboard mode) key only in the textweaver app; the terminal reader keys from MIDI.
-5. If you hear no sidetone, the speech engine is one that plays no audio of its own, or a screen reader is speaking for textweaver. Use your adapter's own sidetone then, or turn off CW sidetone.
+3. Turn keying on with Alt+Shift+F11 (Option+Shift+F11 on a Mac). Keying needs no edit mode, and it stays on until you turn it off. The command "Set up a Morse key" in the Tools menu and the command palette walks you through choosing an input and learning the dit and the dah.
+4. If you hear no sidetone, the speech engine is one that plays no audio of its own, or a screen reader is speaking for textweaver. Use your adapter's own sidetone then, or turn off CW sidetone. See also "No sidetone after the sound device changes", below.
+
+### The Morse key adapter is not found
+
+1. Run `tw cw ports`. If the adapter is not in the list, connect or pair it first; the system lists only what is connected. In Set up a Morse key, a saved input that is not connected says "Not connected. Connect it and it is listed here:" and its name, and it is found again when it is connected.
+2. A Bluetooth LE adapter needs to be paired again after you change its mode, since the computer remembers the mode it saw first.
+3. With the setting CW MIDI input on automatic, textweaver listens to a known adapter if one is connected, and otherwise to every input. Choose the input by name in Settings, under Morse code: keys, to make it listen to that one.
+
+### Keying says "invalid port" or "Will not open"
+
+The system lists the input but refuses to open it. textweaver tries for up to 60 seconds, then says "Cannot open" and the name, and that it is listed but the system will not open it. In Set up a Morse key the row says "Will not open" and the message says to unplug it and plug it in again.
+
+1. Check that the adapter is switched on and in range.
+2. Unplug it and plug it in again, or switch it off and on.
+3. Turn keying off and on with Alt+Shift+F11.
+4. Close any other program that may be using the input.
+
+### The wrong MIDI input is listening
+
+1. Run `tw cw ports`: it lists every input and says which of them keying listens to.
+2. With CW MIDI input on automatic and several inputs connected, textweaver listens to all of them until a known adapter connects, and then closes the others ("Key adapter connected. Other MIDI inputs closed:" and a count). Choose the input you want in Settings, under Morse code: keys, or in Set up a Morse key.
+3. If two inputs share one name and the system gives them no identity, they are opened together or not at all; textweaver cannot choose one of them. If it says "2 MIDI inputs match NAME. Choose one in Settings, under Morse code." it has opened none of them. See [Known limits](known-limits.md#morse-code-keying).
+
+### A Bluetooth MIDI input is slow to answer
+
+A Bluetooth adapter can take many seconds to answer when it opens. After 4 seconds textweaver says "No answer yet from" and the name, and that it is waiting up to 60 seconds. Check that the adapter is switched on and in range, and wait. If it does not answer, textweaver says it stopped waiting, and starts listening if the adapter answers later. In Set up a Morse key, a Bluetooth input is not tried until you press Enter on its row, and that try waits up to 20 seconds.
+
+### No sidetone after the sound device changes
+
+textweaver plays the sidetone on the Output device, the one speech plays on, and opens it again on the new device when the device changes or is unplugged. It says "Sidetone restarted: device changed." once it sounds again. If the device is not ready after 2 seconds it says "Sidetone silent: sound device not ready." and tries for 30 seconds. After that, it says "Sidetone off: sound device not ready in 30 seconds." Keying still types.
+
+1. Check that the sound device is connected.
+2. Turn keying off and on with Alt+Shift+F11, which tries again.
+3. If the sidetone crackles or is late, turn off CW sidetone low delay in Settings, under Morse code, and turn keying off and on.
+4. The sidetone plays only with a speech engine that plays its own audio. See [the sidetone](cw.md#following-along-the-status-line-rsvp-and-the-sidetone).
+
+### The keys do nothing in a terminal
+
+The terminal reader judges whether your terminal reports key releases. A Morse key needs each release. The Windows console and terminals with the kitty keyboard protocol report them. If yours does not, textweaver says "Keys cannot key here: this terminal sends no real key releases. Use mouse buttons or a MIDI key."
+
+1. Run `tw cw monitor --no-midi` and key. Its line beginning "Keys:" says whether the terminal reports releases.
+2. A Control key alone gives no event in most terminals. Choose the bracket keys, or keys of your own, in Set up a Morse key.
+3. Use a MIDI adapter, mouse buttons, or the graphical app, which always reports releases.
+
+### Keyed text is spoken and not typed
+
+When no place takes what you key, textweaver says it as the word keyed and "not typed", such as "cq not typed.", instead of dropping it.
+
+1. In the document, turn on edit mode with Ctrl+E. In reading mode nothing takes keyed text.
+2. If Where CW keying types is set to document, keyed text goes nowhere else; set it to everywhere.
+3. A yes answer is never keyed: at a yes or no question key N for no, and press Y on the keyboard.
+4. In Replace with, Live source and Check-in, the Enter code is refused with "Enter needs the keyboard here." Press Enter on the keyboard.
+5. A practice answer ("Type what you heard") takes text only.
 
 ### The Braille view is empty or uncontracted
 
