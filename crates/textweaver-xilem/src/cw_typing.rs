@@ -13,24 +13,31 @@
 //!   (`App::cw_type_into_field`). The field then shows what the core did
 //!   (the keyed run, the automatic space, the keyed Backspace), and the
 //!   window runs what a typed change, Enter or Escape in that field runs,
-//!   so it is announced the way typing there is.
+//!   so it is announced the way typing there is. In a prompt of the
+//!   core's, the prompt model takes the new text at once, as a keyed step
+//!   (`App::cw_prompt_text_keyed`), so the keyed run goes on.
 //! - **A dialog is open and no field of it has the focus.** Only a question
-//!   or a list of the core's takes keyed things; anything else is
-//!   "nothing takes keyed text" (`App::cw_nowhere`). So text keyed with the
-//!   find and replace panel open never goes into the document behind it.
+//!   of the core's, or a list of the core's that the window draws, takes
+//!   keyed things; anything else is "nothing takes keyed text"
+//!   (`App::cw_nowhere`). So text keyed with the find and replace panel
+//!   open never goes into the document behind it, even while the panel's
+//!   replace loop holds a list the window does not show.
 //! - **No dialog, or a question or a list.** The core's router decides
-//!   (`App::cw_step`), and the window sends what it says through its own
-//!   handlers: a question's answer, a list's key, any other command. A
-//!   keyed character never answers yes. Keyed text in a list's filter goes
-//!   through `App::cw_route`, which keeps the keyed run, so the Backspace
-//!   code can erase it.
+//!   (`App::cw_step`), and [`handle`] picks the window's handler: a
+//!   question's answer, a list's key, any other command. No keyed step
+//!   answers yes. Keyed text in a list's filter goes through
+//!   `App::cw_route`, which keeps the keyed run, so the Backspace code can
+//!   erase it.
 //!
+//! A keyboard edit of a field ends the keyed run there ([`keyboard_edit`]).
 //! The window's driver calls these with its live window; the tests call
 //! them with the test harness, the way the driver does.
 
 use masonry::core::WidgetId;
-use masonry::widgets::TextArea;
-use textweaver_app::{App, Command, CwStep, CwTarget, CwTyped, Effect, FieldEdit};
+use masonry::widgets::{TextAction, TextArea};
+use textweaver_app::{
+    App, Command, Confirm, CwStep, CwTarget, CwTyped, Effect, FieldEdit, ListKey,
+};
 
 use crate::gui::Host;
 
@@ -46,8 +53,9 @@ pub fn declare(app: &mut App) {
 pub enum Open {
     /// No dialog.
     Nothing,
-    /// A dialog whose text field is the prompt field: a prompt of the app
-    /// core's, the command palette, or a setting's new value.
+    /// A prompt of the app core's, in the prompt field.
+    Prompt,
+    /// The command palette or a setting's new value, in the prompt field.
     Field,
     /// The find and replace panel, with its two fields.
     Find {
@@ -56,8 +64,11 @@ pub enum Open {
         /// "Replace with": Enter there replaces.
         with: WidgetId,
     },
-    /// Any other dialog: a question, a list, the voice manager, the
-    /// settings, the join QR code.
+    /// A list of the app core's, or the voice manager, drawn by the window.
+    List,
+    /// A question of the app core's.
+    Question,
+    /// Any other dialog: the settings, the join QR code, and the like.
     Other,
 }
 
@@ -107,8 +118,8 @@ pub fn focused_field(host: &mut impl Host, open: Open) -> Option<(WidgetId, bool
                 None
             }
         }
-        Open::Field => field_state(host, focus).map(|_| (focus, false)),
-        Open::Nothing | Open::Other => None,
+        Open::Prompt | Open::Field => field_state(host, focus).map(|_| (focus, false)),
+        Open::Nothing | Open::List | Open::Question | Open::Other => None,
     }
 }
 
@@ -157,23 +168,115 @@ pub fn route(app: &mut App, host: &mut impl Host, open: Open, typed: &CwTyped) -
         };
     }
     let target = app.cw_target();
-    let core_dialog = matches!(
-        target,
-        CwTarget::Question | CwTarget::List | CwTarget::FilterList
-    );
-    if open != Open::Nothing && !core_dialog {
+    let list = matches!(target, CwTarget::List | CwTarget::FilterList);
+    // A list of the app core's takes keyed things only when the window
+    // draws it: the find panel's replace loop and the join QR code keep
+    // a list the window does not show, and its Enter is not the focused
+    // control's. Keyed text there is said, never sent.
+    if list && open != Open::List {
+        app.cw_nowhere(typed);
+        return Step::Done;
+    }
+    if open != Open::Nothing && target != CwTarget::Question && !list {
         // A dialog of the window's own with no field in focus (the find
         // panel's buttons, the settings): nothing here takes keyed text,
         // and nothing goes into the document behind it.
         app.cw_nowhere(typed);
         return Step::Done;
     }
-    let list = matches!(target, CwTarget::List | CwTarget::FilterList);
     if list && !matches!(typed, CwTyped::Enter | CwTyped::Escape) {
         return Step::Listed(app.cw_route(typed.clone()));
     }
     match app.cw_step(typed) {
         CwStep::Do(cmd) => Step::Command(cmd),
         CwStep::Done | CwStep::Nothing => Step::Done,
+    }
+}
+
+/// What a keyed step does to a field of the window, as the field's own
+/// `TextAction` would.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FieldDo {
+    /// The field now holds this text.
+    Changed(String),
+    /// Enter, with the field's text.
+    Entered(String),
+    /// Escape.
+    Cancelled,
+}
+
+/// Which of the window's handlers runs one keyed step ([`handle`]).
+#[derive(Debug)]
+pub enum Handle {
+    /// None: the step is done.
+    Nothing,
+    /// The app's prompt model takes the prompt field's keyed text
+    /// (`App::cw_prompt_text_keyed`), so the keyed run goes on.
+    PromptKeyed(String),
+    /// What a typed change, Enter or Escape in `field` runs.
+    Field {
+        /// The field.
+        field: WidgetId,
+        /// What happened in it.
+        action: FieldDo,
+    },
+    /// The question dialog's answer. Never yes.
+    Answer(Confirm),
+    /// The list dialog's key.
+    ListKey(ListKey),
+    /// Any other command, through the window's dispatch. Never yes.
+    Dispatch(Command),
+    /// The list dialog follows a keyed change to its filter.
+    ListShown(Vec<Effect>),
+    /// A list key with no list in the window: never sent; the keyed thing
+    /// is said instead (`App::cw_nowhere`).
+    Dropped,
+}
+
+/// The window's handler for `step`, with `open` open.
+pub fn handle(open: Open, step: Step) -> Handle {
+    match step {
+        Step::Done => Handle::Nothing,
+        Step::Changed { text, .. } if open == Open::Prompt => Handle::PromptKeyed(text),
+        Step::Changed { field, text } => Handle::Field {
+            field,
+            action: FieldDo::Changed(text),
+        },
+        Step::Entered { field, text } => Handle::Field {
+            field,
+            action: FieldDo::Entered(text),
+        },
+        Step::Cancelled { field } => Handle::Field {
+            field,
+            action: FieldDo::Cancelled,
+        },
+        Step::Command(Command::Confirm(a)) => {
+            // One guard everywhere: no keyed step answers yes.
+            let a = if a == Confirm::Yes {
+                Confirm::Repeat
+            } else {
+                a
+            };
+            if open == Open::Question {
+                Handle::Answer(a)
+            } else {
+                Handle::Dispatch(Command::Confirm(a))
+            }
+        }
+        Step::Command(Command::ListKey(k)) if open == Open::List => Handle::ListKey(k),
+        Step::Command(Command::ListKey(_)) => Handle::Dropped,
+        Step::Command(cmd) => Handle::Dispatch(cmd),
+        Step::Listed(effects) => Handle::ListShown(effects),
+    }
+}
+
+/// A field of the window sent `action` from the keyboard (typed, pasted,
+/// deleted), even one that puts back the same text and caret: the keyed
+/// run there ends, so the Backspace code never erases typed text. The
+/// window calls it for every `TextAction` its widgets send, never for
+/// the ones keyed text makes.
+pub fn keyboard_edit(app: &mut App, action: &TextAction) {
+    if matches!(action, TextAction::Changed(_)) {
+        app.cw_field_edited();
     }
 }

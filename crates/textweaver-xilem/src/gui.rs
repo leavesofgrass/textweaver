@@ -698,11 +698,6 @@ pub struct Gui {
     ticker: Option<EventLoopProxy>,
     /// Morse keying's view of the keys and buttons (`cw_input`).
     cw_input: crate::cw_input::CwInput,
-    /// The prompt field's text after keyed Morse text changed it, not yet
-    /// given to the app's prompt model (`cw_typing`). It is given before
-    /// any other prompt key: sending it at once would end the keyed run,
-    /// and the Backspace code could then erase nothing.
-    cw_prompt_unsynced: Option<String>,
     /// Posts answers from other threads (the file chooser's).
     proxy: EventLoopProxy,
     /// The next Open prompt is the typed one (the Open Path key), not the
@@ -3581,7 +3576,6 @@ impl Gui {
     /// the text as typed, or masks it again, and says so; the field
     /// follows, keeping its caret ([`show_secret_in`]).
     fn toggle_shown(&mut self, ctx: &mut DriverCtx<'_>) {
-        self.cw_prompt_sync(ctx);
         let effects = self
             .app
             .dispatch(Command::PromptKey(PromptKey::ToggleShown));
@@ -3797,8 +3791,6 @@ impl Gui {
     /// a secret prompt the field shows stars, so the secret is worked out
     /// from the edit ([`secret_edit`]) and the field drawn again as stars.
     fn prompt_changed(&mut self, ctx: &mut DriverCtx<'_>, field: String) {
-        // The whole field goes to the model, keyed text in it included.
-        self.cw_prompt_unsynced = None;
         // Shown as typed, the field holds the secret itself.
         let Some(model) = self.app.prompt_model().filter(|p| p.is_masked()) else {
             let effects = self
@@ -3869,7 +3861,6 @@ impl Gui {
     /// A key for the app's prompt: the app changes its text (history,
     /// completion), and the field shows it.
     fn prompt_key(&mut self, ctx: &mut DriverCtx<'_>, key: PromptKey) {
-        self.cw_prompt_sync(ctx);
         if self.log {
             crate::log::line(&format!("prompt key {key:?}"));
         }
@@ -5229,7 +5220,6 @@ impl Gui {
     /// dialog opened, or to the document.
     fn close_dialog(&mut self, ctx: &mut DriverCtx<'_>) {
         self.dialog = None;
-        self.cw_prompt_unsynced = None;
         let root = ctx.render_root(self.window_id);
         close_dialog_in(root, &mut self.return_focus);
     }
@@ -5388,67 +5378,60 @@ impl Gui {
 
     /// Keyed Morse text: the app's queue, taken and handed on in order
     /// (`cw_typing`), each thing where it lands now. True when anything
-    /// was taken.
+    /// was taken. Nothing is taken once the window has closed.
     fn cw_take_typed(&mut self, ctx: &mut DriverCtx<'_>) -> bool {
+        use crate::cw_typing::{FieldDo, Handle};
         use masonry::widgets::TextAction;
-        use textweaver_app::Confirm;
+        if self.closed {
+            return false;
+        }
         let typed = self.app.take_cw_typed();
         if typed.is_empty() {
             return false;
         }
         for t in &typed {
+            if self.closed {
+                break;
+            }
             let open = self.cw_open();
             let root = ctx.render_root(self.window_id);
-            match crate::cw_typing::route(&mut self.app, root, open, t) {
-                crate::cw_typing::Step::Done => {}
-                crate::cw_typing::Step::Changed { field, text } => {
-                    if matches!(self.dialog, Some(OpenDialog::Prompt)) {
-                        // The prompt model takes it before any other key
-                        // (`cw_prompt_sync`); the field says what it holds.
-                        self.cw_prompt_unsynced = Some(text);
-                    } else {
-                        self.text_action(ctx, field, &TextAction::Changed(text));
-                    }
+            let step = crate::cw_typing::route(&mut self.app, root, open, t);
+            match crate::cw_typing::handle(open, step) {
+                Handle::Nothing => {}
+                Handle::PromptKeyed(text) => {
+                    // The model takes the field's text as the keyed step's,
+                    // so the keyed run goes on; the field already shows it.
+                    let effects = self.app.cw_prompt_text_keyed(&text);
+                    self.prompt_reopened(ctx, effects);
                 }
-                crate::cw_typing::Step::Entered { field, text } => {
-                    // Enter reads the prompt model: it holds the keyed text
-                    // first.
-                    self.cw_prompt_sync(ctx);
-                    self.text_action(ctx, field, &TextAction::Entered(text));
-                }
-                crate::cw_typing::Step::Cancelled { field } => {
-                    self.text_action(ctx, field, &TextAction::Cancelled);
-                }
-                crate::cw_typing::Step::Command(Command::Confirm(a))
-                    if matches!(self.dialog, Some(OpenDialog::Question { .. })) =>
-                {
-                    // Never Yes: the app's router turns a keyed yes into
-                    // asking again.
-                    let a = if a == Confirm::Yes {
-                        Confirm::Repeat
-                    } else {
-                        a
+                Handle::Field { field, action } => {
+                    let action = match action {
+                        FieldDo::Changed(text) => TextAction::Changed(text),
+                        FieldDo::Entered(text) => TextAction::Entered(text),
+                        FieldDo::Cancelled => TextAction::Cancelled,
                     };
-                    self.answer_question(ctx, a);
+                    self.text_action(ctx, field, &action);
                 }
-                crate::cw_typing::Step::Command(Command::ListKey(k))
-                    if matches!(
-                        self.dialog,
-                        Some(OpenDialog::List(_) | OpenDialog::Voices { .. })
-                    ) =>
-                {
-                    self.list_key(ctx, k);
-                }
-                crate::cw_typing::Step::Command(cmd) => self.dispatch(ctx, cmd),
-                crate::cw_typing::Step::Listed(effects) => {
-                    self.list_shown(ctx, true, effects);
+                Handle::Answer(a) => self.answer_question(ctx, a),
+                Handle::ListKey(k) => self.list_key(ctx, k),
+                Handle::Dispatch(cmd) => self.dispatch(ctx, cmd),
+                Handle::ListShown(effects) => self.list_shown(ctx, true, effects),
+                Handle::Dropped => {
+                    // A list key with no list in the window: never sent to
+                    // a list the window does not show; said instead.
+                    self.app.cw_nowhere(t);
+                    if self.log {
+                        crate::log::line("keyed: a list key with no list shown, dropped");
+                    }
                 }
             }
         }
         if self.log {
             crate::log::line(&format!("keyed: {} handed on", typed.len()));
         }
-        self.refresh(ctx);
+        if !self.closed {
+            self.refresh(ctx);
+        }
         true
     }
 
@@ -5457,24 +5440,15 @@ impl Gui {
         use crate::cw_typing::Open;
         match &self.dialog {
             None => Open::Nothing,
-            Some(OpenDialog::Prompt | OpenDialog::Palette(_) | OpenDialog::SettingEdit(..)) => {
-                Open::Field
-            }
+            Some(OpenDialog::Prompt) => Open::Prompt,
+            Some(OpenDialog::Palette(_) | OpenDialog::SettingEdit(..)) => Open::Field,
             Some(OpenDialog::Find(f)) => Open::Find {
                 find: f.find,
                 with: f.with,
             },
+            Some(OpenDialog::List(_) | OpenDialog::Voices { .. }) => Open::List,
+            Some(OpenDialog::Question { .. }) => Open::Question,
             Some(_) => Open::Other,
-        }
-    }
-
-    /// The prompt field's keyed text goes to the app's prompt model, before
-    /// a key that reads it (history, completion, the file browser).
-    fn cw_prompt_sync(&mut self, ctx: &mut DriverCtx<'_>) {
-        if let Some(text) = self.cw_prompt_unsynced.take()
-            && matches!(self.dialog, Some(OpenDialog::Prompt))
-        {
-            self.prompt_changed(ctx, text);
         }
     }
 
@@ -6148,6 +6122,9 @@ impl AppDriver for Gui {
             };
             self.answer(ctx, cmd);
         } else if let Some(t) = action.downcast_ref::<masonry::widgets::TextAction>() {
+            // From the widget: typed, pasted or deleted on the keyboard, so
+            // a keyed run in the field ends (`cw_typing::keyboard_edit`).
+            crate::cw_typing::keyboard_edit(&mut self.app, t);
             self.text_action(ctx, widget_id, t);
         }
     }
@@ -6563,7 +6540,6 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
         )),
         ticker: Some(proxy.clone()),
         cw_input: crate::cw_input::CwInput::new(),
-        cw_prompt_unsynced: None,
         proxy,
         typed_open: false,
         char_keys: None,
