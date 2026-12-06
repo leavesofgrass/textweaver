@@ -217,8 +217,6 @@ pub fn build_app_with(opts: &Options, announcer: Box<dyn Announcer>) -> (App, Ve
         self_voicing,
         backend_name,
     });
-    // The settings rows that list devices read them off this thread.
-    app.use_system_devices();
     if let Some(mode) = run_mode(opts) {
         app.set_access_mode_for_run(mode);
     }
@@ -338,6 +336,24 @@ mod tests {
         assert_eq!(app.backend_name(), "silent");
         assert_eq!(app.settings().display.theme, "light");
         assert_eq!(app.paths(), Some(&Paths::under(dir.path())));
+    }
+
+    /// The app as tests build it reaches no MIDI device: not at start, not
+    /// when Settings opens, not when keying turns on. Only `launch` uses
+    /// the system's devices.
+    #[test]
+    fn a_test_app_reaches_no_midi_device() {
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options {
+            no_speech: true,
+            home: Some(dir.path().to_owned()),
+            ..Options::default()
+        };
+        let (mut app, _) = build_app(&opts);
+        assert!(!app.uses_system_devices());
+        app.dispatch(textweaver_app::Command::Action(ActionId::Settings));
+        app.tick(Instant::now());
+        assert!(!textweaver_app::cw_midi::system_reached());
     }
 
     /// The system's color scheme is read only when it can choose the theme.

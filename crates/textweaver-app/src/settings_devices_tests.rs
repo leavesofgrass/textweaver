@@ -152,27 +152,65 @@ fn the_prompt_starts_with_the_name() {
 #[test]
 fn opening_the_settings_screen_asks_for_one_reading() {
     let mut app = App::new(AppConfig::for_tests());
+    let (waker, woken) = crate::wake::channel_waker();
+    app.set_waker(Some(waker));
     let (list, go, calls) = counted();
     app.device_lists.midi = list;
     app.open_settings_screen();
     go.send(Ok(vec![port("usb-1", "CTR2-MIDI")])).unwrap();
-    // The reading has its answer; it ends on its own thread.
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while app.device_lists.midi.items().is_empty() {
-        assert!(Instant::now() < deadline, "the reading never ended");
-        std::thread::yield_now();
-    }
+    // The reading rings the waker when it has ended: wait on that, not
+    // on time.
+    woken.recv().unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    // The screen takes the list on the next tick: the input is a row.
+    app.tick(Instant::now());
+    assert!(
+        rows(&app).contains(&pair("usb-1", "CTR2-MIDI")),
+        "{:?}",
+        rows(&app)
+    );
 }
 
 #[test]
 fn changing_another_setting_asks_for_none() {
     let mut app = App::new(AppConfig::for_tests());
-    let (list, _go, calls) = counted();
+    let (list, _go, _calls) = counted();
     app.device_lists.midi = list;
     app.set_setting("speech.cw.sidetone_hz", Value::from(700))
         .unwrap();
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    // A reading asked for is under way at once, on this thread's word: a
+    // wrong refresh would show here, whether or not its thread has run.
+    assert_eq!(
+        app.device_lists.midi.state(Instant::now()),
+        crate::device_lists::ListRead::NotAsked
+    );
+}
+
+/// A saved input reads as its name until a list was read: it may well be
+/// connected, and "not connected" would be false.
+#[test]
+fn a_saved_input_reads_its_name_before_any_list() {
+    let mut app = App::new(AppConfig::for_tests());
+    app.settings.speech.cw.midi_input = "usb-1".into();
+    app.settings.speech.cw.midi_input_name = "CTR2-MIDI".into();
+    assert!(
+        rows(&app).contains(&pair("usb-1", "CTR2-MIDI")),
+        "{:?}",
+        rows(&app)
+    );
+}
+
+/// The app as tests build it never reaches this computer's MIDI: not
+/// when the settings screen opens, not when its row changes.
+#[test]
+fn a_test_app_reaches_no_midi_device() {
+    let mut app = App::new(AppConfig::for_tests());
+    assert!(!app.uses_system_devices());
+    app.open_settings_screen();
+    app.set_setting("speech.cw.midi_input", Value::from("ctr2"))
+        .unwrap();
+    app.tick(Instant::now());
+    assert!(!crate::cw_midi::system_reached());
 }
 
 #[test]
@@ -209,7 +247,7 @@ fn a_reading_with_no_answer_is_told_once() {
     let mut app = App::new(AppConfig::for_tests());
     let (list, go, _calls) = counted();
     app.device_lists.midi = list;
-    app.refresh_device_lists();
+    app.open_settings_screen();
     let t0 = Instant::now();
     app.device_lists_tick(t0);
     let no_answer = app.msg_args(
@@ -222,5 +260,22 @@ fn a_reading_with_no_answer_is_told_once() {
     app.tell("Something else.");
     app.device_lists_tick(t0 + DEVICE_LIST_LIMIT + Duration::from_secs(1));
     assert_eq!(app.status_text(), "Something else.", "told once");
+    go.send(Ok(Vec::new())).unwrap();
+}
+
+/// A reading with no answer is never told out of context: with the
+/// settings screen closed, nothing is said; the next change of the row
+/// says it.
+#[test]
+fn no_answer_is_not_told_away_from_the_row() {
+    let mut app = App::new(AppConfig::for_tests());
+    let (list, go, _calls) = counted();
+    app.device_lists.midi = list;
+    app.refresh_device_lists();
+    let t0 = Instant::now();
+    app.device_lists_tick(t0);
+    app.tell("Something else.");
+    app.device_lists_tick(t0 + DEVICE_LIST_LIMIT);
+    assert_eq!(app.status_text(), "Something else.");
     go.send(Ok(Vec::new())).unwrap();
 }

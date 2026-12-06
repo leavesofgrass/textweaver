@@ -2800,9 +2800,16 @@ impl App {
                 "" => saved,
                 name => name,
             };
+            // "Not connected" only once a list was read: before it, the
+            // input may well be there, so it reads as its name.
+            let label = if self.device_lists.midi.has_list() {
+                self.msg_args("cw-midi-choice-not-connected", &args!["name" => name])
+            } else {
+                name.to_owned()
+            };
             out.push(Choice {
                 value: Value::String(saved.to_owned()),
-                label: self.msg_args("cw-midi-choice-not-connected", &args!["name" => name]),
+                label,
             });
         }
         out

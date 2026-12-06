@@ -332,8 +332,45 @@ fn keying_without_midi_inputs_starts_no_listener() {
     act(&mut app, ActionId::CwKeying);
     app.tick(Instant::now());
     assert!(app.cw_keying_active());
-    assert!(!app.status_text().contains("MIDI"), "{}", app.status_text());
-    assert!(app.status_text().starts_with("CW keying on."));
+    let said = app.status_text();
+    assert!(said.starts_with("CW keying on."), "{said}");
+    assert!(!said.contains("listening"), "{said}");
+    // A build without MIDI says so with "on"; one with it says nothing
+    // about MIDI, since no listener was started.
+    if cfg!(feature = "cw-midi") {
+        assert!(!said.contains("MIDI"), "{said}");
+    } else {
+        assert!(said.contains("MIDI is not in this version"), "{said}");
+    }
+}
+
+/// A status still queued from a listener that has ended is never acted
+/// on: stepping the row to a new input cannot save the old one.
+#[test]
+fn an_ended_listeners_status_is_dropped() {
+    let (mut app, stand_in, inputs) = with_inputs(
+        chosen("usb-a", "Input A"),
+        vec![port("usb-a", "Input A"), port("usb-b", "Input B")],
+    );
+    act(&mut app, ActionId::CwKeying);
+    // "Listening to Input A" is queued, and not yet taken by the app.
+    inputs.settle();
+    // Input B is slow to open: only the old listener's status is there.
+    stand_in.block_open("usb-b");
+    app.set_setting("speech.cw.midi_input", serde_json::json!("usb-b"))
+        .unwrap();
+    inputs.settle();
+    app.tick(Instant::now());
+    assert_eq!(app.settings().speech.cw.midi_input, "usb-b");
+    assert_ne!(app.status_text(), "CW keying: listening to Input A.");
+    stand_in.release_open("usb-b", Ok(()));
+    inputs.settle();
+    app.tick(Instant::now());
+    assert_eq!(app.settings().speech.cw.midi_input, "usb-b");
+    assert_eq!(app.settings().speech.cw.midi_input_name, "Input B");
+    assert_eq!(app.status_text(), "CW keying: listening to Input B.");
+    // Keying listens to B and nothing else.
+    assert_eq!(stand_in.open_now(), ["usb-b"]);
 }
 
 #[test]

@@ -79,7 +79,9 @@ enum ToKeyer {
 /// From the MIDI threads and the keying thread.
 enum FromKeyer {
     Decoded(Decoded),
-    Midi(MidiStatus),
+    /// A status, with the number of the listener that sent it: only the
+    /// live listener's are acted on.
+    Midi(u64, MidiStatus),
 }
 
 /// Keying while it is on.
@@ -93,6 +95,9 @@ pub(crate) struct Keying {
     midi: MidiListener,
     /// The choice `midi` was given, or the pair saved since.
     midi_choice: MidiChoice,
+    /// The number of the live listener: each new one takes the next, and
+    /// a status that carries another number is dropped.
+    midi_tag: u64,
     /// A sender for statuses, kept to start a listener again.
     out: Sender<FromKeyer>,
     /// The adapter keys held down (repeats are ignored).
@@ -239,10 +244,11 @@ fn run(
 
 /// Starts a MIDI listener for `choice`. Each contact goes to the keying
 /// thread with the event's bounded time. Each status goes to the app,
-/// which is woken.
+/// tagged `tag`, and the app is woken.
 fn start_midi(
     inputs: &Arc<MidiInputs>,
     choice: MidiChoice,
+    tag: u64,
     map: Arc<Mutex<MidiMap>>,
     contacts: Sender<ToKeyer>,
     out: Sender<FromKeyer>,
@@ -257,7 +263,7 @@ fn start_midi(
             }
         },
         move |s| {
-            let _ = out.send(FromKeyer::Midi(s));
+            let _ = out.send(FromKeyer::Midi(tag, s));
             wake.wake();
         },
     )
@@ -329,6 +335,7 @@ impl App {
             Some(inputs) => start_midi(
                 &inputs,
                 midi_choice.clone(),
+                0,
                 Arc::clone(&midi_map),
                 to_keyer.clone(),
                 out.clone(),
@@ -347,6 +354,7 @@ impl App {
             midi_map,
             midi,
             midi_choice,
+            midi_tag: 0,
             out,
             held: Vec::new(),
             shown: String::new(),
@@ -428,12 +436,16 @@ impl App {
         }
         k.midi = MidiListener::none();
         k.midi_choice = choice.clone();
+        // From here on, a status still queued from the old listener is
+        // dropped: it must never save its input over the new choice.
+        k.midi_tag += 1;
         let Some(inputs) = inputs else {
             return;
         };
         let started = start_midi(
             &inputs,
             choice,
+            k.midi_tag,
             Arc::clone(&k.midi_map),
             k.to_keyer.clone(),
             k.out.clone(),
@@ -449,15 +461,16 @@ impl App {
     }
 
     /// The MIDI inputs keying uses: those a test gave
-    /// ([`App::set_midi_inputs`]); otherwise the system's, in a session
-    /// that keeps files, so tests never open this machine's MIDI devices
-    /// (the WinRT MIDI library has crashed a test program opening and
-    /// closing them from many threads at once); otherwise none.
+    /// ([`App::set_midi_inputs`]); otherwise the system's, once a
+    /// frontend's own start has called [`App::use_system_devices`], so
+    /// tests never open this machine's MIDI devices (the WinRT MIDI
+    /// library has crashed a test program opening and closing them from
+    /// many threads at once); otherwise none.
     fn keying_midi_inputs(&self) -> Option<Arc<MidiInputs>> {
         if let Some(inputs) = &self.midi_inputs {
             return Some(Arc::clone(inputs));
         }
-        if self.paths.is_some() {
+        if self.uses_system_devices() {
             MidiInputs::system()
         } else {
             None
@@ -465,7 +478,7 @@ impl App {
     }
 
     /// The MIDI inputs this session's keying uses (tests give a stand-in).
-    /// `None`: the system's in a session that keeps files, else none.
+    /// `None`: the system's after `use_system_devices`, else none.
     pub fn set_midi_inputs(&mut self, inputs: Option<Arc<MidiInputs>>) {
         self.midi_inputs = inputs;
     }
@@ -558,7 +571,14 @@ impl App {
         for g in got {
             match g {
                 FromKeyer::Decoded(d) => self.cw_keyed(d),
-                FromKeyer::Midi(status) => self.cw_midi_status(status),
+                FromKeyer::Midi(tag, status) => {
+                    let live = self.cw_keying.as_ref().is_some_and(|k| k.midi_tag == tag);
+                    if live {
+                        self.cw_midi_status(status);
+                    } else {
+                        log::info!("CW keying: MIDI: an ended listener's {status:?}, dropped");
+                    }
+                }
             }
         }
         self.show_keyed_line();

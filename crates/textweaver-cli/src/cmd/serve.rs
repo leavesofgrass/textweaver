@@ -55,6 +55,10 @@ pub fn run(args: Args) -> anyhow::Result<()> {
     let log_message = textweaver_tui::setup::start_log(&opts);
     let (announcer, queue) = rpc::announcer();
     let (mut app, mut messages) = textweaver_tui::build_app_with(&opts, announcer);
+    // Keying and the settings' device rows use this computer's MIDI
+    // inputs, as they did through the session's files before; read only
+    // when Settings opens, the row changes, or keying turns on.
+    app.use_system_devices();
     messages.extend(log_message);
     for m in messages {
         app.announce(&m, Priority::Polite);

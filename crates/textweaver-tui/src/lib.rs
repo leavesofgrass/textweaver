@@ -169,7 +169,11 @@ pub fn run(terminal: &mut DefaultTerminal, tui: &mut Tui) -> anyhow::Result<()> 
 /// its second name), and by `tw open`.
 pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
     let log_message = setup::start_log(opts);
-    let (app, mut messages) = build_app(opts);
+    let (mut app, mut messages) = build_app(opts);
+    // The settings' device rows and keying use this computer's MIDI
+    // inputs, read off this thread; tests, which build the app without
+    // `launch`, never do.
+    app.use_system_devices();
     messages.extend(log_message);
     let mut tui = Tui::new(app);
     // On a first run the welcome comes first, before the empty-screen hint,

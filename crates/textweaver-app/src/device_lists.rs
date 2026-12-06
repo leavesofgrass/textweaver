@@ -24,6 +24,11 @@ use crate::cw_midi::{MidiInputs, MidiPort};
 /// answer.
 pub const DEVICE_LIST_LIMIT: Duration = Duration::from_secs(10);
 
+/// The settings whose choices come from a device list: a frontend that
+/// keeps a copy of the schema takes these rows again when a list changes
+/// ([`App::device_lists_generation`]).
+pub const DEVICE_ROWS: [&str; 1] = ["speech.cw.midi_input"];
+
 /// Where a list's reading stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ListRead {
@@ -186,6 +191,11 @@ impl<T: Clone + PartialEq + Send + 'static> DeviceList<T> {
         }
     }
 
+    /// True when a reading ever gave a list (a fixed list counts).
+    pub fn has_list(&self) -> bool {
+        self.state_lock().read_once
+    }
+
     /// True once after each reading that changed the list.
     pub fn take_changed(&self) -> bool {
         std::mem::take(&mut self.state_lock().changed)
@@ -199,6 +209,11 @@ pub(crate) struct DeviceLists {
     pub midi: DeviceList<MidiPort>,
     /// "No answer" was said for the reading under way.
     pub midi_no_answer_told: bool,
+    /// Counts the readings that changed a list, so a frontend that shows
+    /// a device row knows when to build it again.
+    pub generation: u64,
+    /// The lists are the system's ([`App::use_system_devices`]).
+    pub system: bool,
 }
 
 impl Default for DeviceLists {
@@ -206,25 +221,43 @@ impl Default for DeviceLists {
         DeviceLists {
             midi: DeviceList::none(),
             midi_no_answer_told: false,
+            generation: 0,
+            system: false,
         }
     }
 }
 
 impl App {
-    /// The device lists come from the system from now on. Called once at
-    /// start by the terminal reader and the window, which also asks for a
-    /// first reading, so the window's settings dialog has the inputs.
+    /// The device lists come from the system from now on. Called once, by
+    /// the terminal reader's and the window's own start (`launch` and the
+    /// window's `run`), never by the code tests build the app with, so no
+    /// test lists this computer's devices. Nothing is read here: a list is
+    /// read when Settings opens and after its row is changed.
     pub fn use_system_devices(&mut self) {
         self.device_lists.midi = match MidiInputs::system() {
             Some(inputs) => DeviceList::new(move || inputs.ports()),
             None => DeviceList::none(),
         };
-        self.refresh_device_lists();
+        self.device_lists.system = true;
+    }
+
+    /// True once [`use_system_devices`](Self::use_system_devices) was
+    /// called: the device rows and keying may reach this computer's MIDI.
+    pub fn uses_system_devices(&self) -> bool {
+        self.device_lists.system
     }
 
     /// Fixed device lists (tests).
     pub fn set_device_lists(&mut self, midi: Vec<MidiPort>) {
         self.device_lists.midi = DeviceList::fixed(midi);
+        self.device_lists.generation += 1;
+    }
+
+    /// Goes up each time a reading changed a device list: a frontend that
+    /// shows a device row builds it again from
+    /// [`settings_schema`](Self::settings_schema) when this has changed.
+    pub fn device_lists_generation(&self) -> u64 {
+        self.device_lists.generation
     }
 
     /// Asks for a new reading of the lists.
@@ -255,15 +288,18 @@ impl App {
     }
 
     /// Called from `tick_effects`: redraws after a reading that changed a
-    /// list; tells a reading that passed its limit, once.
+    /// list; tells a reading that passed its limit, once, and only while
+    /// the settings screen shows the row (otherwise the next change of the
+    /// row says it, so it is never said out of context).
     pub(crate) fn device_lists_tick(&mut self, now: Instant) -> Vec<Effect> {
         let mut effects = Vec::new();
         if self.device_lists.midi.take_changed() {
+            self.device_lists.generation += 1;
             effects.extend(self.settings_lists_changed());
             effects.push(Effect::Redraw);
         }
         if self.device_lists.midi.state(now) == ListRead::NoAnswer {
-            if !self.device_lists.midi_no_answer_told {
+            if !self.device_lists.midi_no_answer_told && self.settings_screen.is_some() {
                 self.device_lists.midi_no_answer_told = true;
                 let msg = self.no_answer_message();
                 self.tell(&msg);

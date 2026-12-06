@@ -549,6 +549,16 @@ impl StampClock {
     }
 }
 
+/// Set the first time this program lists or opens the system's MIDI
+/// inputs.
+static SYSTEM_REACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when this program has listed or opened the system's MIDI inputs.
+/// Tests check it stays false: no test may reach this computer's devices.
+pub fn system_reached() -> bool {
+    SYSTEM_REACHED.load(Ordering::SeqCst)
+}
+
 /// What an open input calls with each message: the driver's stamp in
 /// microseconds, and the bytes.
 pub type MessageHandler = Box<dyn FnMut(u64, &[u8]) + Send>;
@@ -610,6 +620,7 @@ impl MidiConnection for SystemConnection {
 #[cfg(feature = "cw-midi")]
 impl MidiSystem for SystemMidi {
     fn ports(&self) -> Result<Vec<MidiPort>, String> {
+        SYSTEM_REACHED.store(true, Ordering::SeqCst);
         let input = midir::MidiInput::new("textweaver").map_err(|e| e.to_string())?;
         Ok(Self::listed(&input).1)
     }
@@ -619,6 +630,7 @@ impl MidiSystem for SystemMidi {
         id: &str,
         mut on_message: MessageHandler,
     ) -> Result<Box<dyn MidiConnection>, OpenFailure> {
+        SYSTEM_REACHED.store(true, Ordering::SeqCst);
         let fail = |kind: FailureKind, text: String| OpenFailure { kind, text };
         let mut input = midir::MidiInput::new("textweaver")
             .map_err(|e| fail(FailureKind::Other, e.to_string()))?;
