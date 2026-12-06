@@ -307,7 +307,7 @@ phonemizer = "auto"
 
 ### [speech.cw]: Morse code
 
-The character speed, the effective (Farnsworth) speed, the tone, its level, prosigns for structure, and the characters on the status line. See [CW: reading in Morse code](cw.md#the-settings).
+The character speed, the effective (Farnsworth) speed, the tone, its level, prosigns for structure, and the characters on the status line, as well as the settings for keying with a key or paddle: the keyer, the sidetone, the keys and MIDI input, and the codes for typing. See [CW: reading in Morse code](cw.md#the-settings) and [Settings](settings.md#morse-code).
 
 ### [speech.espeak]: eSpeak NG
 
@@ -475,19 +475,19 @@ The dictionaries folder, `ibmtts-dictionaries`, must stay beside the programs to
 
 Speech plays on the system's default sound device unless you select another. To select one:
 
-1. Run `tw backends --devices`. It prints one line per connected device, its name first and its id last, such as "Headset, chosen by your settings. Id: wasapi:..." The default comes first.
-2. Copy the id into `[speech] output_device` in your settings, or set "Output device" in the settings screen.
+1. Open Settings (see [the settings screen](settings.md#the-settings-screen)) and choose "Output device" in Voice and speech. It is a list: the system's default first, then each sound device connected now, by name, with the system's default device marked as "NAME, the default". Choose the device you want. The list is read when Settings opens, and again after you change the row, so connect a device before you open Settings. While textweaver is still reading it, it says "Still reading the list of devices."
+2. Or run `tw backends --devices`, which prints one line per connected device, its name first and its id last, such as "Headset, chosen by your settings. Id: wasapi:..." The default comes first. Copy the id into `[speech] output_device` in your settings.
 
 ```toml
 [speech]
 output_device = "the id from tw backends --devices"
 ```
 
-The id is stable across restarts and reconnections. A change in the settings screen moves speech to the new device at once.
+The id is stable across restarts and reconnections. A change in the settings screen moves speech to the new device at once. A device you chose that is not connected stays in the list as "not connected, ID", so opening Settings does not lose the choice.
 
 When the chosen device is not connected, speech plays on the default, and `tw backends --devices` ends with a line that says so. When the device in use goes away, such as a headset unplugged or switched off, textweaver reopens the sound output immediately, on the chosen device if it has returned and otherwise on the current default, and reading continues from where it was.
 
-The setting applies to the engines whose audio textweaver plays itself: Eloquence, the Windows SAPI and OneCore voices, DECtalk, Piper, and eSpeak NG in its helper program. eSpeak NG inside textweaver, Speech Dispatcher, and the Apple voices play on the system's default device. The setting belongs to this computer and never syncs.
+The setting applies to the engines whose audio textweaver plays itself: Eloquence, the Windows SAPI and OneCore voices, DECtalk, Piper, and eSpeak NG in its helper program. eSpeak NG inside textweaver, Speech Dispatcher, and the Apple voices play on the system's default device. The sidetone you hear while keying Morse code plays on this device too, and follows it when it changes; see [the sidetone](cw.md#following-along-the-status-line-rsvp-and-the-sidetone). The setting belongs to this computer and never syncs.
 
 ## When the engine stops or goes silent
 
