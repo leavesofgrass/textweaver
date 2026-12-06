@@ -22,6 +22,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "AltGr arrives as Ctrl and Alt: these test typing, not commands",
     ),
     (
+        "cw_sources.rs",
+        "Modifiers::",
+        "Control as a Morse paddle and AltGr: keying's own keys, not commands",
+    ),
+    (
         "edit.rs",
         "KeyModifiers::CONTROL | KeyModifiers::SHIFT",
         "the terminal's own caret keys in edit mode, not a command",

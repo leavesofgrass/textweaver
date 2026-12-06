@@ -24,7 +24,7 @@ use textweaver_app::cw_source::{Input, KeyName};
 use textweaver_app::keymap::{ActionId, Platform};
 use textweaver_app::store::{CwKeys, Settings};
 use textweaver_app::{App, Command};
-use textweaver_xilem::cw_input::{self, Raw};
+use textweaver_xilem::cw_input::{self, CwInput, Raw};
 use textweaver_xilem::document::DocAction;
 use textweaver_xilem::gui::{self, DOC, PLAY};
 use textweaver_xilem::keys;
@@ -103,17 +103,23 @@ fn bracket(left: bool, down: bool) -> KeyboardEvent {
 }
 
 /// One key event, as the window sends it; returns what keying said.
-fn send_key(app: &mut App, h: &mut TestHarness<Root>, mut ev: KeyboardEvent) -> Raw {
-    send_key_at(app, h, &mut ev, Instant::now())
+fn send_key(
+    cw: &mut CwInput,
+    app: &mut App,
+    h: &mut TestHarness<Root>,
+    mut ev: KeyboardEvent,
+) -> Raw {
+    send_key_at(cw, app, h, &mut ev, Instant::now())
 }
 
 fn send_key_at(
+    cw: &mut CwInput,
     app: &mut App,
     h: &mut TestHarness<Root>,
     ev: &mut KeyboardEvent,
     at: Instant,
 ) -> Raw {
-    let raw = cw_input::key(app, Platform::current(), ev, at);
+    let raw = cw.key(app, Platform::current(), ev, at);
     match raw {
         Raw::Pass => {
             h.process_text_event(TextEvent::Keyboard(ev.clone()));
@@ -127,8 +133,14 @@ fn send_key_at(
 }
 
 /// One pointer event, as the window sends it.
-fn send_pointer(app: &mut App, h: &mut TestHarness<Root>, ev: PointerEvent, at: Instant) -> Raw {
-    let raw = cw_input::pointer(app, &ev, at);
+fn send_pointer(
+    cw: &mut CwInput,
+    app: &mut App,
+    h: &mut TestHarness<Root>,
+    ev: PointerEvent,
+    at: Instant,
+) -> Raw {
+    let raw = cw.pointer(app, &ev, at);
     if raw == Raw::Pass {
         h.process_pointer_event(ev);
     }
@@ -233,12 +245,19 @@ fn open_prompt(app: &App, h: &mut TestHarness<Root>) -> WidgetId {
 fn a_chosen_key_keys_with_the_focus_in_a_prompt() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let field = open_prompt(&app, &mut h);
     keying_on(&mut app);
-    assert_eq!(send_key(&mut app, &mut h, bracket(true, true)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, bracket(true, true)),
+        Raw::Taken
+    );
     assert!(app.cw_contact_closed(Input::Dit), "the dit closes");
-    assert_eq!(send_key(&mut app, &mut h, bracket(true, false)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, bracket(true, false)),
+        Raw::Taken
+    );
     assert!(!app.cw_contact_closed(Input::Dit), "the dit opens");
     let _ = h.redraw();
     assert_eq!(value(&h, field), "", "no bracket in the prompt's field");
@@ -249,7 +268,7 @@ fn a_chosen_key_keys_with_the_focus_in_a_prompt() {
         true,
         Modifiers::empty(),
     );
-    assert_eq!(send_key(&mut app, &mut h, a), Raw::Pass);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, a), Raw::Pass);
     let _ = h.redraw();
     assert_eq!(value(&h, field), "a");
 }
@@ -258,19 +277,23 @@ fn a_chosen_key_keys_with_the_focus_in_a_prompt() {
 fn a_chosen_key_reaches_no_widget_and_no_keymap() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let play = h.get_widget(PLAY).id();
     h.focus_on(Some(play));
     keying_on(&mut app);
     let _ = actions(&mut h);
-    assert_eq!(send_key(&mut app, &mut h, bracket(false, true)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, bracket(false, true)),
+        Raw::Taken
+    );
     assert!(app.cw_contact_closed(Input::Dah));
     // A repeat is taken too, and keys nothing more.
     let mut repeat = bracket(false, true);
     repeat.repeat = true;
-    assert_eq!(send_key(&mut app, &mut h, repeat), Raw::Taken);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, repeat), Raw::Taken);
     assert_eq!(
-        send_key(&mut app, &mut h, bracket(false, false)),
+        send_key(&mut cw, &mut app, &mut h, bracket(false, false)),
         Raw::Taken
     );
     assert!(!app.cw_contact_closed(Input::Dah));
@@ -280,7 +303,7 @@ fn a_chosen_key_reaches_no_widget_and_no_keymap() {
     );
     // A key that is not chosen reaches the keymap.
     let f5 = kev(Code::F5, Key::Named(NamedKey::F5), true, Modifiers::empty());
-    assert_eq!(send_key(&mut app, &mut h, f5), Raw::Pass);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, f5), Raw::Pass);
     assert!(has_key_action(&actions(&mut h)), "F5 reaches the keymap");
 }
 
@@ -308,6 +331,7 @@ fn the_keying_chord_is_never_a_contact_and_works_in_a_dialog() {
         s.speech.cw.keys_preset = CwKeys::Custom;
         s.speech.cw.keys_dit = name.clone();
     });
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let _ = open_prompt(&app, &mut h);
     keying_on(&mut app);
@@ -320,13 +344,16 @@ fn the_keying_chord_is_never_a_contact_and_works_in_a_dialog() {
         )
     };
     // The key alone keys.
-    assert_eq!(send_key(&mut app, &mut h, plain(true)), Raw::Taken);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, plain(true)), Raw::Taken);
     assert!(app.cw_contact_closed(Input::Dit));
-    assert_eq!(send_key(&mut app, &mut h, plain(false)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, plain(false)),
+        Raw::Taken
+    );
     // The keying command's chord runs the command, from inside a dialog,
     // and closes no contact.
     let mut ev = chord_ev.clone();
-    let raw = cw_input::key(&mut app, platform, &mut ev, Instant::now());
+    let raw = cw.key(&mut app, platform, &mut ev, Instant::now());
     assert_eq!(raw, Raw::Command(ActionId::CwKeying));
     assert!(
         !app.cw_contact_closed(Input::Dit),
@@ -336,10 +363,219 @@ fn the_keying_chord_is_never_a_contact_and_works_in_a_dialog() {
     assert!(!app.cw_keying_active(), "the chord turned keying off");
 }
 
-// A Control paddle that is not a modifier, and AltGr, press Control as
-// a paddle or a layout's AltGr, not as a command's chord. The project's
-// check that tests ask the keymap for chords scans this folder, so those
-// two tests are unit tests in `src/cw_input.rs`.
+/// Left Control's own press or release, as the platform reports it: a
+/// paddle or a key adapter's contact, not a command's chord. Its press
+/// carries Control.
+fn left_control(down: bool) -> KeyboardEvent {
+    let m = if down {
+        Modifiers::CONTROL
+    } else {
+        Modifiers::empty()
+    };
+    kev(Code::ControlLeft, Key::Named(NamedKey::Control), down, m)
+}
+
+/// Left Control goes down as the dit and keys. On Windows the press
+/// waits for AltGr's Right Alt; the window gives it after the wait.
+fn paddle_down(cw: &mut CwInput, app: &mut App, h: &mut TestHarness<Root>) {
+    assert_eq!(send_key(cw, app, h, left_control(true)), Raw::Taken);
+    cw.give_held(app);
+    assert!(app.cw_contact_closed(Input::Dit), "the paddle keys");
+}
+
+/// The keymap's chord for `action` with Control in it, pressed here, its
+/// key's place named; `None` where the platform binds it without Control
+/// (macOS).
+fn control_chord(app: &App, action: ActionId) -> Option<KeyboardEvent> {
+    let platform = Platform::current();
+    let mut ev = app
+        .keymap()
+        .chords_for(action)
+        .into_iter()
+        .map(|c| keys::press(&c, platform))
+        .find(|e| e.modifiers.ctrl())?;
+    if let Key::Character(c) = &ev.key {
+        ev.code = Code::from_str(&format!("Key{}", c.to_uppercase())).unwrap_or(ev.code);
+    }
+    Some(ev)
+}
+
+/// A chord pressed with a Control paddle down keeps its Control, does
+/// what it does with keying off, types nothing and opens the paddle.
+fn a_chord_with_a_paddle_runs(action: ActionId) {
+    let dir = tempfile::tempdir().unwrap();
+    let platform = Platform::current();
+    let mut app = app(dir.path());
+    let mut cw = CwInput::new();
+    let Some(chord) = control_chord(&app, action) else {
+        return;
+    };
+    // The keymap hears it.
+    let mut h = window(&app);
+    let play = h.get_widget(PLAY).id();
+    h.focus_on(Some(play));
+    keying_on(&mut app);
+    paddle_down(&mut cw, &mut app, &mut h);
+    let _ = actions(&mut h);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, chord.clone()),
+        Raw::Pass
+    );
+    assert!(
+        !app.cw_contact_closed(Input::Dit),
+        "the paddle opens at once"
+    );
+    let heard: Vec<KeyboardEvent> = actions(&mut h)
+        .iter()
+        .filter_map(|a| a.downcast_ref::<KeyAction>().map(|k| k.0.clone()))
+        .collect();
+    let k = heard.last().expect("the chord reaches the keymap");
+    assert!(k.modifiers.ctrl(), "Control is kept");
+    let c = keys::chord(k, platform).expect("a chord");
+    let layer = app.mode().layer();
+    if action != ActionId::Paste {
+        assert_eq!(app.keymap().lookup(&c, layer), Some(action), "{c}");
+    }
+    // Control's own release is keying's, and nothing stays closed.
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, left_control(false)),
+        Raw::Taken
+    );
+    assert!(!app.cw_contact_closed(Input::Dit));
+
+    // In the document in edit mode it types no letter, and the edit
+    // keymap runs the command.
+    let _ = app.dispatch(Command::Action(ActionId::ToggleEditMode));
+    assert!(app.is_editing(), "edit mode is on");
+    let mut h = window(&app);
+    let doc = h.get_widget(DOC).id();
+    h.focus_on(Some(doc));
+    paddle_down(&mut cw, &mut app, &mut h);
+    let _ = actions(&mut h);
+    let mut ev = chord.clone();
+    let raw = cw.key(&mut app, platform, &mut ev, Instant::now());
+    assert_eq!(raw, Raw::Pass);
+    assert!(ev.modifiers.ctrl(), "Control is kept");
+    assert!(!app.cw_contact_closed(Input::Dit));
+    // As the window does: the plain paste chord reads the clipboard,
+    // any other key goes to the widgets.
+    let paste = matches!(&ev.key, Key::Character(v) if v.eq_ignore_ascii_case("v"))
+        && !ev.modifiers.shift()
+        && !ev.modifiers.alt();
+    if paste {
+        h.process_text_event(TextEvent::ClipboardPaste("Ada".into()));
+    } else {
+        h.process_text_event(TextEvent::Keyboard(ev.clone()));
+    }
+    let all = actions(&mut h);
+    let typed: Vec<String> = all
+        .iter()
+        .filter_map(|a| match a.downcast_ref::<DocAction>() {
+            Some(DocAction::Typed(t)) => Some(t.clone()),
+            Some(DocAction::Paste(t)) => Some(format!("paste {t}")),
+            _ => None,
+        })
+        .collect();
+    let want: Vec<String> = if paste {
+        vec!["paste Ada".into()]
+    } else {
+        vec![]
+    };
+    assert_eq!(typed, want, "no letter is typed");
+    if !paste {
+        let c = keys::chord(&ev, platform).expect("a chord");
+        let layer = app.mode().layer();
+        assert_eq!(app.keymap().lookup(&c, layer), Some(action), "{c}");
+        assert!(has_key_action(&all), "the chord reaches the keymap");
+    }
+}
+
+#[test]
+fn ctrl_s_saves_with_a_control_paddle_down() {
+    a_chord_with_a_paddle_runs(ActionId::Save);
+}
+
+#[test]
+fn ctrl_q_quits_with_a_control_paddle_down() {
+    a_chord_with_a_paddle_runs(ActionId::Quit);
+}
+
+#[test]
+fn ctrl_v_pastes_with_a_control_paddle_down() {
+    a_chord_with_a_paddle_runs(ActionId::Paste);
+}
+
+/// The keying command's chord turns keying off with a Control paddle
+/// down, which adds Control to it.
+#[test]
+fn the_keying_chord_works_with_a_control_paddle_down() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut cw = CwInput::new();
+    let mut h = window(&app);
+    let _ = open_prompt(&app, &mut h);
+    let chord = app
+        .keymap()
+        .chords_for(ActionId::CwKeying)
+        .into_iter()
+        .next()
+        .expect("the keying command has a key");
+    let mut ev = keys::press(&chord, Platform::current());
+    ev.modifiers.insert(Modifiers::CONTROL);
+    keying_on(&mut app);
+    paddle_down(&mut cw, &mut app, &mut h);
+    let raw = send_key(&mut cw, &mut app, &mut h, ev);
+    assert_eq!(raw, Raw::Command(ActionId::CwKeying));
+    assert!(!app.cw_keying_active(), "the chord turned keying off");
+    assert!(!app.cw_contact_closed(Input::Dit));
+}
+
+/// AltGr arrives on Windows as Left Control, then Right Alt, then the
+/// character: no element is keyed, the character keeps its modifiers,
+/// and Left Control's release is handed on (R56).
+#[test]
+fn altgr_types_and_keys_no_element() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut cw = CwInput::new();
+    keying_on(&mut app);
+    let win = Platform::Windows;
+    let t0 = Instant::now();
+    let mut ctrl = left_control(true);
+    assert_eq!(cw.key(&mut app, win, &mut ctrl, t0), Raw::Taken);
+    assert!(cw.holding(), "Left Control waits for Right Alt");
+    assert!(!app.cw_contact_closed(Input::Dit), "nothing keys yet");
+    let both = Modifiers::CONTROL | Modifiers::ALT;
+    let mut alt = kev(Code::AltRight, Key::Named(NamedKey::AltGraph), true, both);
+    assert_eq!(cw.key(&mut app, win, &mut alt, t0), Raw::Pass);
+    assert!(!cw.holding());
+    let mut at_sign = kev(Code::KeyQ, Key::Character("@".into()), true, both);
+    assert_eq!(cw.key(&mut app, win, &mut at_sign, t0), Raw::Pass);
+    assert_eq!(at_sign.modifiers, both, "AltGr's character keeps both");
+    let mut up = left_control(false);
+    let t1 = t0 + Duration::from_millis(30);
+    assert_eq!(cw.key(&mut app, win, &mut up, t1), Raw::Pass, "handed on");
+    // No element was keyed, then or later.
+    let _ = app.tick(t1 + Duration::from_millis(500));
+    let state = app.cw_key_state().expect("keying is on");
+    assert!(!state.tone_on, "no tone");
+    assert_eq!(state.last_tone_end_ms, None, "no element was keyed");
+    assert!(!app.cw_contact_closed(Input::Dit));
+
+    // The same press with no Right Alt keys a dit when the wait is over.
+    let t2 = t1 + Duration::from_secs(1);
+    let mut ctrl = left_control(true);
+    assert_eq!(cw.key(&mut app, win, &mut ctrl, t2), Raw::Taken);
+    cw.give_held(&mut app);
+    assert!(app.cw_contact_closed(Input::Dit), "a paddle keys");
+    // Right Alt after the wait: Left Control stops keying, and its
+    // release is handed on.
+    let mut alt = kev(Code::AltRight, Key::Named(NamedKey::AltGraph), true, both);
+    assert_eq!(cw.key(&mut app, win, &mut alt, t2), Raw::Pass);
+    assert!(!app.cw_contact_closed(Input::Dit));
+    let mut up = left_control(false);
+    assert_eq!(cw.key(&mut app, win, &mut up, t2), Raw::Pass);
+}
 
 #[test]
 fn a_release_after_keying_off_presses_no_button() {
@@ -354,11 +590,15 @@ fn a_release_after_keying_off_presses_no_button() {
     };
     // First: an orphan Space key-up does press the focused button.
     let mut app0 = app(dir.path());
+    let mut cw = CwInput::new();
     let mut h0 = window(&app0);
     let play = h0.get_widget(PLAY).id();
     h0.focus_on(Some(play));
     let _ = actions(&mut h0);
-    assert_eq!(send_key(&mut app0, &mut h0, space(false)), Raw::Pass);
+    assert_eq!(
+        send_key(&mut cw, &mut app0, &mut h0, space(false)),
+        Raw::Pass
+    );
     assert!(has_pressed(&actions(&mut h0)), "a key-up presses Play");
     drop(app0);
 
@@ -372,11 +612,14 @@ fn a_release_after_keying_off_presses_no_button() {
     h.focus_on(Some(play));
     keying_on(&mut app);
     let _ = actions(&mut h);
-    assert_eq!(send_key(&mut app, &mut h, space(true)), Raw::Taken);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, space(true)), Raw::Taken);
     let _ = app.dispatch(Command::Action(ActionId::CwKeying));
     assert!(!app.cw_keying_active());
     assert!(!app.cw_contact_closed(Input::Dit));
-    assert_eq!(send_key(&mut app, &mut h, space(false)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, space(false)),
+        Raw::Taken
+    );
     assert!(!has_pressed(&actions(&mut h)), "Play was not pressed");
 }
 
@@ -384,20 +627,30 @@ fn a_release_after_keying_off_presses_no_button() {
 fn window_focus_loss_opens_held_keys() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     keying_on(&mut app);
     let at = centre(&h, h.get_widget(DOC).id());
     let now = Instant::now();
-    assert_eq!(send_key(&mut app, &mut h, bracket(false, true)), Raw::Taken);
+    assert_eq!(
+        send_key(&mut cw, &mut app, &mut h, bracket(false, true)),
+        Raw::Taken
+    );
     let left = PointerButton::Primary;
-    let raw = send_pointer(&mut app, &mut h, mouse(left, true, at, &[left]), now);
+    let raw = send_pointer(
+        &mut cw,
+        &mut app,
+        &mut h,
+        mouse(left, true, at, &[left]),
+        now,
+    );
     assert_eq!(raw, Raw::Taken);
     assert!(app.cw_contact_closed(Input::Dah) && app.cw_contact_closed(Input::Dit));
-    cw_input::focus(&mut app, false, now);
+    cw.focus(&mut app, false, now);
     assert!(!app.cw_contact_closed(Input::Dah), "the key's dah opens");
     assert!(!app.cw_contact_closed(Input::Dit), "the button's dit opens");
     // Focus coming back changes nothing.
-    cw_input::focus(&mut app, true, now);
+    cw.focus(&mut app, true, now);
     assert!(!app.cw_contact_closed(Input::Dah));
 }
 
@@ -405,6 +658,7 @@ fn window_focus_loss_opens_held_keys() {
 fn mouse_buttons_key_and_do_not_move_the_caret() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let play = h.get_widget(PLAY).id();
     let doc = h.get_widget(DOC).id();
@@ -414,11 +668,17 @@ fn mouse_buttons_key_and_do_not_move_the_caret() {
     h.focus_on(Some(play));
     let left = PointerButton::Primary;
     assert_eq!(
-        send_pointer(&mut app, &mut h, mouse(left, true, at, &[left]), now),
+        send_pointer(
+            &mut cw,
+            &mut app,
+            &mut h,
+            mouse(left, true, at, &[left]),
+            now
+        ),
         Raw::Pass
     );
     assert_eq!(
-        send_pointer(&mut app, &mut h, mouse(left, false, at, &[]), now),
+        send_pointer(&mut cw, &mut app, &mut h, mouse(left, false, at, &[]), now),
         Raw::Pass
     );
     assert_eq!(
@@ -437,12 +697,12 @@ fn mouse_buttons_key_and_do_not_move_the_caret() {
         (PointerButton::Auxiliary, Input::Straight),
     ] {
         assert_eq!(
-            send_pointer(&mut app, &mut h, mouse(b, true, at, &[b]), now),
+            send_pointer(&mut cw, &mut app, &mut h, mouse(b, true, at, &[b]), now),
             Raw::Taken
         );
         assert!(app.cw_contact_closed(input), "{b:?} closes {input:?}");
         assert_eq!(
-            send_pointer(&mut app, &mut h, mouse(b, false, at, &[]), now),
+            send_pointer(&mut cw, &mut app, &mut h, mouse(b, false, at, &[]), now),
             Raw::Taken
         );
         assert!(!app.cw_contact_closed(input), "{b:?} opens {input:?}");
@@ -465,14 +725,21 @@ fn mouse_buttons_key_and_do_not_move_the_caret() {
 fn the_right_button_opens_no_menu_while_it_keys() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let at = centre(&h, h.get_widget(DOC).id());
     let now = Instant::now();
     let right = PointerButton::Secondary;
     // Keying off: the right button asks for the context menu.
     let _ = actions(&mut h);
-    let _ = send_pointer(&mut app, &mut h, mouse(right, true, at, &[right]), now);
-    let _ = send_pointer(&mut app, &mut h, mouse(right, false, at, &[]), now);
+    let _ = send_pointer(
+        &mut cw,
+        &mut app,
+        &mut h,
+        mouse(right, true, at, &[right]),
+        now,
+    );
+    let _ = send_pointer(&mut cw, &mut app, &mut h, mouse(right, false, at, &[]), now);
     let menu = |all: &[ErasedAction]| {
         all.iter().any(|a| {
             matches!(
@@ -484,11 +751,17 @@ fn the_right_button_opens_no_menu_while_it_keys() {
     assert!(menu(&actions(&mut h)), "a plain right-click opens the menu");
     keying_on(&mut app);
     assert_eq!(
-        send_pointer(&mut app, &mut h, mouse(right, true, at, &[right]), now),
+        send_pointer(
+            &mut cw,
+            &mut app,
+            &mut h,
+            mouse(right, true, at, &[right]),
+            now
+        ),
         Raw::Taken
     );
     assert_eq!(
-        send_pointer(&mut app, &mut h, mouse(right, false, at, &[]), now),
+        send_pointer(&mut cw, &mut app, &mut h, mouse(right, false, at, &[]), now),
         Raw::Taken
     );
     assert!(!menu(&actions(&mut h)), "no menu while the button keys");
@@ -498,12 +771,19 @@ fn the_right_button_opens_no_menu_while_it_keys() {
 fn a_move_without_the_button_opens_the_contact() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let at = centre(&h, h.get_widget(DOC).id());
     let now = Instant::now();
     keying_on(&mut app);
     let left = PointerButton::Primary;
-    let _ = send_pointer(&mut app, &mut h, mouse(left, true, at, &[left]), now);
+    let _ = send_pointer(
+        &mut cw,
+        &mut app,
+        &mut h,
+        mouse(left, true, at, &[left]),
+        now,
+    );
     assert!(app.cw_contact_closed(Input::Dit));
     // A move with the button still down changes nothing.
     let mv = |held: &[PointerButton]| {
@@ -514,10 +794,16 @@ fn a_move_without_the_button_opens_the_contact() {
             predicted: vec![],
         })
     };
-    assert_eq!(send_pointer(&mut app, &mut h, mv(&[left]), now), Raw::Pass);
+    assert_eq!(
+        send_pointer(&mut cw, &mut app, &mut h, mv(&[left]), now),
+        Raw::Pass
+    );
     assert!(app.cw_contact_closed(Input::Dit));
     // The button came up where the window did not hear it.
-    assert_eq!(send_pointer(&mut app, &mut h, mv(&[]), now), Raw::Pass);
+    assert_eq!(
+        send_pointer(&mut cw, &mut app, &mut h, mv(&[]), now),
+        Raw::Pass
+    );
     assert!(!app.cw_contact_closed(Input::Dit), "the move opens the dit");
 }
 
@@ -525,17 +811,18 @@ fn a_move_without_the_button_opens_the_contact() {
 fn other_buttons_and_the_wheel_pass() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     let at = centre(&h, h.get_widget(DOC).id());
     let now = Instant::now();
     keying_on(&mut app);
     let x1 = PointerButton::X1;
     assert_eq!(
-        cw_input::pointer(&mut app, &mouse(x1, true, at, &[x1]), now),
+        cw.pointer(&mut app, &mouse(x1, true, at, &[x1]), now),
         Raw::Pass
     );
     assert_eq!(
-        cw_input::pointer(&mut app, &mouse(x1, false, at, &[]), now),
+        cw.pointer(&mut app, &mouse(x1, false, at, &[]), now),
         Raw::Pass
     );
     let wheel = PointerEvent::Scroll(PointerScrollEvent {
@@ -543,7 +830,7 @@ fn other_buttons_and_the_wheel_pass() {
         delta: ScrollDelta::PixelDelta(PhysicalPosition::new(0.0, -40.0)),
         state: state_at(at, &[]),
     });
-    assert_eq!(cw_input::pointer(&mut app, &wheel, now), Raw::Pass);
+    assert_eq!(cw.pointer(&mut app, &wheel, now), Raw::Pass);
     // Touch and pen are not Morse keys.
     let left = PointerButton::Primary;
     for kind in [PointerType::Touch, PointerType::Pen] {
@@ -552,16 +839,12 @@ fn other_buttons_and_the_wheel_pass() {
             ..PRIMARY_MOUSE
         };
         let down = button(info, left, true, at, &[left]);
-        assert_eq!(
-            cw_input::pointer(&mut app, &down, now),
-            Raw::Pass,
-            "{kind:?}"
-        );
+        assert_eq!(cw.pointer(&mut app, &down, now), Raw::Pass, "{kind:?}");
     }
     assert!(!app.cw_contact_closed(Input::Dit));
     assert!(!app.cw_contact_closed(Input::Dah));
     assert!(!app.cw_contact_closed(Input::Straight));
-    let _ = send_pointer(&mut app, &mut h, wheel, now);
+    let _ = send_pointer(&mut cw, &mut app, &mut h, wheel, now);
 }
 
 #[test]
@@ -578,21 +861,38 @@ fn every_key_name_is_a_code_name() {
 fn composition_is_never_taken() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
+    let mut cw = CwInput::new();
+    let mut h = window(&app);
+    let composing = || {
+        let mut ev = bracket(true, true);
+        ev.is_composing = true;
+        ev
+    };
+    // Keying off: what the field makes of a composing key.
+    let field = open_prompt(&app, &mut h);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, composing()), Raw::Pass);
+    let _ = h.redraw();
+    let off = value(&h, field);
+    // Keying on: the same, and no contact.
     let mut h = window(&app);
     let field = open_prompt(&app, &mut h);
     keying_on(&mut app);
-    let mut ev = bracket(true, true);
-    ev.is_composing = true;
-    let raw = cw_input::key(&mut app, Platform::current(), &mut ev, Instant::now());
+    let raw = send_key(&mut cw, &mut app, &mut h, composing());
     assert_eq!(raw, Raw::Pass, "a composing key reaches the field");
     assert!(!app.cw_contact_closed(Input::Dit));
-    let _ = field;
+    let _ = h.redraw();
+    assert_eq!(
+        value(&h, field),
+        off,
+        "the field hears it as with keying off"
+    );
 }
 
 #[test]
 fn the_window_declares_what_it_routes() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     keying_on(&mut app);
     let now = app.cw_keying_now();
     assert!(now.contains("Control, brackets"), "{now:?}");
@@ -612,7 +912,7 @@ fn the_window_declares_what_it_routes() {
         true,
         Modifiers::empty(),
     );
-    assert_eq!(send_key(&mut app, &mut h, z), Raw::Taken);
+    assert_eq!(send_key(&mut cw, &mut app, &mut h, z), Raw::Taken);
     assert!(app.cw_contact_closed(Input::Dit));
 }
 
@@ -622,11 +922,15 @@ fn the_window_declares_what_it_routes() {
 fn a_key_whose_release_was_lost_keys_on_its_next_press() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(dir.path(), |s| s.speech.cw.mouse_keying = true);
+    let mut cw = CwInput::new();
     let mut h = window(&app);
     keying_on(&mut app);
     let t0 = Instant::now();
     let mut press = bracket(true, true);
-    assert_eq!(send_key_at(&mut app, &mut h, &mut press, t0), Raw::Taken);
+    assert_eq!(
+        send_key_at(&mut cw, &mut app, &mut h, &mut press, t0),
+        Raw::Taken
+    );
     assert!(app.cw_contact_closed(Input::Dit));
     // No release. The hold is cut after 10 seconds.
     let _ = app.tick(t0 + Duration::from_secs(11));
@@ -634,18 +938,30 @@ fn a_key_whose_release_was_lost_keys_on_its_next_press() {
     // The next press keys afresh, and its release opens the dit.
     let mut again = bracket(true, true);
     let t1 = t0 + Duration::from_secs(12);
-    assert_eq!(send_key_at(&mut app, &mut h, &mut again, t1), Raw::Taken);
+    assert_eq!(
+        send_key_at(&mut cw, &mut app, &mut h, &mut again, t1),
+        Raw::Taken
+    );
     assert!(app.cw_contact_closed(Input::Dit), "the fresh press keys");
     let mut up = bracket(true, false);
     let t2 = t1 + Duration::from_millis(80);
-    assert_eq!(send_key_at(&mut app, &mut h, &mut up, t2), Raw::Taken);
+    assert_eq!(
+        send_key_at(&mut cw, &mut app, &mut h, &mut up, t2),
+        Raw::Taken
+    );
     assert!(!app.cw_contact_closed(Input::Dit));
 
     // The same for a mouse button whose release was lost.
     let at = centre(&h, h.get_widget(DOC).id());
     let left = PointerButton::Primary;
     let t3 = t2 + Duration::from_secs(1);
-    let _ = send_pointer(&mut app, &mut h, mouse(left, true, at, &[left]), t3);
+    let _ = send_pointer(
+        &mut cw,
+        &mut app,
+        &mut h,
+        mouse(left, true, at, &[left]),
+        t3,
+    );
     assert!(app.cw_contact_closed(Input::Dit));
     let _ = app.tick(t3 + Duration::from_secs(11));
     assert!(
@@ -653,10 +969,16 @@ fn a_key_whose_release_was_lost_keys_on_its_next_press() {
         "the button's hold was cut"
     );
     let t4 = t3 + Duration::from_secs(12);
-    let raw = send_pointer(&mut app, &mut h, mouse(left, true, at, &[left]), t4);
+    let raw = send_pointer(
+        &mut cw,
+        &mut app,
+        &mut h,
+        mouse(left, true, at, &[left]),
+        t4,
+    );
     assert_eq!(raw, Raw::Taken);
     assert!(app.cw_contact_closed(Input::Dit), "the fresh click keys");
-    let _ = send_pointer(&mut app, &mut h, mouse(left, false, at, &[]), t4);
+    let _ = send_pointer(&mut cw, &mut app, &mut h, mouse(left, false, at, &[]), t4);
     assert!(!app.cw_contact_closed(Input::Dit));
 }
 
