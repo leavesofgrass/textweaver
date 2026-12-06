@@ -108,10 +108,15 @@ fn skipped(a: ActionId) -> bool {
 }
 
 /// Lists where a letter is a Morse key press, not a jump: the guided key
-/// setup (beta 7 setup spec, R25). A letter there never moves the focus,
-/// and in the chooser it says nothing, by design.
+/// setup (beta 7 setup spec, R25). A letter there never moves the focus.
 fn letters_are_keys(a: ActionId) -> bool {
     matches!(a, ActionId::CwSetupKey | ActionId::CwChooseInput)
+}
+
+/// Of those, the lists that still answer a letter in words (R25): the
+/// find list does; the chooser says nothing, by design.
+fn letter_answered(a: ActionId) -> bool {
+    a == ActionId::CwSetupKey
 }
 
 /// "k of n" as the list says it, first or (in the file browser) last.
@@ -256,10 +261,14 @@ fn sweep() -> Vec<String> {
             let heard = said.since(at);
             if letters_are_keys(a) {
                 // The setup lists: a letter never works the list (its
-                // R25); the focus stays and the list stays open.
+                // R25); the focus stays and the list stays open. Only the
+                // jump is dropped: the find list still answers a letter.
                 let now = app.list_model().map(|l| (l.selected, l.title.clone()));
                 if now != before.map(|s| (s, title.clone())) {
                     fail(format!("letter {c} worked the list: {now:?}"));
+                }
+                if letter_answered(a) && heard.iter().all(|l| l.trim().is_empty()) {
+                    fail(format!("letter {c} says nothing"));
                 }
             } else {
                 match app.list_model() {
