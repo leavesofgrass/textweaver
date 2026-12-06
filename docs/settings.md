@@ -21,28 +21,30 @@ Settings are grouped by task, in short sections, in the same order in the termin
 7. Highlight.
 8. Math.
 9. Braille.
-10. Morse code: its sound, and keying.
-11. Morse practice.
-12. Display.
-13. Colors.
-14. Spacing, font and ruler.
-15. Word aids: bionic reading, syllables, and difficult words.
-16. Word by word (RSVP).
-17. Editing, with the preview.
-18. Library and study tools.
-19. Dictation.
-20. Keyboard and language.
-21. Toolbars and panels (the graphical version's bars).
-22. Export.
-23. Live documents.
-24. Sync.
-25. Updates and components.
+10. Morse code: the sound of Morse code, the keyer, the decoder, and the sidetone.
+11. Morse code: keys: every way to key, and "Keying now", which says what keys at this moment.
+12. Morse code: typing: where keyed text goes, and the codes for editing.
+13. Morse practice.
+14. Display.
+15. Colors.
+16. Spacing, font and ruler.
+17. Word aids: bionic reading, syllables, and difficult words.
+18. Word by word (RSVP).
+19. Editing, with the preview.
+20. Library and study tools.
+21. Dictation.
+22. Keyboard and language.
+23. Toolbars and panels (the graphical version's bars).
+24. Export.
+25. Live documents.
+26. Sync.
+27. Updates and components.
 
 A section lists only the settings that apply now. Voice and speech follows the speech engine: with a speaking voice it lists the voice, rate, and pitch, and the options of that engine only (Eloquence's dictionaries and library only while Eloquence is the engine, for example); with CW, it lists the Morse code speeds, tone, and prosigns instead of a voice. Settings for another system are not listed: OneCore voices appear only on Windows, and the Apple speech engine only on macOS. Nothing is lost: All settings, the last item, lists every setting, and a search finds every setting. A setting that does not apply now says why after its value, such as "Eloquence library: not set. Applies when Eloquence is the speech engine." It can still be changed, and the change says the same.
 
 In the terminal reader:
 
-- The screen opens on the list of sections, each with its number of settings, such as "Morse practice, 4 settings". The five settings changed most recently come first, each announced as "recently changed", so a setting under adjustment is one key away. All settings is the last item.
+- The screen opens on the list of sections, each with its number of settings, such as "Dictation, 3 settings". The five settings changed most recently come first, each announced as "recently changed", so a setting under adjustment is one key away. All settings is the last item.
 - Enter or Right opens a section, and Escape goes back to the list of sections, on the section you left.
 - Typing searches every setting, from the list of sections or from inside a section: "rate" keeps the settings with "rate" in their name, section, or help, and Backspace removes a letter.
 - Up and Down move from setting to setting.
@@ -212,7 +214,7 @@ The speech engine, and the settings of the engine in use. On the settings screen
 - `speech.speed_presets`: Named rates for F8, which cycles through them. The defaults are `skim = 350`, `normal = 265`, `study = 200`, and `slow = 150`. Importing this table replaces all of it.
 - `speech.voices_by_language`: The voice to use for each interface language, by language tag, such as `es = "eci:es"`. When `[interface] language` changes to a language listed here, its voice is used. A language not listed keeps the current voice if it speaks the language, else takes the engine's voice for it (one whose name contains `prefer_voice` first, so Eloquence when you have it). Empty by default. `tw voices` lists the voice ids.
 - `speech.voice_params`: The rate and pitch each voice was last used at, so choosing a voice again brings them back. textweaver writes this table whenever the voice changes, so it needs no manual editing. Each entry is keyed by engine and voice, such as `"sapi:David" = { rate = 310, pitch = -1 }`.
-- `speech.output_device`, not set by default: the sound device speech plays on, by the id `tw backends --devices` prints. Unset, or when that device is not connected, speech plays on the system's default. The [speech guide](speech.md#choose-the-sound-device) has the steps.
+- `speech.output_device`, not set by default: the sound device speech plays on, by the id `tw backends --devices` prints. On the settings screens, Output device is a list of choices: the system's default first, then each sound device connected now, named, with the default one marked as such ("NAME, the default"). A device you chose that is not connected now stays in the list as "not connected, ID", so the choice is not lost. Unset, or when that device is not connected, speech plays on the system's default. The sound that you hear while keying Morse code, the sidetone, follows this setting. It stays on this computer. The [speech guide](speech.md#choose-the-sound-device) has the steps.
 
 The environment variables `TEXTWEAVER_ECI_LIBRARY`, `TEXTWEAVER_ECI_DICTIONARIES`, and `TEXTWEAVER_ECI_CODE_FACTORY` win over the Eloquence settings. A change to an engine's own settings (`[speech.eci]`, `[speech.dectalk]`, `[speech.espeak]`, or `[speech.piper]`) takes effect when speech restarts.
 
@@ -321,24 +323,51 @@ Braille output and input: BRF files written and read, math braille on the displa
 
 ### Morse code
 
-The sound of Morse code and keying with a key or paddle. See [CW: reading in Morse code](cw.md) and [CW keying](cw.md#key-morse-code-into-a-document). The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead. The keyer runs at the character speed `speech.cw.wpm`.
+The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has four sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), and [Morse practice](#morse-practice). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
 
 - `speech.cw.wpm`, default `20`: the character speed, 5 to 50 words per minute. While CW is the engine, the rate keys change it by one, and `effective_wpm` with it in proportion.
 - `speech.cw.effective_wpm`, default `10`: the effective (Farnsworth) speed, 5 to 50 words per minute. The gaps between characters and words stretch so the text goes at this speed; at or above `wpm`, the spacing is standard.
 - `speech.cw.tone_hz`, default `600`: the pitch of sent Morse code, 200 to 1500 hertz. The pitch keys move it by semitones. The keying sidetone has its own pitch, `speech.cw.sidetone_hz`.
 - `speech.cw.volume`, default `50`: the tone's level, 0 to 100 percent of full scale, before the speech volume.
-- `speech.cw.keyer`, default `"iambic_b"`: how a paddle's contacts become dits and dahs. `"iambic_b"` is iambic mode B, `"iambic_a"` iambic mode A, both with dot and dash memory; `"straight"` keys the tone from either contact, as a straight key. The keyer runs at the character speed `wpm`.
-- `speech.cw.swap_paddles`, default `false`: swap dit and dah, from MIDI and from keyboard adapters, for a paddle used with the other hand.
+- `speech.cw.keyer`, default `"iambic_b"`: how a paddle's contacts become dits and dahs. The six types are `"iambic_b"`, `"iambic_a"`, `"ultimatic"`, `"single_lever"`, `"bug"` and `"straight"`, which keys the tone from either contact, as a straight key. [The keyer and your speed](cw.md#the-keyer-and-your-speed) describes each.
+- `speech.cw.keying_follows`, default `true`: the keyer runs at the character speed `wpm`. Off, it runs at `speech.cw.keying_wpm`, default `20`, 5 to 60 words per minute, so you can key at one speed and listen at another.
+- `speech.cw.keyer_memory`, default `true`: dot and dash memory. A paddle tapped while an element or the silence after it sounds is sent next.
+- `speech.cw.keyer_weight`, default `50`, 25 to 75 percent: how much of a dit and the silence after it is tone.
+- `speech.cw.auto_space`, default `true`: a silence as long as `speech.cw.word_gap` types a space. `speech.cw.word_gap`, default `5`, 4 to 20 units, is how long that silence is.
+- `speech.cw.swap_paddles`, default `false`: swap dit and dah, for every kind of key: MIDI, keyboard keys and the left and right mouse buttons. A straight key is never moved.
 - `speech.cw.sidetone`, default `true`: play a tone, at `sidetone_hz` and `volume`, while the key is down.
 - `speech.cw.sidetone_hz`, default `600`: the sidetone's pitch, 200 to 1500 hertz, apart from `tone_hz`. Both are 600 by default; changing one leaves the other as it is.
+- `speech.cw.sidetone_low_delay`, default `true`: ask the sound device for a smaller buffer, so the tone follows the key sooner. Turn it off if the sidetone crackles. It applies the next time keying turns on. The sidetone plays on the sound device chosen in Output device (see [Voice and speech](#voice-and-speech)) and follows it when it changes.
+
+A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off, and its low delay, applies the next time keying is turned on. The speeds, the tone, the keyer and decoder options and the sidetone sync between computers, except `sidetone_low_delay`, which belongs to this computer's sound device.
+
+### Morse code: keys
+
+Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in the Tools menu and the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
+
+- `speech.cw.keys_preset`, default `"control_and_brackets"`: the keyboard keys that act as a Morse key while keying is on. The values are `"control_and_brackets"`, `"control"`, `"brackets"`, `"custom"` and `"off"`. See [Keyboard keys](cw.md#keyboard-keys).
+- `speech.cw.keys_dit`, `speech.cw.keys_dah` and `speech.cw.keys_straight`: with `"custom"`, the one physical key that keys each contact, by its standard name, such as `KeyZ` or `Space`. The name follows the key's place on a United States keyboard. The defaults are the left bracket, the right bracket and none.
+- `speech.cw.mouse_keying`, default `false`: the mouse buttons key while keying is on: left is dit, right is dah, middle is a straight key. See [Mouse buttons](cw.md#mouse-buttons).
+- `speech.cw.midi_input`, default automatic (an empty value): the MIDI input keying listens to. Automatic uses a known key adapter when one is connected and every input otherwise; `"off"` listens to none; or one connected input, chosen from the list. textweaver keeps the chosen input's name beside it, in `speech.cw.midi_input_name`, to find it again when the system changes its identity; that one is kept by textweaver and is not on the settings screen.
 - `speech.cw.dit_note`, default `20`; `speech.cw.dah_note`, default `21`; `speech.cw.straight_note`, default `30`: the MIDI notes of the dit and dah contacts and of a straight key, 0 to 127. The defaults are the N6ARA TinyMIDI's and the CTR2 MIDI's.
 - `speech.cw.midi_channel`, default `0`: the MIDI channel keying listens to, 1 to 16, or 0 for any.
 
-A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, note, channel, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off applies the next time keying is turned on. The note numbers and the channel belong to the adapter on each computer, and `speech.cw.sidetone_low_delay` (the sidetone's small buffer) to its sound device, so they are not synced; the other keying settings above are.
+A new key choice, mouse choice, MIDI input, note or channel applies at once while keying.
+
+### Morse code: typing
+
+Where keyed text goes, and the codes of textweaver's own that edit with the key alone. These settings sync between computers.
+
+- `speech.cw.typing_in`, default `"everywhere"`: where keyed text is typed. `"everywhere"` is the document in edit mode, prompts, find and replace, the command palette, list filters and practice answers; `"document"` is the document in edit mode and practice answers only. Anywhere else, keyed text is spoken. See [Where keyed text goes](cw.md#where-keyed-text-goes).
+- `speech.cw.extended_codes`, default `true`: the six codes for editing. Off, they are not Morse characters.
+- `speech.cw.code_shift`, `speech.cw.code_backspace`, `speech.cw.code_enter`, `speech.cw.code_space`, `speech.cw.code_escape` and `speech.cw.code_palette`: the six codes, each written as dit and dah, or as dots and dashes. An empty code turns that one off. See [The codes for editing](cw.md#the-codes-for-editing) for the defaults and for what a code that clashes with a Morse character does.
+- `speech.cw.code_shift_figures` and `speech.cw.code_shift_signs`: what the Shift code types before a figure or a sign, as pairs: the character keyed, then the sign typed, with a space between pairs.
+
+Keyed text never answers a yes-or-no question with yes, and a secret field takes nothing from the key; see [The safety rules](cw.md#the-safety-rules).
 
 ### Morse practice
 
-Koch method practice rounds. See [Practice and training](cw.md#practice-and-training).
+Koch method practice rounds. See [Practice and training](cw.md#practice-and-training). The [settings reference](settings-reference.md#morse-practice) lists every setting of this section; those below are the ones the practice guide describes.
 
 - `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch round, in percent (50 to 100), that adds the next character.
 - `speech.cw.practice_group`, default `5`: the characters in each practice group, 2 to 10.
