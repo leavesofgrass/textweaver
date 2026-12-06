@@ -150,7 +150,9 @@ pub enum MidiChoice {
     /// The input with this identity, else the inputs whose name contains
     /// this text (`tw cw monitor --port`).
     Matching(String),
-    /// Exactly these inputs, by saved identity, and no other. Setup's.
+    /// Exactly these inputs, by full identity (or a saved one naming a
+    /// single input), and no other. Inputs of one name with no identity of
+    /// their own are opened only when every one of them is named. Setup's.
     Only(Vec<String>),
 }
 
@@ -306,10 +308,40 @@ pub fn resolve(choice: &MidiChoice, ports: &[MidiPort], known_seen: bool) -> Res
             }
         }
         MidiChoice::Only(ids) => {
-            let found: Vec<&MidiPort> = ports
-                .iter()
-                .filter(|p| ids.iter().any(|i| saved_id(&p.id) == i.as_str()))
-                .collect();
+            // Each named input by its full identity first. A name given
+            // in the saved form matches only when exactly one input has it.
+            let mut found: Vec<&MidiPort> = Vec::new();
+            for i in ids {
+                let exact: Vec<&MidiPort> = ports.iter().filter(|p| p.id == *i).collect();
+                let by_saved: Vec<&MidiPort> = ports
+                    .iter()
+                    .filter(|p| saved_id(&p.id) == i.as_str())
+                    .collect();
+                let hit = if !exact.is_empty() {
+                    exact
+                } else if by_saved.len() == 1 {
+                    by_saved
+                } else {
+                    Vec::new()
+                };
+                for p in hit {
+                    if !found.iter().any(|f| f.id == p.id) {
+                        found.push(p);
+                    }
+                }
+            }
+            // Inputs of one name with no identity of their own are told
+            // apart only by their place in a listing, which another
+            // listing may not keep. One is opened only with all its twins
+            // named, never because a twin was.
+            let all_twins_named = |p: &MidiPort| {
+                !p.id.starts_with("name#")
+                    || ports
+                        .iter()
+                        .filter(|q| saved_id(&q.id) == saved_id(&p.id))
+                        .all(|q| ids.contains(&q.id))
+            };
+            found.retain(|p| all_twins_named(p));
             if found.is_empty() {
                 none(Unresolved::NoInputs)
             } else {
