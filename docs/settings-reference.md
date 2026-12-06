@@ -161,6 +161,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.cw.swap_paddles`: default off (`false`). Swap CW paddles. Swap dit and dah, for a paddle used with the other hand. MIDI and keyboard adapters both follow it. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.sidetone`: default on (`true`). CW sidetone. Play a tone while the key is down when keying Morse code. Its pitch is CW sidetone pitch. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.sidetone_hz`: default 600 hertz. CW sidetone pitch. The pitch of the tone heard while keying Morse code. It is apart from the CW tone of sent Morse, and a change is heard at once, even while keying. From 200 to 1500 hertz, in steps of 10. Syncs between computers.
+- `speech.cw.midi_input`: default automatic (`""`). CW MIDI input. The MIDI input keying listens to. Automatic uses a known key adapter (CTR2, TinyMIDI, Vail or HaliKey) when one is connected, and every MIDI input otherwise. With an input chosen, only that one keys. Choices: `""` (automatic). Other values may be written too. Stays on this computer.
 - `speech.cw.dit_note`: default 20. CW dit MIDI note. The MIDI note of the dit contact. 20 for the N6ARA TinyMIDI and the CTR2 MIDI. From 0 to 127, in steps of 1. Stays on this computer.
 - `speech.cw.dah_note`: default 21. CW dah MIDI note. The MIDI note of the dah contact. 21 for the N6ARA TinyMIDI and the CTR2 MIDI. From 0 to 127, in steps of 1. Stays on this computer.
 - `speech.cw.straight_note`: default 30. CW straight key MIDI note. The MIDI note of a straight key. 30 for the CTR2 MIDI in extended paddle mode. From 0 to 127, in steps of 1. Stays on this computer.
@@ -353,6 +354,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
              textweaver writes these itself, such as a question already asked.              They are in the file, but not on the settings screen.
 
+- `speech.cw.midi_input_name`: default empty (`""`). CW MIDI input name. The name of the chosen MIDI input, kept to find it again when its identity changes. Text; empty means not set. Stays on this computer.
 - `display.theme_explicit`: default off (`false`). Theme picked. Set when you pick a theme; it stops following the system. On or off: `true` or `false`. Syncs between computers.
 - `accessibility.hybrid_offered`: default off (`false`). Hybrid mode offered. Set once textweaver has found a screen reader at startup and switched to hybrid mode. It does this only while the mode was never chosen. On or off: `true` or `false`. Stays on this computer.
 - `interface.recent_settings`: default an empty list. Recently changed settings. The settings changed last on the settings screen, listed at its top. Text; empty means not set. Stays on this computer.
