@@ -643,7 +643,9 @@ fn keyed_text_with_nowhere_to_go_is_said_once_a_run() {
     let nowhere = |s: &Said| {
         texts(s)
             .iter()
-            .filter(|t| t.starts_with("Nothing here takes keyed text. Turn on edit mode with"))
+            // Said with "CW keying on" when keying starts where nothing
+            // takes text, or by itself on the first keyed character.
+            .filter(|t| t.contains("Nothing here takes keyed text. Turn on edit mode with"))
             .count()
     };
     act(&mut app, ActionId::CwKeying);

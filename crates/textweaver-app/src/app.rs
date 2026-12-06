@@ -593,6 +593,8 @@ pub struct App {
     pub(crate) cw: crate::cw::CwState,
     /// CW keying while it is on (crate::cw_keying).
     pub(crate) cw_keying: Option<crate::cw_keying::Keying>,
+    /// Where keyed text lands, and the extended codes (crate::cw_typing).
+    pub(crate) cw_typing: crate::cw_typing::CwTyping,
     /// The keys and the mouse as frontends hand them to keying, kept
     /// while keying is off (crate::cw_source).
     pub(crate) cw_input: crate::cw_source::CwInput,
@@ -774,6 +776,7 @@ impl App {
             dictation: crate::dictation::DictationSlot::default(),
             cw: crate::cw::CwState::default(),
             cw_keying: None,
+            cw_typing: crate::cw_typing::CwTyping::default(),
             cw_input: crate::cw_source::CwInput::default(),
             midi_inputs: None,
             device_lists: crate::device_lists::DeviceLists::default(),
