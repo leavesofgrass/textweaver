@@ -303,7 +303,7 @@ fn keying_is_put_back_on_every_way_out() {
     r.send(CTR2, &[0x90, 60, 100]);
     r.enter(r.row_starting("Chosen. Enter learns"));
     r.send(CTR2, &[0x90, 62, 100]);
-    r.enter(r.row_starting("Enter: save dit and dah"));
+    r.enter(r.row_starting("Enter: save dit, dah and input"));
     assert!(r.app.cw_keying_active());
     r.act(ActionId::CwKeying);
     // The list taken away from outside.
@@ -1331,10 +1331,10 @@ fn a_letter_never_works_a_setup_list() {
     let mark = r.mark();
     r.key(ListKey::Char('e'));
     assert_eq!(r.focus(), 0);
-    assert_eq!(
-        r.said_since(mark),
-        vec!["Keyboard keys cannot key here. Use another row."]
-    );
+    // Keys are offered and setup listens: a letter that reached the list
+    // was not a press setup hears (AltGr, a held key's repeat), so the
+    // words "cannot key here" would not be true. Nothing is said.
+    assert!(r.said_since(mark).is_empty(), "{:?}", r.said_since(mark));
     r.key(ListKey::Char(' '));
     assert_eq!(r.title(), "Set up a Morse key");
     // The chooser: nothing said, nothing chosen.
@@ -1640,7 +1640,7 @@ fn unmapped_note_opens_the_learn_step() {
         vec![
             "Dit: note 60",
             "Dah: press it. Straight key: Enter",
-            "Enter: save as a straight key",
+            "Enter: save straight key and input: CTR2-MIDI",
             "Enter: start again",
             "Enter: back to the inputs",
             "Enter: close this list",
@@ -1660,7 +1660,7 @@ fn learn_walks_dit_then_dah_then_saves() {
     r.send(CTR2, &[0x92, 62, 100]);
     assert!(r.all_said().contains("Dah: note 62. Enter saves both."));
     assert_eq!(r.focus(), 2);
-    assert_eq!(r.row(2), "Enter: save dit and dah");
+    assert_eq!(r.row(2), "Enter: save dit, dah and input: CTR2-MIDI");
     r.key(ListKey::Enter);
     let cw = &r.app.settings().speech.cw;
     assert_eq!((cw.dit_note, cw.dah_note), (60, 62));
@@ -1978,5 +1978,238 @@ fn no_test_reaches_the_system() {
     r.act(ActionId::CwChooseInput);
     r.escape();
     let _ = keying_on(Settings::default());
+    r.done();
+}
+
+// ----- The review's fix round ------------------------------------------
+
+/// Must fix 1: Enter acts on the row in focus, even when the listener's
+/// waiting news takes away an input above it first.
+#[test]
+fn enter_acts_on_its_row_when_an_input_above_it_left_first() {
+    let mut r = rig(vec![odd(), volt()]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    let mouse = r.row_starting("Enter uses the mouse buttons");
+    // Odd Synth is unplugged; the watch notices and its "Left" waits in
+    // setup's channel, not yet taken in by a tick.
+    r.set_ports(vec![volt()]);
+    r.inputs.tick();
+    let mark = r.mark();
+    r.enter(mouse);
+    let said = r.said_since(mark).join(" | ");
+    assert!(said.contains("Disconnected: Odd Synth."), "{said}");
+    assert!(r.app.settings().speech.cw.mouse_keying, "{said}");
+    assert!(said.contains("Saved: mouse keying on."), "{said}");
+    assert!(!said.contains("Saved: automatic MIDI input"), "{said}");
+    r.done();
+}
+
+/// Must fix 1, the keys row: never the mouse row below it.
+#[test]
+fn enter_on_the_keys_row_never_saves_the_mouse() {
+    let mut r = rig(vec![odd(), volt()]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    let keys = r.row_starting("Keys:");
+    r.set_ports(vec![volt()]);
+    r.inputs.tick();
+    r.enter(keys);
+    assert!(!r.app.settings().speech.cw.mouse_keying);
+    assert_eq!(r.title(), "Set up a Morse key");
+    r.escape();
+    r.done();
+}
+
+/// Should fix 1: a letter typed into the palette opened over setup goes
+/// to the palette, at once, not a tick later.
+#[test]
+fn a_prompt_over_setup_gets_its_keys_at_once() {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    r.act(ActionId::CommandPalette);
+    assert!(r.app.prompt_model().is_some());
+    let mark = r.mark();
+    assert_eq!(r.press_key("KeyF", Instant::now()), KeyVerdict::Pass);
+    assert!(!r.app.cw_mouse_live());
+    let at = Instant::now();
+    assert!(!r.app.cw_mouse(Some(MouseButton::Left), true, at));
+    let said = r.said_since(mark).join(" | ");
+    assert!(!said.contains("Heard"), "{said}");
+    assert!(!system_reached());
+}
+
+/// Should fix 2: a save that fails part way puts back what it changed,
+/// and says "Nothing was saved."
+#[test]
+fn a_save_that_fails_part_way_puts_everything_back() {
+    let mut r = learning(Settings::default());
+    // Every Morse setting; the list of recently changed settings is a
+    // note of what was touched, not a setting the save changed.
+    let before = r.app.settings().speech.cw.clone();
+    r.send(CTR2, &[0x92, 62, 100]);
+    r.app.cw_setup_fail_setting("speech.cw.dah_note", false);
+    let mark = r.mark();
+    r.key(ListKey::Enter);
+    let said = r.said_since(mark).join(" | ");
+    assert!(said.contains("Nothing was saved."), "{said}");
+    assert_eq!(r.app.settings().speech.cw, before);
+    assert_eq!(r.title(), "Dit and dah");
+    let mark = r.mark();
+    r.escape();
+    assert!(r.said_since(mark).join(" ").contains("Nothing changed."));
+    r.done();
+}
+
+/// Should fix 2: when a setting cannot be put back, each one still
+/// changed is named, and the input was saved before the notes, so keying
+/// never has the new notes on the old input.
+#[test]
+fn a_failed_put_back_names_each_setting_still_changed() {
+    let mut r = learning(Settings::default());
+    let before = r.app.settings().speech.cw.clone();
+    r.send(CTR2, &[0x92, 62, 100]);
+    r.app.cw_setup_fail_setting("speech.cw.dit_note", true);
+    let mark = r.mark();
+    r.key(ListKey::Enter);
+    let said = r.said_since(mark).join(" | ");
+    assert!(
+        said.contains("Not all was put back. Still changed:"),
+        "{said}"
+    );
+    assert!(!said.contains("Nothing was saved."), "{said}");
+    let cw = &r.app.settings().speech.cw;
+    // The input went first and stayed; the notes were never changed.
+    assert_eq!(cw.midi_input, CTR2);
+    assert_eq!(
+        (cw.dit_note, cw.dah_note),
+        (before.dit_note, before.dah_note)
+    );
+    assert_eq!(r.title(), "Dit and dah");
+    let mark = r.mark();
+    r.escape();
+    let closing = r.said_since(mark).join(" ");
+    assert!(!closing.contains("Nothing changed."), "{closing}");
+    r.done();
+}
+
+fn twin(k: u32, name: &str) -> MidiPort {
+    port(&format!("name#{k}:{name}"), name)
+}
+
+/// Should fix 3: two suspect inputs of one name with no identity of their
+/// own: neither is opened for the other, and Enter on one says so.
+#[test]
+fn twins_are_never_opened_one_for_the_other() {
+    let bt = "Key (Bluetooth MIDI)";
+    let mut r = rig(vec![twin(1, bt), twin(2, bt)]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    assert!(r.opens().is_empty(), "{:?}", r.opens());
+    let row = r.row_starting("Enter tries:");
+    let mark = r.mark();
+    r.enter(row);
+    r.settle();
+    let said = r.said_since(mark).join(" | ");
+    assert!(
+        said.contains("Two inputs share this name. Not opened:"),
+        "{said}"
+    );
+    assert!(r.opens().is_empty(), "{:?}", r.opens());
+    r.escape();
+    r.done();
+}
+
+/// Should fix 3: twins that are not suspect are opened together.
+#[test]
+fn twins_that_may_be_opened_are_opened_together() {
+    let mut r = rig(vec![twin(1, "Pad"), twin(2, "Pad")]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    let mut opens = r.opens();
+    opens.sort();
+    assert_eq!(opens, vec!["open name#1:Pad", "open name#2:Pad"]);
+    r.escape();
+    r.done();
+}
+
+/// Should fix 5: after the silence, a letter says how to listen again,
+/// not that keys cannot key.
+#[test]
+fn a_letter_after_the_silence_says_how_to_listen_again() {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    let t0 = Instant::now();
+    r.tick_at(t0);
+    r.tick_at(t0 + Duration::from_secs(60));
+    let mark = r.mark();
+    r.key(ListKey::Char('q'));
+    assert_eq!(
+        r.said_since(mark),
+        vec!["Not listening now. Enter on row 1 listens again."]
+    );
+    r.escape();
+    r.done();
+}
+
+/// Should fix 5: a press with AltGr passes setup, and its letter is not
+/// answered with "cannot key here".
+#[test]
+fn an_altgr_letter_is_not_said_to_be_unable_to_key() {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    let altgr = KeyMods {
+        control: true,
+        alt: true,
+        ..KeyMods::default()
+    };
+    let q = KeyName::parse("KeyQ").unwrap();
+    let at = Instant::now();
+    assert_eq!(
+        r.app.cw_key(Some(q), KeyPhase::Press, altgr, at),
+        KeyVerdict::Pass
+    );
+    let mark = r.mark();
+    r.key(ListKey::Char('@'));
+    assert!(r.said_since(mark).is_empty(), "{:?}", r.said_since(mark));
+    r.escape();
+    r.done();
+}
+
+/// Small: the MIDI learn step's save row says the input is saved too.
+#[test]
+fn the_learn_save_row_names_the_input() {
+    let mut r = learning(Settings::default());
+    assert_eq!(r.row(2), "Enter: save straight key and input: CTR2-MIDI");
+    r.send(CTR2, &[0x92, 62, 100]);
+    assert_eq!(r.row(2), "Enter: save dit, dah and input: CTR2-MIDI");
+    r.escape();
+    r.done();
+}
+
+/// Small: a name with a control character is shown on one line, and an
+/// empty name shows the identity.
+#[test]
+fn odd_device_names_are_shown_plainly() {
+    let mut r = rig(vec![
+        port("usb-tab", "Tab\tKey\nTwo"),
+        port("usb-empty", ""),
+    ]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    let rows = r.rows();
+    assert!(
+        rows.iter().any(|x| x == "Enter uses: Tab Key Two"),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|x| x == "Enter uses: usb-empty"),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().all(|x| !x.chars().any(char::is_control)),
+        "{rows:?}"
+    );
+    r.escape();
     r.done();
 }

@@ -215,14 +215,17 @@ cw-setup-learn-other-keys
 cw-setup-learn-other-midi
 cw-setup-learn-same
 cw-setup-learn-save-both
+cw-setup-learn-save-both-input
 cw-setup-learn-save-none
 cw-setup-learn-save-straight
+cw-setup-learn-save-straight-input
 cw-setup-learn-title
 cw-setup-listen-failed
 cw-setup-mouse-set
 cw-setup-no-answer
 cw-setup-no-list
 cw-setup-not-connected
+cw-setup-not-listening
 cw-setup-not-opened-many
 cw-setup-not-opened-one
 cw-setup-nothing-changed
@@ -259,8 +262,9 @@ cw-setup-saved-keys
 cw-setup-saved-midi
 cw-setup-saved-mouse
 cw-setup-saved-mouse-swapped
+cw-setup-saved-none
 cw-setup-saved-notes
-cw-setup-saved-partly
+cw-setup-saved-stayed
 cw-setup-saved-straight-key
 cw-setup-saved-straight-note
 cw-setup-silence
@@ -269,6 +273,7 @@ cw-setup-try-busy
 cw-setup-try-listening
 cw-setup-try-no-answer
 cw-setup-trying
+cw-setup-twins
 cw-setup-way-keys
 cw-setup-way-midi
 cw-setup-way-mouse

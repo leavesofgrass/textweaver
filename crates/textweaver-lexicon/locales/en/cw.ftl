@@ -298,6 +298,9 @@ cw-setup-learn-dah = Dah: { $what }
 cw-setup-learn-save-none = Save: nothing heard yet
 cw-setup-learn-save-straight = Enter: save as a straight key
 cw-setup-learn-save-both = Enter: save dit and dah
+# The learn step for a MIDI input: the input is saved too.
+cw-setup-learn-save-straight-input = Enter: save straight key and input: { $name }
+cw-setup-learn-save-both-input = Enter: save dit, dah and input: { $name }
 cw-setup-learn-again = Enter: start again
 cw-setup-learn-back = Enter: back to the inputs
 cw-setup-choose-find = Enter: find my key by pressing it
@@ -336,6 +339,7 @@ cw-setup-keying-lost = CW keying was on and could not restart. It is off.
 cw-setup-ready = Ready. Press your Morse key now.
 cw-setup-not-opened-one = One input not opened. Enter on its row tries it: { $name }.
 cw-setup-not-opened-many = Not opened yet: { $count } inputs. Enter on such a row tries it.
+# $count is a number of seconds.
 cw-setup-no-list = No list of MIDI inputs in { $count } seconds. The other rows still work.
 cw-setup-connected = Connected, row { $row } of { $count }: { $name }.
 cw-setup-disconnected = Disconnected: { $name }.
@@ -352,7 +356,7 @@ cw-setup-silence = Nothing heard in { $seconds } seconds. Listening stopped. Ent
 cw-setup-listen-failed = MIDI listening failed. The other rows still work.
 cw-setup-heard-midi = Heard { $what }, row { $row } of { $count }: { $name }.
 cw-setup-heard-key = Heard key { $key }, row { $row } of { $count }.
-## $button is left, right or middle.
+# $button is left mouse, right mouse or middle mouse.
 cw-setup-heard-mouse = Heard { $button } button, row { $row } of { $count }.
 cw-setup-button-left = left mouse
 cw-setup-button-right = right mouse
@@ -364,6 +368,10 @@ cw-setup-what-dah = dah
 cw-setup-what-straight = straight key
 cw-setup-what-note = note { $note }
 cw-setup-keys-cannot = Keyboard keys cannot key here. Use another row.
+# A letter while setup has stopped listening.
+cw-setup-not-listening = Not listening now. Enter on row 1 listens again.
+# Two inputs share a name and textweaver cannot tell them apart.
+cw-setup-twins = Two inputs share this name. Not opened: { $name }.
 cw-setup-keys-how = Press the key you want as a Morse key. Then Enter on this row.
 cw-setup-keys-set = Keys are set: { $keys }. Nothing to change.
 cw-setup-mouse-set = Mouse buttons key already. Nothing to change.
@@ -382,4 +390,8 @@ cw-setup-saved-straight-key = Saved: straight key { $key }.
 cw-setup-saved-mouse = Saved: mouse keying on. Left button dit, right dah, middle straight.
 cw-setup-saved-mouse-swapped = Saved: mouse keying on. Right button dit, left dah, middle straight.
 cw-setup-saved-automatic = Saved: automatic MIDI input. A known key adapter is used when connected.
-cw-setup-saved-partly = Not all was saved. What was saved follows.
+# Said after a save failed part way, when every setting was put back.
+cw-setup-saved-none = Nothing was saved. Settings are as before.
+# Said after a save failed part way, when some could not be put back.
+# $settings names each such setting, joined by a comma and a space.
+cw-setup-saved-stayed = Not all was put back. Still changed: { $settings }.

@@ -64,6 +64,9 @@ pub(crate) struct SetupSlot {
     pub(crate) no_answer: Vec<String>,
     /// Tests: how the keying thread is started on the restore.
     pub(crate) spawn: Option<Spawn>,
+    /// Tests: a setting path whose save fails, and whether putting the
+    /// earlier settings back fails too.
+    pub(crate) fail_at: Option<(String, bool)>,
 }
 
 /// One source of a press.
@@ -339,52 +342,6 @@ pub(crate) fn hear_midi(bytes: &[u8], map: &MidiMap) -> Option<MidiHeard> {
     })
 }
 
-/// What a save said, and whether the list closes (R34, R35). `results`
-/// are the calls made, in order; the calls stop at the first that failed.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct SaveReport {
-    /// Said with `warn`: the error of the call that failed.
-    pub(crate) warn: Option<String>,
-    /// Said after it, in order.
-    pub(crate) said: Vec<String>,
-    /// The lines this visit now counts as saved.
-    pub(crate) saved: Vec<String>,
-    /// The save finished, so the list closes.
-    pub(crate) closes: bool,
-}
-
-/// Turns the results of a save's calls into what is said (R34, R35).
-pub(crate) fn save_report(
-    results: &[Result<String, String>],
-    saved_line: &str,
-    partly: &str,
-) -> SaveReport {
-    match results.iter().position(Result::is_err) {
-        None => SaveReport {
-            warn: None,
-            said: vec![saved_line.to_owned()],
-            saved: vec![saved_line.to_owned()],
-            closes: true,
-        },
-        Some(i) => {
-            let made: Vec<String> = results[..i]
-                .iter()
-                .filter_map(|r| r.as_ref().ok())
-                .filter(|s| !s.trim().is_empty())
-                .cloned()
-                .collect();
-            let mut said = vec![partly.to_owned()];
-            said.extend(made.iter().cloned());
-            SaveReport {
-                warn: results[i].as_ref().err().cloned(),
-                said,
-                saved: made,
-                closes: false,
-            }
-        }
-    }
-}
-
 /// The message id that names a contact.
 fn contact_word(input: Input) -> &'static str {
     match input {
@@ -452,6 +409,23 @@ fn chosen_id(cw: &CwSettings) -> Option<String> {
     (!id.is_empty() && !CwSettings::is_midi_off(id)).then(|| id.to_owned())
 }
 
+/// An input's name as it may be shown and said: each control character
+/// (a line break, a tab) becomes a space, so a row stays one line on a
+/// terminal or a Braille display; an empty name shows the identity.
+fn shown_name(port: &MidiPort) -> String {
+    let name: String = port
+        .name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let name = name.trim();
+    if name.is_empty() {
+        port.id.chars().filter(|c| !c.is_control()).collect()
+    } else {
+        name.to_owned()
+    }
+}
+
 /// A port with the name it is shown by ("NAME, k of n" for inputs of one
 /// name).
 struct PortRow {
@@ -499,6 +473,13 @@ impl App {
         matches!(self.list, Some(ListKind::CwSetup(_))) && self.list_model.is_some()
     }
 
+    /// A setup list is shown and has the keys: no prompt (the palette
+    /// included) and no other list has replaced it. Setup takes no press
+    /// otherwise, from that moment, not from the next tick (R37).
+    fn setup_has_keys(&self) -> bool {
+        self.setup_list_open() && !self.mode.is_prompt()
+    }
+
     /// The inputs of the copy, less those the listener said left, sorted
     /// by name, each with the name it is shown by.
     fn setup_ports(&self) -> Vec<PortRow> {
@@ -519,16 +500,16 @@ impl App {
         ports
             .into_iter()
             .map(|port| {
-                let n = count[&port.name];
+                let n = count.get(&port.name).copied().unwrap_or(1);
                 let shown = if n > 1 {
                     let k = seen.entry(port.name.clone()).or_default();
                     *k += 1;
                     self.msg_args(
                         "cw-midi-choice-numbered",
-                        &args!["name" => port.name.clone(), "n" => *k as i64, "count" => n as i64],
+                        &args!["name" => shown_name(&port), "n" => *k as i64, "count" => n as i64],
                     )
                 } else {
-                    port.name.clone()
+                    shown_name(&port)
                 };
                 PortRow { port, shown }
             })
@@ -684,7 +665,9 @@ impl App {
     }
 
     fn setup_find_rows(&self, now: Instant) -> Vec<(RowKey, String)> {
-        let s = self.cw_setup.run.as_ref().expect("setup is open");
+        let Some(s) = self.cw_setup.run.as_ref() else {
+            return Vec::new();
+        };
         let mut rows = Vec::new();
         let first = if !s.listening {
             "cw-setup-row-again"
@@ -753,7 +736,9 @@ impl App {
     }
 
     fn setup_learn_rows(&self) -> Vec<(RowKey, String)> {
-        let s = self.cw_setup.run.as_ref().expect("setup is open");
+        let Some(s) = self.cw_setup.run.as_ref() else {
+            return Vec::new();
+        };
         let Some(l) = s.learn.as_ref() else {
             return Vec::new();
         };
@@ -776,15 +761,25 @@ impl App {
                 &args!["what" => self.setup_got_what(g)],
             ),
         };
-        let save = match (l.dit, l.dah) {
-            (None, _) => "cw-setup-learn-save-none",
-            (Some(_), None) => "cw-setup-learn-save-straight",
-            (Some(_), Some(_)) => "cw-setup-learn-save-both",
+        // Learning from MIDI saves the input too, so the row says so
+        // before Enter.
+        let save = match (l.dit, l.dah, &l.from) {
+            (None, _, _) => self.msg("cw-setup-learn-save-none"),
+            (Some(_), None, LearnFrom::Midi { name, .. }) => self.msg_args(
+                "cw-setup-learn-save-straight-input",
+                &args!["name" => name.clone()],
+            ),
+            (Some(_), Some(_), LearnFrom::Midi { name, .. }) => self.msg_args(
+                "cw-setup-learn-save-both-input",
+                &args!["name" => name.clone()],
+            ),
+            (Some(_), None, LearnFrom::Keys) => self.msg("cw-setup-learn-save-straight"),
+            (Some(_), Some(_), LearnFrom::Keys) => self.msg("cw-setup-learn-save-both"),
         };
         vec![
             (RowKey::LearnDit, dit),
             (RowKey::LearnDah, dah),
-            (RowKey::LearnSave, self.msg(save)),
+            (RowKey::LearnSave, save),
             (RowKey::LearnAgain, self.msg("cw-setup-learn-again")),
             (RowKey::LearnBack, self.msg("cw-setup-learn-back")),
             (RowKey::Close, self.msg("cw-setup-row-close")),
@@ -1119,6 +1114,13 @@ impl App {
         self.cw_setup.spawn = Some(spawn);
     }
 
+    /// Tests: setup's save of the setting at `path` fails; when
+    /// `undo_fails`, putting the earlier settings back fails too.
+    #[doc(hidden)]
+    pub fn cw_setup_fail_setting(&mut self, path: &str, undo_fails: bool) {
+        self.cw_setup.fail_at = Some((path.to_owned(), undo_fails));
+    }
+
     /// The one way out (R6): drops the listener, releases the mouse, drops
     /// the state, and turns keying on again if and only if it was on.
     fn cw_setup_end(&mut self) -> Option<Ended> {
@@ -1203,7 +1205,20 @@ impl App {
         let mut want: Vec<String> = match s.list {
             SetupList::Choose => return Vec::new(),
             SetupList::Learn => match s.learn.as_ref().map(|l| &l.from) {
-                Some(LearnFrom::Midi { id, .. }) => vec![id.clone()],
+                // An input with twins is listened to with them, as in the
+                // find list; notes from a twin are not learned.
+                Some(LearnFrom::Midi { id, .. }) => {
+                    let mut w = vec![id.clone()];
+                    if id.starts_with("name#") {
+                        w.extend(
+                            ports
+                                .iter()
+                                .filter(|p| saved_id(&p.port.id) == saved_id(id))
+                                .map(|p| p.port.id.clone()),
+                        );
+                    }
+                    w
+                }
                 _ => return Vec::new(),
             },
             SetupList::Find => {
@@ -1240,7 +1255,17 @@ impl App {
                 {
                     w.push(t.id.clone());
                 }
-                w
+                // Twins (one name, no identity of their own) only all
+                // together: the listener opens no twin alone.
+                let twins_all_in = |id: &String| {
+                    !id.starts_with("name#")
+                        || ports
+                            .iter()
+                            .filter(|p| saved_id(&p.port.id) == saved_id(id))
+                            .all(|p| w.contains(&p.port.id))
+                };
+                let keep: Vec<String> = w.iter().filter(|id| twins_all_in(id)).cloned().collect();
+                keep
             }
         };
         want.sort();
@@ -1270,7 +1295,8 @@ impl App {
         let Some(inputs) = s.inputs.clone() else {
             return;
         };
-        let ids: Vec<String> = want.iter().map(|id| saved_id(id).into_owned()).collect();
+        // Full identities: `Only` opens exactly these and no twin of theirs.
+        let ids: Vec<String> = want.clone();
         let tag = s.tag;
         let (to_notes, to_status) = (s.news_tx.clone(), s.news_tx.clone());
         let wake_status = wake.clone();
@@ -1345,13 +1371,13 @@ impl App {
                     .items()
                     .into_iter()
                     .find(|p| p.id == id)
-                    .map(|p| p.name)
+                    .map(|p| shown_name(&p))
             })
             .or_else(|| {
                 // Gone from the copy: the name it had when last compared.
                 let s = self.cw_setup.run.as_ref()?;
                 let known = s.known.as_ref()?;
-                known.iter().find(|p| p.id == id).map(|p| p.name.clone())
+                known.iter().find(|p| p.id == id).map(shown_name)
             })
             .unwrap_or_else(|| id.to_owned())
     }
@@ -1879,10 +1905,23 @@ impl App {
                         self.tell(&msg);
                     }
                 } else if !repeat {
-                    self.setup_learn_got(Got::Note {
-                        channel: h.channel,
-                        note: h.note,
-                    });
+                    let from_this = self
+                        .cw_setup
+                        .run
+                        .as_ref()
+                        .and_then(|s| s.learn.as_ref())
+                        .is_some_and(
+                            |l| matches!(&l.from, LearnFrom::Midi { id: l_id, .. } if l_id == id),
+                        );
+                    if from_this {
+                        self.setup_learn_got(Got::Note {
+                            channel: h.channel,
+                            note: h.note,
+                        });
+                    } else {
+                        let msg = self.msg("cw-setup-learn-other-midi");
+                        self.tell(&msg);
+                    }
                 }
             }
             _ => {}
@@ -1910,6 +1949,9 @@ impl App {
                 s.taken_keys.retain(|t| *t != k);
             }
             return Some(KeyVerdict::Taken);
+        }
+        if !self.setup_has_keys() {
+            return None;
         }
         let listens = s.listening
             && match s.list {
@@ -1978,6 +2020,7 @@ impl App {
             .as_ref()
             .is_some_and(|s| s.list == SetupList::Find && s.listening)
             && self.setup_mouse_offered()
+            && self.setup_has_keys()
     }
 
     /// A raw mouse button while the find list listens. `Some(taken)`.
@@ -2067,12 +2110,24 @@ impl App {
                     .and_then(|s| s.learn.as_ref())
                     .is_some_and(|l| l.from != LearnFrom::Keys);
                 let silent = list == SetupList::Choose || (list == SetupList::Learn && learn_midi);
-                if !silent {
-                    let msg = if self.setup_keys_not_real() {
-                        self.msg("cw-keys-terminal-none")
-                    } else {
-                        self.msg("cw-setup-keys-cannot")
-                    };
+                let listening = self.cw_setup.run.as_ref().is_some_and(|s| s.listening);
+                // Said only where it is true (R25): where keys cannot key.
+                // Where they can, a letter reached the list because setup
+                // was not listening (say how to listen again), or because
+                // it was not a press setup hears (AltGr, a repeat of a key
+                // held before the list opened): nothing to say.
+                let msg = if silent {
+                    None
+                } else if self.setup_keys_not_real() {
+                    Some(self.msg("cw-keys-terminal-none"))
+                } else if !self.setup_keys_offered() {
+                    Some(self.msg("cw-setup-keys-cannot"))
+                } else if !listening {
+                    Some(self.msg("cw-setup-not-listening"))
+                } else {
+                    None
+                };
+                if let Some(msg) = msg {
                     self.tell(&msg);
                 }
                 Some(vec![Effect::Redraw])
@@ -2130,20 +2185,39 @@ impl App {
         if self.cw_setup.run.is_none() {
             return vec![Effect::Redraw];
         }
-        // R20: the listener's waiting news first.
-        self.setup_news();
-        if let Some(s) = self.cw_setup.run.as_mut() {
-            s.quiet_since = None;
-            s.shown_selected = n;
-        }
+        // R28: the row the user chose, by its meaning, read before the
+        // news can change the rows.
         let key = self
             .cw_setup
             .run
             .as_ref()
             .and_then(|s| s.shown_keys.get(n).cloned());
+        // R20: then the listener's waiting news, so an input that left is
+        // known. The news may rebuild the rows; Enter still acts on `key`,
+        // and an input's row checks by identity that it is still here.
+        self.setup_news();
+        let same_list = self.cw_setup.run.as_ref().is_some_and(|s| s.list == list);
+        if !same_list {
+            // The news took this list away (its input left the learn
+            // step): Enter acts on nothing.
+            return if self.cw_setup.run.is_some() {
+                self.setup_show(now, true)
+            } else {
+                vec![Effect::Redraw]
+            };
+        }
         let Some(key) = key else {
             return self.setup_show(now, true);
         };
+        if let Some(s) = self.cw_setup.run.as_mut() {
+            s.quiet_since = None;
+            // The focus stays on the chosen row where it moved to.
+            s.shown_selected = s
+                .shown_keys
+                .iter()
+                .position(|k| *k == key)
+                .unwrap_or(n.min(s.shown_keys.len().saturating_sub(1)));
+        }
         match list {
             SetupList::Find => self.setup_enter_find(key, now),
             SetupList::Learn => self.setup_enter_learn(key, now),
@@ -2168,14 +2242,26 @@ impl App {
 
     /// R20: the input is in the copy at this press and did not leave.
     /// Says so and saves nothing when it is not.
-    fn setup_still_here(&mut self, id: &str) -> bool {
-        let here = self.device_lists.midi.items().iter().any(|p| p.id == id)
-            && !self
-                .cw_setup
-                .run
-                .as_ref()
-                .is_some_and(|s| s.left.contains(id));
-        if !here {
+    ///
+    /// The copy is read once, and the port found in that one reading is
+    /// what the save uses: the device-list thread may refresh the copy at
+    /// any moment, so a second reading could lack it.
+    fn setup_port_here(&mut self, id: &str) -> Option<MidiPort> {
+        let left = self
+            .cw_setup
+            .run
+            .as_ref()
+            .is_some_and(|s| s.left.contains(id));
+        let port = if left {
+            None
+        } else {
+            self.device_lists
+                .midi
+                .items()
+                .into_iter()
+                .find(|p| p.id == id)
+        };
+        if port.is_none() {
             let name = self.setup_port_name(id);
             let msg = self.msg_args("cw-setup-gone", &args!["name" => name]);
             self.tell(&msg);
@@ -2189,7 +2275,7 @@ impl App {
             }
             self.setup_restart_if_needed();
         }
-        here
+        port
     }
 
     fn setup_enter_find(&mut self, key: RowKey, now: Instant) -> Vec<Effect> {
@@ -2274,10 +2360,10 @@ impl App {
 
     /// Enter on a MIDI input's row in the find list (R10, R18, R20).
     fn setup_enter_midi(&mut self, id: &str, now: Instant) -> Vec<Effect> {
-        if !self.setup_still_here(id) {
+        let Some(port) = self.setup_port_here(id) else {
             self.setup_patch();
             return self.setup_show(now, true);
-        }
+        };
         let name = self.setup_port_name(id);
         match self.setup_row_state(id) {
             RowState::Listening => {
@@ -2302,13 +2388,6 @@ impl App {
                         )
                     }
                     _ => {
-                        let port = self
-                            .device_lists
-                            .midi
-                            .items()
-                            .into_iter()
-                            .find(|p| p.id == id)
-                            .expect("checked at the press");
                         let line = self.msg_args("cw-setup-saved-midi", &args!["name" => name]);
                         let calls = self.setup_input_calls(&port);
                         self.setup_save(calls, &line, now)
@@ -2317,6 +2396,11 @@ impl App {
             }
             RowState::Opening => {
                 let msg = self.msg_args("cw-setup-still-opening", &args!["name" => name]);
+                self.setup_say_stay(&msg, now)
+            }
+            RowState::NotOpened | RowState::NoAnswer if port.id.starts_with("name#") => {
+                // A twin cannot be told from the other: neither is tried.
+                let msg = self.msg_args("cw-setup-twins", &args!["name" => name]);
                 self.setup_say_stay(&msg, now)
             }
             RowState::NotOpened | RowState::NoAnswer => {
@@ -2374,49 +2458,112 @@ impl App {
         calls
     }
 
-    /// Runs a save's calls through `set_setting`, says one saved line, and
-    /// closes (R33 to R35). On a failure the list stays.
+    /// Runs a save's calls through `set_setting`, in order. On success
+    /// returns what each call said. On a failure the error is said, every
+    /// setting the calls touched is put back to what it was, and what
+    /// happened is said: "Nothing was saved.", or each setting that could
+    /// not be put back, by name. Then `None`, and the list stays.
+    fn setup_apply(&mut self, calls: Vec<(&'static str, Value)>) -> Option<Vec<String>> {
+        let calls: Vec<(&'static str, Value)> = calls
+            .into_iter()
+            .filter(|(path, value)| {
+                // The name is set only when the input's save did not
+                // already give it.
+                *path != "speech.cw.midi_input_name"
+                    || value.as_str() != Some(self.settings.speech.cw.midi_input_name.as_str())
+            })
+            .collect();
+        // Every setting the calls may change, in the order to put back:
+        // saving the input also fills its name.
+        let mut paths: Vec<&'static str> = Vec::new();
+        for (p, _) in &calls {
+            if !paths.contains(p) {
+                paths.push(p);
+            }
+            if *p == "speech.cw.midi_input" && !paths.contains(&"speech.cw.midi_input_name") {
+                paths.push("speech.cw.midi_input_name");
+            }
+        }
+        let before = self.setting_values(&paths);
+        let fail_at = self.cw_setup.fail_at.clone();
+        let mut said = Vec::new();
+        let mut error = None;
+        for (path, value) in calls {
+            let r = match &fail_at {
+                Some((p, _)) if p == path => Err(format!("Cannot save {path} (a test).")),
+                _ => self.set_setting(path, value),
+            };
+            match r {
+                Ok(s) => said.push(s),
+                Err(e) => {
+                    error = Some(e);
+                    break;
+                }
+            }
+        }
+        let Some(error) = error else {
+            return Some(said);
+        };
+        self.warn(&error);
+        let undo_fails = fail_at.is_some_and(|(_, u)| u);
+        let mut stayed = Vec::new();
+        for (path, old) in paths.iter().zip(before) {
+            if self.setting_value(path) == old {
+                continue;
+            }
+            let put_back = if undo_fails {
+                Err(String::new())
+            } else {
+                self.set_setting(path, old.clone().unwrap_or(Value::Null))
+            };
+            if put_back.is_err() || self.setting_value(path) != old {
+                let label = self
+                    .settings_schema()
+                    .get(path)
+                    .map_or_else(|| (*path).to_owned(), |s| s.label_in(self.cat()));
+                stayed.push(label);
+            }
+        }
+        if stayed.is_empty() {
+            let msg = self.msg("cw-setup-saved-none");
+            self.tell(&msg);
+        } else {
+            let msg = self.msg_args(
+                "cw-setup-saved-stayed",
+                &args!["settings" => stayed.join(", ")],
+            );
+            self.tell(&msg);
+            if let Some(s) = self.cw_setup.run.as_mut() {
+                s.saved.push(msg);
+                s.saved_any = true;
+            }
+        }
+        None
+    }
+
+    /// Runs a save's calls, says one saved line, and closes (R33, R34).
+    /// On a failure the list stays and nothing stays changed that could
+    /// be put back.
     fn setup_save(
         &mut self,
         calls: Vec<(&'static str, Value)>,
         saved_line: &str,
         now: Instant,
     ) -> Vec<Effect> {
-        let mut results = Vec::new();
-        for (path, value) in calls {
-            if path == "speech.cw.midi_input_name"
-                && value.as_str() == Some(self.settings.speech.cw.midi_input_name.as_str())
-            {
-                continue;
-            }
-            let r = self.set_setting(path, value);
-            let failed = r.is_err();
-            results.push(r);
-            if failed {
-                break;
-            }
+        if self.setup_apply(calls).is_none() {
+            self.setup_say_focused();
+            return self.setup_stay(now);
         }
-        let partly = self.msg("cw-setup-saved-partly");
-        let report = save_report(&results, saved_line, &partly);
         if let Some(s) = self.cw_setup.run.as_mut() {
-            s.saved.extend(report.saved.iter().cloned());
+            s.saved.push(saved_line.to_owned());
             s.saved_any = true;
         }
-        if report.closes {
-            let Some(e) = self.cw_setup_end() else {
-                return vec![Effect::Redraw];
-            };
-            let msg = format!("{} {}", saved_line, self.setup_keying_line(&e));
-            self.tell(&msg);
+        let Some(e) = self.cw_setup_end() else {
             return vec![Effect::Redraw];
-        }
-        if let Some(w) = &report.warn {
-            self.warn(w);
-        }
-        let said = report.said.join(" ");
-        self.tell(&said);
-        self.setup_say_focused();
-        self.setup_stay(now)
+        };
+        let msg = format!("{} {}", saved_line, self.setup_keying_line(&e));
+        self.tell(&msg);
+        vec![Effect::Redraw]
     }
 
     /// Enter: listen again (R31).
@@ -2588,19 +2735,15 @@ impl App {
         let swap = self.settings.speech.cw.swap_paddles;
         match from {
             LearnFrom::Midi { id, name } => {
-                if !self.setup_still_here(&id) {
+                let Some(port) = self.setup_port_here(&id) else {
                     // R42: the input left; back to the inputs.
                     self.setup_back_to_find();
                     return self.setup_show(now, true);
-                }
-                let port = self
-                    .device_lists
-                    .midi
-                    .items()
-                    .into_iter()
-                    .find(|p| p.id == id)
-                    .expect("checked at the press");
-                let mut calls = Vec::new();
+                };
+                // The input first: if a later call fails, keying is left
+                // with the new input and its old notes, never the new
+                // notes on the old input (and all is put back anyway).
+                let mut calls = self.setup_input_calls(&port);
                 let channel;
                 let line = match (dit, dah) {
                     (
@@ -2636,7 +2779,6 @@ impl App {
                 {
                     calls.push(("speech.cw.midi_channel", Value::from(c)));
                 }
-                calls.extend(self.setup_input_calls(&port));
                 self.setup_save(calls, &line, now)
             }
             LearnFrom::Keys => {
@@ -2701,21 +2843,14 @@ impl App {
             ),
             RowKey::Input(id) => {
                 let chosen = chosen_id(cw).is_some_and(|c| c == saved_id(&id).as_ref());
-                if !self.setup_still_here(&id) {
+                let Some(port) = self.setup_port_here(&id) else {
                     self.setup_patch();
                     return self.setup_show(now, true);
-                }
+                };
                 if chosen {
                     let msg = self.msg(already());
                     return self.setup_say_stay(&msg, now);
                 }
-                let port = self
-                    .device_lists
-                    .midi
-                    .items()
-                    .into_iter()
-                    .find(|p| p.id == id)
-                    .expect("checked at the press");
                 let calls = self.setup_input_calls(&port);
                 self.setup_choose_set(calls, now)
             }
@@ -2766,32 +2901,19 @@ impl App {
     /// Enter in the chooser: one choice through `set_setting`, what it
     /// returned is said, and the list stays (R45).
     fn setup_choose_set(&mut self, calls: Vec<(&'static str, Value)>, now: Instant) -> Vec<Effect> {
-        let mut said = Vec::new();
-        for (path, value) in calls {
-            if path == "speech.cw.midi_input_name"
-                && value.as_str() == Some(self.settings.speech.cw.midi_input_name.as_str())
-            {
-                continue;
+        if let Some(replies) = self.setup_apply(calls) {
+            let said: Vec<String> = replies
+                .into_iter()
+                .filter(|s| !s.trim().is_empty())
+                .collect();
+            if let Some(s) = self.cw_setup.run.as_mut() {
+                s.saved.extend(said.iter().cloned());
+                s.saved_any = true;
             }
-            match self.set_setting(path, value) {
-                Ok(s) => {
-                    if !s.trim().is_empty() {
-                        said.push(s);
-                    }
-                }
-                Err(e) => {
-                    self.warn(&e);
-                    break;
-                }
+            if !said.is_empty() {
+                let msg = said.join(" ");
+                self.tell(&msg);
             }
-        }
-        if let Some(s) = self.cw_setup.run.as_mut() {
-            s.saved.extend(said.iter().cloned());
-            s.saved_any = true;
-        }
-        if !said.is_empty() {
-            let msg = said.join(" ");
-            self.tell(&msg);
         }
         self.setup_stay(now)
     }
@@ -2882,33 +3004,6 @@ mod tests {
             hear_midi(&[0x90, 20, 100], &swapped).unwrap().contact,
             Some(Input::Dah)
         );
-    }
-
-    #[test]
-    fn a_failed_save_is_said_and_the_list_stays() {
-        let ok = save_report(
-            &[Ok("Dit note 60.".into()), Ok("Dah note 62.".into())],
-            "Saved: both.",
-            "Not all was saved.",
-        );
-        assert!(ok.closes);
-        assert_eq!(ok.warn, None);
-        assert_eq!(ok.said, vec!["Saved: both."]);
-        let part = save_report(
-            &[
-                Ok("Dit note 60.".into()),
-                Err("Dah note: out of range".into()),
-            ],
-            "Saved: both.",
-            "Not all was saved.",
-        );
-        assert!(!part.closes);
-        assert_eq!(part.warn.as_deref(), Some("Dah note: out of range"));
-        assert_eq!(part.said, vec!["Not all was saved.", "Dit note 60."]);
-        assert_eq!(part.saved, vec!["Dit note 60."]);
-        let none = save_report(&[Err("no".into())], "Saved.", "Not all was saved.");
-        assert!(!none.closes);
-        assert!(none.saved.is_empty());
     }
 
     #[test]
