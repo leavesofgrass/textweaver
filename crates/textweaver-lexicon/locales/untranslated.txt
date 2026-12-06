@@ -159,6 +159,10 @@ cw-practice-sending
 cw-practice-set-aside
 cw-practice-weak-copy
 cw-practice-weak-send
+cw-sidetone-back
+cw-sidetone-gave-up
+cw-sidetone-restarted
+cw-sidetone-silent
 cw-source-held
 cw-source-keying-failed
 cw-source-kind-controller
@@ -276,6 +280,8 @@ setting-speech-cw-practice-send-pause-ms
 setting-speech-cw-practice-send-pause-ms-help
 setting-speech-cw-practice-weighting
 setting-speech-cw-practice-weighting-help
+setting-speech-cw-sidetone-low-delay
+setting-speech-cw-sidetone-low-delay-help
 setting-speech-cw-tree-lesson-only
 setting-speech-cw-tree-lesson-only-help
 setting-speech-cw-tree-sound

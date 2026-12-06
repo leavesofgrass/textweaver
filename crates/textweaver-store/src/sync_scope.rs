@@ -111,6 +111,8 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.swap_paddles", Portable),
     ("speech.cw.sidetone", Portable),
     ("speech.cw.sidetone_hz", Portable),
+    // The sidetone's buffer: right for this computer's sound device.
+    ("speech.cw.sidetone_low_delay", Machine),
     // The keys and buttons that key: this computer's keyboard and mouse.
     ("speech.cw.keys_preset", Machine),
     ("speech.cw.keys_dit", Machine),

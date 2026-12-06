@@ -228,6 +228,7 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.swap_paddles",
             "speech.cw.sidetone",
             "speech.cw.sidetone_hz",
+            "speech.cw.sidetone_low_delay",
         ],
     },
     // Every way to key, in one run of rows, after the row "Keying now"

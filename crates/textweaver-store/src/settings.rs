@@ -419,6 +419,10 @@ pub struct CwSettings {
     /// Keying: the sidetone's pitch in hertz, 200 to 1500, apart from the
     /// pitch of sent Morse (`tone_hz`); both are 600 by default.
     pub sidetone_hz: u16,
+    /// Keying: the sidetone asks the sound device for a smaller buffer
+    /// of its own, so the tone follows the key sooner. Read when keying
+    /// turns on.
+    pub sidetone_low_delay: bool,
     /// Keying: the keyboard keys that act as a Morse key.
     pub keys_preset: CwKeys,
     /// Keying: the dit key when `keys_preset` is `custom`, by its W3C UI
@@ -575,6 +579,7 @@ impl Default for CwSettings {
             swap_paddles: false,
             sidetone: true,
             sidetone_hz: 600,
+            sidetone_low_delay: true,
             keys_preset: CwKeys::default(),
             keys_dit: "BracketLeft".into(),
             keys_dah: "BracketRight".into(),
@@ -5011,6 +5016,7 @@ shape = \"brackets\"
         assert_eq!(cw.practice_mode, CwPracticeMode::Copy);
         assert_eq!(cw.practice_send_pause_ms, 3000);
         assert!(cw.tree_sound && !cw.tree_lesson_only);
+        assert!(cw.sidetone_low_delay, "the sidetone's small buffer is on");
         let (s, w) = Settings::from_table(
             "[speech.cw]\npractice_send_pause_ms = 200\n"
                 .parse()

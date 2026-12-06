@@ -81,6 +81,7 @@ fn everything_changed() -> Settings {
         swap_paddles: true,
         sidetone: false,
         sidetone_hz: 800,
+        sidetone_low_delay: false,
         keys_preset: crate::CwKeys::Custom,
         keys_dit: "KeyZ".into(),
         keys_dah: "KeyX".into(),

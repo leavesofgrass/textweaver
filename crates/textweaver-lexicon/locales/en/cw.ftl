@@ -74,6 +74,13 @@ cw-midi-choice-not-connected = not connected, { $name }
 # A label in the settings list: one of several inputs that share a name.
 cw-midi-choice-numbered = { $name }, { $n } of { $count }
 
+## Beta 7: the keying sidetone follows the sound device. $seconds is how
+## long it tries to open the device again, in all.
+cw-sidetone-restarted = Sidetone restarted: sound device changed.
+cw-sidetone-silent = Sidetone silent: sound device not ready. Keying still types. Trying for { $seconds } seconds.
+cw-sidetone-back = Sidetone back.
+cw-sidetone-gave-up = Sidetone off: sound device not ready in { $seconds } seconds. Keying still types. Turn keying off and on to try again.
+
 ## Beta 7: what keys Morse code (keyboard keys, mouse buttons, MIDI).
 ## $error is the system's words, $seconds a time limit, $name a key name
 ## such as KeyZ, $source one of the cw-source-kind-* words.
