@@ -271,6 +271,8 @@ pub fn build_app_following(
         self_voicing: false,
         backend_name,
     });
+    // The settings rows that list devices read them off this thread.
+    app.use_system_devices();
     // The window's two modes, "textweaver reads aloud" and "my screen
     // reader reads", with the switch that speaks messages ([gui]
     // speak_messages, or --self-voicing for this run). Before speech

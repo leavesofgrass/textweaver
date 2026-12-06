@@ -217,6 +217,8 @@ pub fn build_app_with(opts: &Options, announcer: Box<dyn Announcer>) -> (App, Ve
         self_voicing,
         backend_name,
     });
+    // The settings rows that list devices read them off this thread.
+    app.use_system_devices();
     if let Some(mode) = run_mode(opts) {
         app.set_access_mode_for_run(mode);
     }
