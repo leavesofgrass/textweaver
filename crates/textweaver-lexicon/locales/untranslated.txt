@@ -7,3 +7,25 @@
 # textweaver-lexicon checks that each id is in English, is missing from at
 # least one language, and that every message a language lacks is listed.
 # See docs/dev/messages.md.
+choice-speech-cw-midi-input-
+cw-midi-ambiguous
+cw-midi-choice-not-connected
+cw-midi-choice-numbered
+cw-midi-left
+cw-midi-list-failed
+cw-midi-list-gave-up
+cw-midi-list-gave-up-no-answer
+cw-midi-list-no-answer
+cw-midi-narrowed
+cw-midi-no-answer
+cw-midi-no-thread
+cw-midi-retrying
+cw-midi-skipped
+cw-midi-slow
+cw-midi-waiting
+cw-midi-will-not-open
+setting-speech-cw-midi-input
+setting-speech-cw-midi-input-help
+settings-device-list-failed
+settings-device-list-no-answer
+settings-device-list-reading

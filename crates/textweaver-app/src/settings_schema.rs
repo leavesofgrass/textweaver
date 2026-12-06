@@ -626,6 +626,19 @@ pub const INFO: &[Info] = &[
         (CW_TONE_RANGE_HZ.0 as f64, CW_TONE_RANGE_HZ.1 as f64, 10.0),
         "hertz",
     ),
+    // Its other choices, the inputs connected now, are filled at run time
+    // (App::settings_schema, from crate::device_lists).
+    open_choice(
+        "speech.cw.midi_input",
+        "CW MIDI input",
+        "The MIDI input keying listens to. Automatic uses a known key adapter (CTR2, TinyMIDI, Vail or HaliKey) when one is connected, and every MIDI input otherwise. With an input chosen, only that one keys.",
+        &[("", "automatic")],
+    ),
+    internal(
+        "speech.cw.midi_input_name",
+        "CW MIDI input name",
+        "The name of the chosen MIDI input, kept to find it again when its identity changes.",
+    ),
     number(
         "speech.cw.dit_note",
         "CW dit MIDI note",
@@ -2342,6 +2355,11 @@ impl Setting {
     /// A choice's label in the catalog's language (`choice-*`; a color
     /// setting's named colors are `color-name-*`, shared by all of them).
     pub fn choice_label_in(&self, c: &Catalog, choice: &Choice) -> String {
+        // An input's label is made at run time from its name: never looked
+        // up by its identity's text.
+        if self.path == MIDI_INPUT && choice.value.as_str().is_some_and(|v| !v.is_empty()) {
+            return choice.label.clone();
+        }
         if self.is_window_access_mode() {
             return c.tr(if choice.value.as_str() == Some("screen-reader") {
                 "access-window-choice-screen-reader"
@@ -2667,6 +2685,10 @@ impl SettingsScreen {
     }
 }
 
+/// The setting that chooses keying's MIDI input; its choices are filled at
+/// run time.
+const MIDI_INPUT: &str = "speech.cw.midi_input";
+
 /// Most recently changed settings listed at the top of the screen.
 pub const RECENT_SETTINGS: usize = 5;
 
@@ -2724,8 +2746,148 @@ impl App {
                         .is_none_or(textweaver_speech::backends::exists_on_this_os)
                 });
             }
+            if s.path == MIDI_INPUT
+                && let SettingKind::Choice { choices, .. } = &mut s.kind
+            {
+                choices.extend(self.midi_input_choices());
+            }
         }
         schema
+    }
+
+    /// The MIDI inputs as choices of `speech.cw.midi_input`, from the copy
+    /// of the list (crate::device_lists), never from a new listing: each
+    /// input once by its saved identity, named, numbered when names are
+    /// shared ("CTR2-MIDI, 1 of 2"); then the saved input, when it is not
+    /// connected ("not connected, CTR2-MIDI").
+    fn midi_input_choices(&self) -> Vec<Choice> {
+        use crate::cw_midi::{name_key, saved_id};
+        let mut rows: Vec<(String, String)> = Vec::new();
+        for p in self.device_lists.midi.items() {
+            let id = saved_id(&p.id).into_owned();
+            if !rows.iter().any(|r| r.0 == id) {
+                rows.push((id, p.name));
+            }
+        }
+        rows.sort_by_cached_key(|(id, name)| (name_key(name), id.clone()));
+        let mut out: Vec<Choice> = rows
+            .iter()
+            .map(|(id, name)| {
+                let same: Vec<&String> = rows
+                    .iter()
+                    .filter(|r| name_key(&r.1) == name_key(name))
+                    .map(|r| &r.0)
+                    .collect();
+                let label = if same.len() > 1 {
+                    let n = same.iter().position(|x| *x == id).unwrap_or(0) + 1;
+                    self.msg_args(
+                        "cw-midi-choice-numbered",
+                        &args!["name" => name.as_str(), "n" => n, "count" => same.len()],
+                    )
+                } else {
+                    name.clone()
+                };
+                Choice {
+                    value: Value::String(id.clone()),
+                    label,
+                }
+            })
+            .collect();
+        let cw = &self.settings.speech.cw;
+        let saved = cw.midi_input.trim();
+        if !saved.is_empty() && !rows.iter().any(|r| r.0 == saved) {
+            let name = match cw.midi_input_name.trim() {
+                "" => saved,
+                name => name,
+            };
+            out.push(Choice {
+                value: Value::String(saved.to_owned()),
+                label: self.msg_args("cw-midi-choice-not-connected", &args!["name" => name]),
+            });
+        }
+        out
+    }
+
+    /// The text the prompt for `s` starts with: for the MIDI input, the
+    /// input's name rather than its identity; else the value as text.
+    fn setting_edit_text(&self, s: &Setting, now: &Value) -> String {
+        if s.path == MIDI_INPUT && now.as_str().is_some_and(|v| !v.trim().is_empty()) {
+            let cw = &self.settings.speech.cw;
+            let connected = match &s.kind {
+                SettingKind::Choice { choices, .. } => self
+                    .device_lists
+                    .midi
+                    .items()
+                    .iter()
+                    .any(|p| crate::cw_midi::saved_id(&p.id) == cw.midi_input)
+                    .then(|| choices.iter().find(|c| &c.value == now))
+                    .flatten()
+                    .map(|c| c.label.clone()),
+                _ => None,
+            };
+            return connected.unwrap_or_else(|| match cw.midi_input_name.trim() {
+                "" => cw.midi_input.clone(),
+                name => name.to_owned(),
+            });
+        }
+        s.edit_text(now)
+    }
+
+    /// The MIDI input was set through the settings: its name is written
+    /// with it, from the copy of the list (never a new listing). An input
+    /// with that identity gives its name; else text that fits exactly one
+    /// input's name chooses that input; else the text is kept as typed
+    /// and keying finds it by name.
+    fn midi_input_set(&mut self, old: &Settings) {
+        use crate::cw_midi::saved_id;
+        let ports = self.device_lists.midi.items();
+        let cw = &mut self.settings.speech.cw;
+        let text = cw.midi_input.trim().to_owned();
+        if text.is_empty() {
+            cw.midi_input.clear();
+            cw.midi_input_name.clear();
+            return;
+        }
+        if let Some(p) = ports.iter().find(|p| saved_id(&p.id) == text) {
+            cw.midi_input_name.clone_from(&p.name);
+            return;
+        }
+        let lower = text.to_lowercase();
+        let fits: Vec<&crate::cw_midi::MidiPort> = ports
+            .iter()
+            .filter(|p| p.name.to_lowercase().contains(&lower))
+            .collect();
+        let ids: std::collections::BTreeSet<String> =
+            fits.iter().map(|p| saved_id(&p.id).into_owned()).collect();
+        if ids.len() == 1
+            && let Some(p) = fits.first()
+        {
+            cw.midi_input = saved_id(&p.id).into_owned();
+            cw.midi_input_name.clone_from(&p.name);
+        } else if old.speech.cw.midi_input.trim() == text {
+            // Chosen again as it was: the saved name stays.
+            cw.midi_input_name
+                .clone_from(&old.speech.cw.midi_input_name);
+        } else {
+            cw.midi_input_name.clear();
+        }
+    }
+
+    /// A device list was read again: the settings screen shows its rows
+    /// from the new copy.
+    pub(crate) fn settings_lists_changed(&mut self) -> Vec<Effect> {
+        if self.settings_screen.is_none() {
+            return Vec::new();
+        }
+        let schema = self.settings_schema();
+        if let Some(screen) = self.settings_screen.as_mut() {
+            screen.schema = schema;
+        }
+        if self.list == Some(ListKind::Settings) {
+            self.show_settings_list()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The current value of the setting at `path`, as JSON.
@@ -2804,6 +2966,15 @@ impl App {
             said.push(' ');
             said.push_str(&c.tr("spacing-letter-without-word"));
         }
+        // The MIDI input's list not read yet, failed, or with no answer;
+        // and a new reading after the change.
+        if path == MIDI_INPUT {
+            if let Some(note) = self.device_list_note(std::time::Instant::now()) {
+                said.push(' ');
+                said.push_str(&note);
+            }
+            self.refresh_device_lists();
+        }
         // Changed from a search, a setting that does nothing now says so.
         if let Err(why) = sections::applies(path, &self.settings_context()) {
             said.push(' ');
@@ -2848,6 +3019,9 @@ impl App {
                 // Open outputs move to the new device on their next look.
                 textweaver_engines::apply_output_device(&self.settings);
             }
+        }
+        if path == MIDI_INPUT {
+            self.midi_input_set(old);
         }
         if path.starts_with("speech.cw") && self.settings.speech.cw != old.speech.cw {
             self.apply_cw_settings();
@@ -2918,6 +3092,7 @@ impl App {
         scope: Option<fn(&str) -> bool>,
         intro: &str,
     ) -> Vec<Effect> {
+        self.refresh_device_lists();
         let schema = self.settings_schema();
         self.settings_screen = Some(SettingsScreen {
             schema,
@@ -3412,7 +3587,7 @@ impl App {
                 }
                 self.list = None;
                 let mut effects = self.prompt(PromptPurpose::SettingValue);
-                let current = s.edit_text(&now);
+                let current = self.setting_edit_text(&s, &now);
                 let c = self.catalog();
                 let msg = c.fmt(
                     "settings-editing",
@@ -3447,7 +3622,8 @@ impl App {
         };
         let now = self.setting_value(&s.path).unwrap_or(Value::Null);
         let may_unset = matches!(s.kind, SettingKind::Text { optional: true });
-        if text.trim() == s.edit_text(&now).trim() || (text.trim().is_empty() && !may_unset) {
+        let shown = self.setting_edit_text(&s, &now);
+        if text.trim() == shown.trim() || (text.trim().is_empty() && !may_unset) {
             let msg = self.msg("common-kept");
             self.note(&msg);
             return self.show_settings_list();
@@ -3498,6 +3674,10 @@ fn restart_note(path: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "settings_devices_tests.rs"]
+mod device_tests;
 
 #[cfg(test)]
 mod tests {

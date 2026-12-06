@@ -182,6 +182,7 @@ mod cw_keying;
 pub mod cw_midi;
 mod cw_practice;
 mod details_form;
+pub mod device_lists;
 mod dictation;
 pub mod disk;
 mod edit;

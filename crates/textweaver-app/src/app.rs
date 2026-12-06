@@ -593,6 +593,12 @@ pub struct App {
     pub(crate) cw: crate::cw::CwState,
     /// CW keying while it is on (crate::cw_keying).
     pub(crate) cw_keying: Option<crate::cw_keying::Keying>,
+    /// The MIDI inputs keying uses, when a test gave them
+    /// (crate::cw_midi); `None` follows the session's rule.
+    pub(crate) midi_inputs: Option<std::sync::Arc<crate::cw_midi::MidiInputs>>,
+    /// The device lists the settings rows show, read off this thread
+    /// (crate::device_lists).
+    pub(crate) device_lists: crate::device_lists::DeviceLists,
     /// CW practice (crate::cw_practice).
     pub(crate) cw_practice: crate::cw_practice::CwPracticeState,
     /// The file browser's place, rows, and preview (crate::browse).
@@ -765,6 +771,8 @@ impl App {
             dictation: crate::dictation::DictationSlot::default(),
             cw: crate::cw::CwState::default(),
             cw_keying: None,
+            midi_inputs: None,
+            device_lists: crate::device_lists::DeviceLists::default(),
             cw_practice: crate::cw_practice::CwPracticeState::default(),
             browse: crate::browse::BrowseState::new(),
             batch: crate::batch::BatchState::default(),
@@ -1880,6 +1888,7 @@ impl App {
         effects.extend(self.voices_tick());
         effects.extend(self.dictation_tick());
         effects.extend(self.cw_keying_tick());
+        effects.extend(self.device_lists_tick(now));
         effects.extend(self.batch_tick(now));
         effects.extend(self.audio_tick(now));
         effects.extend(self.sync_tick(now));

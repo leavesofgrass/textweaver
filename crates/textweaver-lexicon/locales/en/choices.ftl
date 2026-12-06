@@ -157,6 +157,7 @@ choice-speech-piper-phonemizer-rust = textweaver's own
 choice-speech-cw-keyer-iambic-b = iambic B
 choice-speech-cw-keyer-iambic-a = iambic A
 choice-speech-cw-keyer-straight = straight key
+choice-speech-cw-midi-input- = automatic
 choice-accessibility-interface-announcements-auto = automatic
 choice-accessibility-interface-announcements-off = off
 choice-accessibility-interface-announcements-minimal = minimal

@@ -297,3 +297,10 @@ settings-applies-engines = Applies when { $first } or { $second } is the speech 
 settings-applies-not-engine = Applies when { $engine } is not the speech engine.
 # $os is Windows, macOS or Linux.
 settings-applies-os = Applies on { $os } only.
+
+## Beta 7: a list of devices for a settings row (the MIDI inputs), read
+## apart from the app. Added to what is said after the row is changed.
+settings-device-list-reading = Still reading the list of devices.
+# $error is the system's words.
+settings-device-list-failed = Cannot read the device list: { $error }. Type the input's name instead.
+settings-device-list-no-answer = No device list yet: no answer in { $seconds } seconds. Type the input's name instead.

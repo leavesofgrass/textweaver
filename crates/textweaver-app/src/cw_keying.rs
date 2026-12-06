@@ -53,7 +53,7 @@ use textweaver_store::{CwKeyer, Settings};
 
 use crate::app::App;
 use crate::command::Effect;
-use crate::cw_midi::{MidiListener, MidiStatus};
+use crate::cw_midi::{MidiChoice, MidiInputs, MidiListener, MidiRole, MidiStatus, choice_from};
 
 /// A key a keyboard key adapter presses (see [`App::cw_adapter_key`]).
 pub type CwAdapterKey = AdapterKey;
@@ -89,7 +89,12 @@ pub(crate) struct Keying {
     thread: Option<JoinHandle<()>>,
     /// The notes and channel the MIDI inputs map, shared with them.
     midi_map: Arc<Mutex<MidiMap>>,
-    _midi: MidiListener,
+    /// The MIDI listener. Replaced when the choice changes.
+    midi: MidiListener,
+    /// The choice `midi` was given, or the pair saved since.
+    midi_choice: MidiChoice,
+    /// A sender for statuses, kept to start a listener again.
+    out: Sender<FromKeyer>,
     /// The adapter keys held down (repeats are ignored).
     held: Vec<AdapterKey>,
     /// The text keyed, for the status line and RSVP (the newest
@@ -232,6 +237,32 @@ fn run(
     }
 }
 
+/// Starts a MIDI listener for `choice`. Each contact goes to the keying
+/// thread with the event's bounded time. Each status goes to the app,
+/// which is woken.
+fn start_midi(
+    inputs: &Arc<MidiInputs>,
+    choice: MidiChoice,
+    map: Arc<Mutex<MidiMap>>,
+    contacts: Sender<ToKeyer>,
+    out: Sender<FromKeyer>,
+    wake: crate::wake::WakeSlot,
+) -> Result<MidiListener, String> {
+    inputs.listen(
+        choice,
+        move |e: &crate::cw_midi::MidiEvent<'_>| {
+            let m = *map.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((input, down)) = m.contact(e.bytes) {
+                let _ = contacts.send(ToKeyer::Contact(input, down, e.at));
+            }
+        },
+        move |s| {
+            let _ = out.send(FromKeyer::Midi(s));
+            wake.wake();
+        },
+    )
+}
+
 /// The last `cells` characters of `text`.
 fn newest(text: &str, cells: usize) -> &str {
     let n = text.chars().count();
@@ -292,39 +323,31 @@ impl App {
                 .ok()
         };
         let midi_map = Arc::new(Mutex::new(midi_map(&self.settings)));
-        let (map, contacts, wake) = (Arc::clone(&midi_map), to_keyer.clone(), self.wake.clone());
-        // The system's MIDI inputs open only in a session that keeps files,
-        // so tests never open this machine's MIDI devices (the WinRT MIDI
-        // library has crashed a test program opening and closing them
-        // from many threads at once).
-        let listened = if self.paths.is_some() {
-            crate::cw_midi::listen(
-                None,
-                move |_name, bytes| {
-                    let at = Instant::now();
-                    let m = *map.lock().unwrap_or_else(|e| e.into_inner());
-                    if let Some((input, down)) = m.contact(bytes) {
-                        let _ = contacts.send(ToKeyer::Contact(input, down, at));
-                    }
-                },
-                move |s| {
-                    let _ = out.send(FromKeyer::Midi(s));
-                    wake.wake();
-                },
+        let midi_choice = choice_from(&self.settings.speech.cw);
+        let mut no_thread = None;
+        let midi = match self.keying_midi_inputs() {
+            Some(inputs) => start_midi(
+                &inputs,
+                midi_choice.clone(),
+                Arc::clone(&midi_map),
+                to_keyer.clone(),
+                out.clone(),
+                self.wake.clone(),
             )
-        } else {
-            Ok((MidiListener::none(), 0))
+            .unwrap_or_else(|e| {
+                no_thread = Some(e);
+                MidiListener::none()
+            }),
+            None => MidiListener::none(),
         };
-        let (midi, opening) = listened.unwrap_or_else(|e| {
-            log::warn!("CW keying: MIDI: {e}");
-            (MidiListener::none(), 0)
-        });
         self.cw_keying = Some(Keying {
             to_keyer,
             from_keyer,
             thread,
             midi_map,
-            _midi: midi,
+            midi,
+            midi_choice,
+            out,
             held: Vec::new(),
             shown: String::new(),
             word: String::new(),
@@ -336,10 +359,12 @@ impl App {
         let mut msg = self.msg_args("cw-keying-on", &args!["key" => key]);
         if !crate::cw_midi::AVAILABLE {
             msg = format!("{msg} {}", self.msg("cw-keying-midi-not-in-build"));
-        } else if opening == 0 {
-            msg = format!("{msg} {}", self.msg("cw-keying-no-midi"));
         }
         self.tell(&msg);
+        if let Some(e) = no_thread {
+            let msg = self.msg_args("cw-midi-no-thread", &args!["error" => e]);
+            self.warn(&msg);
+        }
         if let Some(e) = sidetone_failed {
             let msg = self.msg_args("cw-keying-no-sidetone", &args!["error" => e]);
             self.warn(&msg);
@@ -390,6 +415,101 @@ impl App {
             let _ = k.to_keyer.send(tone);
             *k.midi_map.lock().unwrap_or_else(|e| e.into_inner()) = map;
         }
+        // A new MIDI input chosen while keying is on: the old listener
+        // ends first, then the new one starts.
+        let choice = choice_from(&self.settings.speech.cw);
+        let inputs = self.keying_midi_inputs();
+        let wake = self.wake.clone();
+        let Some(k) = self.cw_keying.as_mut() else {
+            return;
+        };
+        if k.midi_choice == choice {
+            return;
+        }
+        k.midi = MidiListener::none();
+        k.midi_choice = choice.clone();
+        let Some(inputs) = inputs else {
+            return;
+        };
+        let started = start_midi(
+            &inputs,
+            choice,
+            Arc::clone(&k.midi_map),
+            k.to_keyer.clone(),
+            k.out.clone(),
+            wake,
+        );
+        match started {
+            Ok(listener) => k.midi = listener,
+            Err(e) => {
+                let msg = self.msg_args("cw-midi-no-thread", &args!["error" => e]);
+                self.warn(&msg);
+            }
+        }
+    }
+
+    /// The MIDI inputs keying uses: those a test gave
+    /// ([`App::set_midi_inputs`]); otherwise the system's, in a session
+    /// that keeps files, so tests never open this machine's MIDI devices
+    /// (the WinRT MIDI library has crashed a test program opening and
+    /// closing them from many threads at once); otherwise none.
+    fn keying_midi_inputs(&self) -> Option<Arc<MidiInputs>> {
+        if let Some(inputs) = &self.midi_inputs {
+            return Some(Arc::clone(inputs));
+        }
+        if self.paths.is_some() {
+            MidiInputs::system()
+        } else {
+            None
+        }
+    }
+
+    /// The MIDI inputs this session's keying uses (tests give a stand-in).
+    /// `None`: the system's in a session that keeps files, else none.
+    pub fn set_midi_inputs(&mut self, inputs: Option<Arc<MidiInputs>>) {
+        self.midi_inputs = inputs;
+    }
+
+    /// A MIDI status from keying's listener: said, as a warning when it is
+    /// one, or written to the log. When the chosen input is found under a
+    /// new identity or name, the pair is saved, silently.
+    fn cw_midi_status(&mut self, status: MidiStatus) {
+        if let MidiStatus::Listening { port, role } = &status
+            && matches!(role, MidiRole::Chosen | MidiRole::ChosenByName)
+        {
+            let id = crate::cw_midi::saved_id(&port.id).into_owned();
+            let cw = &self.settings.speech.cw;
+            if (id.as_str(), port.name.as_str())
+                != (cw.midi_input.as_str(), cw.midi_input_name.as_str())
+            {
+                let found = MidiChoice::Chosen {
+                    id: id.clone(),
+                    name: port.name.clone(),
+                };
+                if let Some(k) = self.cw_keying.as_mut() {
+                    k.midi_choice = found;
+                }
+                let cw = &mut self.settings.speech.cw;
+                cw.midi_input = id;
+                cw.midi_input_name.clone_from(&port.name);
+                self.settings_dirty = true;
+                log::info!(
+                    "CW keying: the chosen MIDI input is now {}, {}",
+                    port.name,
+                    port.id
+                );
+            }
+        }
+        let Some(id) = status.message_id() else {
+            log::info!("CW keying: MIDI: {status:?}");
+            return;
+        };
+        let msg = self.msg_args(id, &status.message_args());
+        if status.is_warning() {
+            self.warn(&msg);
+        } else {
+            self.tell(&msg);
+        }
     }
 
     /// RSVP's key in edit mode while keying: RSVP shows the words keyed,
@@ -438,17 +558,7 @@ impl App {
         for g in got {
             match g {
                 FromKeyer::Decoded(d) => self.cw_keyed(d),
-                FromKeyer::Midi(MidiStatus::Listening(name)) => {
-                    let msg = self.msg_args("cw-keying-listening", &args!["name" => name]);
-                    self.tell(&msg);
-                }
-                FromKeyer::Midi(MidiStatus::Failed(name, error)) => {
-                    let msg = self.msg_args(
-                        "cw-keying-midi-failed",
-                        &args!["name" => name, "error" => error],
-                    );
-                    self.warn(&msg);
-                }
+                FromKeyer::Midi(status) => self.cw_midi_status(status),
             }
         }
         self.show_keyed_line();
