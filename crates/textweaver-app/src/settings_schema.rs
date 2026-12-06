@@ -2952,8 +2952,6 @@ fn own_key_fault(name: &str) -> Option<&'static str> {
 /// removes the ids its code then says.
 #[cfg(test)]
 pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
-    // The sources: the terminal reader (task 2.2).
-    "cw-mouse-terminal-failed",
     // Typing (task 2.3).
     "cw-code-bad-pair",
     "cw-code-name-backspace",

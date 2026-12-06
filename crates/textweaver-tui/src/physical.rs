@@ -18,10 +18,12 @@
 //!   of the US, UK, German, Spanish, Nordic, and Italian layouts, and with
 //!   `[keyboard] digit_row = "azerty"` the French digit row.
 //!
-//! crossterm's keyboard enhancement flags were considered and not used:
-//! the kitty keyboard protocol's alternate keys are not exposed by
+//! crossterm's keyboard enhancement flags were considered and not used for
+//! this: the kitty keyboard protocol's alternate keys are not exposed by
 //! crossterm's key events, and neither Windows Terminal nor the classic
-//! console speaks that protocol.
+//! console speaks that protocol. Morse keying pushes them, in a terminal
+//! that has the protocol, only while keyboard keys key
+//! ([`crate::cw_terminal`]), for their key releases.
 
 use std::collections::VecDeque;
 

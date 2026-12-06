@@ -115,6 +115,8 @@ cw-mouse-on = Mouse keying on. Left button dit, right dah, middle straight key.
 cw-mouse-on-swapped = Mouse keying on. Right button dit, left dah, middle straight key.
 cw-mouse-set = Mouse keying is set. It starts with CW keying.
 cw-mouse-off = Mouse keying off. The mouse works as usual.
+# Said in the terminal reader each time it captures the mouse for keying.
+cw-mouse-terminal-captured = Clicks and the wheel go to keying now. A screen reader's clicks key too, and the wheel does not scroll.
 cw-mouse-terminal-failed = Mouse keying fails in this terminal: { $error } Key with a MIDI key or the bracket keys.
 
 ## Beta 7: the keyer, said when keying turns on. $keyer is a keyer's name,
