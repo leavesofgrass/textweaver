@@ -307,10 +307,69 @@ fn every_setting_is_listed_once() {
         let needle = format!("- `{}`: ", s.path);
         assert_eq!(text.matches(&needle).count(), 1, "{}", s.path);
     }
-    // A table's rows start with a bar. A bar inside a default is a sign
-    // a setting holds (Shift's signs pair ! with |), not a table.
-    assert!(
-        !text.lines().any(|l| l.trim_start().starts_with('|')),
-        "no tables"
-    );
+    // No table of any form: no bar anywhere outside code. A Markdown
+    // table needs bars in its rows and its delimiter row, with or without
+    // a leading one. A bar a setting's value holds (Shift's signs pair !
+    // with |) is written inside a code span, and only code is skipped.
+    let outside = outside_code(&text);
+    assert!(!outside.contains('|'), "no tables: {outside:?}");
+}
+
+/// `text` without its code: fenced blocks (``` lines) and inline code
+/// spans, each span closed by a run of as many backticks as opened it.
+fn outside_code(text: &str) -> String {
+    let mut out = String::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] != '`' {
+                out.push(chars[i]);
+                i += 1;
+                continue;
+            }
+            let run = chars[i..].iter().take_while(|c| **c == '`').count();
+            // Find a closing run of exactly `run` backticks.
+            let mut j = i + run;
+            let mut close = None;
+            while j < chars.len() {
+                if chars[j] == '`' {
+                    let n = chars[j..].iter().take_while(|c| **c == '`').count();
+                    if n == run {
+                        close = Some(j + n);
+                        break;
+                    }
+                    j += n;
+                } else {
+                    j += 1;
+                }
+            }
+            match close {
+                Some(end) => i = end,
+                // An unclosed run is plain text, as Markdown reads it.
+                None => {
+                    out.extend(&chars[i..i + run]);
+                    i += run;
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[test]
+fn a_table_is_found_with_or_without_a_leading_bar() {
+    assert!(outside_code("Key | Default\n--- | ---\n").contains('|'));
+    assert!(outside_code("| Key |\n|---|\n").contains('|'));
+    assert!(!outside_code("- `x`: default `` \"!|`\" ``.\n").contains('|'));
+    assert!(!outside_code("```\na | b\n```\n").contains('|'));
 }
