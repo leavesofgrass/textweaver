@@ -3,6 +3,8 @@
 //! ([`App::cw_feed`]), so no test keys, waits on a clock, or opens a
 //! device; the speech double has no audio device, so no sidetone starts.
 
+use std::time::{Duration, Instant};
+
 use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::cw_source::CwFrontend;
 use textweaver_app::formats::{LoadOptions, Registry, Source};
@@ -10,8 +12,8 @@ use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CwTypingIn, DocKey, Settings};
 use textweaver_app::testing::recording_service;
 use textweaver_app::{
-    App, AppConfig, Command, CwStep, CwTarget, CwTyped, FieldEdit, PromptKey, PromptPurpose,
-    SharedCode,
+    App, AppConfig, CW_QUEUE_LIMIT, Command, CwStep, CwTarget, CwTyped, FieldEdit, PromptKey,
+    PromptPurpose, SharedCode,
 };
 use textweaver_cw::{Code, Decoded, Keyed};
 
@@ -19,8 +21,15 @@ type Said = Shared<LogAnnouncer>;
 
 const DOC: &str = "# Methods\n\nText.\n\n# Results\n\nMore.\n";
 
-/// An app over [`DOC`], keying on (stepped), in edit mode when `edit`.
+/// An app over [`DOC`], keying on (stepped), in edit mode when `edit`,
+/// with a frontend that shows the app core's prompts, lists and document.
 fn rig(settings: Settings, edit: bool) -> (App, Said) {
+    rig_with(settings, edit, true)
+}
+
+/// [`rig`], with `shows` false for a frontend that has said neither that
+/// it shows the app core's text nor that it has fields of its own.
+fn rig_with(settings: Settings, edit: bool, shows: bool) -> (App, Said) {
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {
@@ -43,6 +52,7 @@ fn rig(settings: Settings, edit: bool) -> (App, Said) {
     app.open_document(doc, DocKey::untitled(1), "T".into());
     app.cw_keying_stepped();
     app.set_cw_frontend(CwFrontend::app());
+    app.set_cw_frontend_shows_text(shows);
     if edit {
         act(&mut app, ActionId::ToggleEditMode);
         assert!(app.is_editing());
@@ -90,8 +100,17 @@ fn typed(app: &App) -> String {
     t.split("Methods").next().unwrap_or_default().to_owned()
 }
 
-/// The words said when nothing keyed is left to erase.
+/// The words said when the error sign has nothing keyed to erase.
 const NOTHING_ERASED: &str = "Error sign: nothing keyed to erase.";
+
+/// The words said when the Backspace code has nothing keyed to erase.
+const NOTHING_TO_BACKSPACE: &str = "Backspace: nothing keyed to erase.";
+
+/// How many times `w` was said as keyed and not typed.
+fn not_typed(s: &Said, w: &str) -> usize {
+    let line = format!("{w} not typed.");
+    texts(s).iter().filter(|t| **t == line).count()
+}
 
 fn prompt_text(app: &App) -> String {
     app.prompt_model().map(|p| p.text()).unwrap_or_default()
@@ -132,7 +151,7 @@ fn escape() -> Decoded {
     code("--.-..")
 }
 fn palette() -> Decoded {
-    code("..-.-.")
+    code("-..---")
 }
 
 /// Feeds `word` letter by letter.
@@ -174,6 +193,9 @@ fn a_keyed_letter_in_reading_mode_types_and_runs_nothing() {
     );
     app.cw_feed(&[ch("j")]);
     assert_eq!(count(&said, "Nothing here takes keyed text."), 1);
+    // Spoken, not dropped: the word keyed, at the word gap.
+    app.cw_feed(&[GAP]);
+    assert_eq!(not_typed(&said, "hj"), 1, "{:?}", texts(&said));
 }
 
 #[test]
@@ -190,8 +212,9 @@ fn turning_keying_on_where_nothing_takes_text_says_so_once() {
     );
     assert_eq!(count(&said, "Nothing here takes keyed text."), 0);
     let n = texts(&said).len();
-    app.cw_feed(&[ch("e")]);
-    assert_eq!(texts(&said).len(), n, "{:?}", texts(&said));
+    app.cw_feed(&[ch("e"), GAP]);
+    // Not the hint again: only the word keyed.
+    assert_eq!(texts(&said)[n..], ["e not typed.".to_owned()]);
 }
 
 #[test]
@@ -247,7 +270,8 @@ fn a_practice_answer_takes_keyed_text_and_bt_types_equals() {
         Some(PromptPurpose::CwCopy)
     );
     assert_eq!(prompt_text(&app), "k=m+<BT>");
-    assert_eq!(count(&said, "Enter and Escape codes are off here."), 1);
+    // Each refused code says so.
+    assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
 }
 
 #[test]
@@ -277,10 +301,22 @@ fn a_secret_prompt_takes_nothing_from_the_key() {
     let (mut app, said) = rig(Settings::default(), false);
     app.cw_open_prompt(PromptPurpose::GitHubToken);
     assert_eq!(app.cw_target(), CwTarget::Secret);
-    app.cw_feed(&[ch("a"), shift(), ch("b"), enter(), escape()]);
+    app.cw_feed(&[ch("a"), shift(), ch("b"), enter(), escape(), GAP]);
     assert_eq!(prompt_text(&app), "");
     assert!(app.prompt_model().is_some());
-    assert_eq!(count(&said, "Secret field: type it on the keyboard."), 1);
+    // Spoken: that keyed text was not taken, once for the word, and
+    // never the characters.
+    assert_eq!(
+        count(&said, "Keyed text not taken: secret field."),
+        1,
+        "{:?}",
+        texts(&said)
+    );
+    assert!(
+        !texts(&said).iter().any(|t| t.contains("not typed")),
+        "{:?}",
+        texts(&said)
+    );
     // Nothing keyed is shown on the keyed line.
     assert!(
         !app.status_text().starts_with("CW:"),
@@ -309,12 +345,7 @@ fn a_filter_list_takes_keyed_text() {
     // The error sign changes nothing in a list.
     app.cw_feed(&[HH]);
     assert_eq!(app.list_filter(), Some("r"));
-    assert!(
-        count(&said, "Nothing erased") + count(&said, "nothing erased") >= 1
-            || texts(&said)
-                .iter()
-                .any(|t| t.to_lowercase().contains("nothing"))
-    );
+    assert_eq!(count(&said, NOTHING_ERASED), 1, "{:?}", texts(&said));
     app.cw_feed(&[escape()]);
     assert!(app.list_model().is_none());
 }
@@ -332,8 +363,12 @@ fn a_plain_list_ignores_keyed_characters_and_spaces() {
     let list = app.list_model().expect("still open");
     assert_eq!(list.selected, selected);
     assert_eq!(count(&said, "Nothing here takes keyed text."), 1);
+    // Each keyed word is spoken, and the Space code says it is unused.
+    assert_eq!(not_typed(&said, "t"), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, "Space code not used here."), 1);
     app.cw_feed(&[enter()]);
     assert!(app.list_model().is_none(), "the Enter code chooses");
+    assert_eq!(not_typed(&said, "m"), 1, "{:?}", texts(&said));
 }
 
 #[test]
@@ -464,7 +499,7 @@ fn the_backspace_code_erases_keyed_text_only() {
         "{:?}",
         doc_text(&app)
     );
-    assert_eq!(count(&said, NOTHING_ERASED), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 1, "{:?}", texts(&said));
     // Text typed on the keyboard stays.
     app.dispatch(Command::Insert("x".into()));
     app.cw_feed(&[backspace()]);
@@ -550,9 +585,36 @@ fn the_switch_off_makes_the_codes_unknown() {
     s.speech.cw.extended_codes = false;
     let (mut app, said) = rig(s, false);
     app.cw_open_prompt(PromptPurpose::CwCopy);
-    app.cw_feed(&[shift(), ch("a"), enter(), space()]);
+    // All six codes, and Shift before a figure with a pair.
+    app.cw_feed(&[
+        shift(),
+        ch("a"),
+        backspace(),
+        enter(),
+        space(),
+        escape(),
+        palette(),
+        shift(),
+        ch("3"),
+    ]);
+    assert_eq!(prompt_text(&app), "a3", "no code acted, no Shift held");
+    assert!(app.prompt_model().is_some());
+    assert_eq!(unknown(&said), 7, "{:?}", texts(&said));
+    // And no code's problem is said while they are off.
+    app.set_setting("speech.cw.code_backspace", serde_json::json!("dit dah"))
+        .unwrap();
+    assert_eq!(count(&said, "Backspace code not used"), 0);
+}
+
+#[test]
+fn switching_the_codes_off_drops_a_waiting_shift() {
+    let (mut app, _said) = rig(Settings::default(), false);
+    app.cw_open_prompt(PromptPurpose::CwCopy);
+    app.cw_feed(&[shift()]);
+    app.set_setting("speech.cw.extended_codes", serde_json::json!(false))
+        .unwrap();
+    app.cw_feed(&[ch("a")]);
     assert_eq!(prompt_text(&app), "a");
-    assert_eq!(unknown(&said), 3, "{:?}", texts(&said));
 }
 
 /// How many times "unknown" was said, in the catalog's words.
@@ -572,7 +634,25 @@ fn document_only_keeps_keyed_text_out_of_prompts() {
     app.cw_feed(&[palette(), enter()]);
     assert_eq!(prompt_text(&app), "");
     assert!(app.prompt_model().is_some());
-    assert_eq!(count(&said, "Keying types in the document only."), 1);
+    // Once for the text, then once for each code refused.
+    assert_eq!(count(&said, "Keying types in the document only."), 3);
+    assert_eq!(not_typed(&said, "ab"), 1, "{:?}", texts(&said));
+}
+
+#[test]
+fn document_only_speaks_text_keyed_at_a_question_or_a_list() {
+    let mut s = Settings::default();
+    s.speech.cw.typing_in = CwTypingIn::Document;
+    let (mut app, said) = rig(s.clone(), true);
+    act(&mut app, ActionId::Quit);
+    app.cw_feed(&[ch("y"), ch("q"), GAP]);
+    assert!(app.confirmation_pending(), "nothing answered");
+    assert_eq!(not_typed(&said, "yq"), 1, "{:?}", texts(&said));
+    let (mut app, said) = rig(s, true);
+    act(&mut app, ActionId::Outline);
+    app.cw_feed(&[ch("r"), GAP]);
+    assert_eq!(app.list_filter(), Some(""));
+    assert_eq!(not_typed(&said, "r"), 1, "{:?}", texts(&said));
 }
 
 #[test]
@@ -585,10 +665,10 @@ fn things_keyed_after_enter_wait_for_the_next_tick() {
     app.cw_feed(&[enter(), ch("x")]);
     assert!(app.prompt_model().is_none());
     assert!(app.cw_target() == CwTarget::Nothing);
-    let n = texts(&_said).len();
     app.cw_feed(&[]);
-    // It said "nothing takes text" and typed nowhere.
-    assert!(texts(&_said).len() > n);
+    // It typed nowhere, and is spoken at the word gap.
+    app.cw_feed(&[GAP]);
+    assert_eq!(not_typed(&_said, "x"), 1, "{:?}", texts(&_said));
 }
 
 #[test]
@@ -629,7 +709,7 @@ fn a_field_edit_splices_at_the_caret() {
         f(&mut app, CwTyped::Backspace, "ho", 1..1),
         FieldEdit::Nothing
     );
-    assert_eq!(count(&said, NOTHING_ERASED), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 1, "{:?}", texts(&said));
     // BT types an equals sign; the error sign erases the keyed word.
     assert_eq!(
         f(
@@ -665,7 +745,7 @@ fn a_field_keeps_a_practice_answer_open() {
             FieldEdit::Nothing
         );
     }
-    assert_eq!(count(&said, "Enter and Escape codes are off here."), 1);
+    assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
     let bt = CwTyped::Shared {
         code: SharedCode::Bt,
         shift: false,
@@ -682,15 +762,18 @@ fn a_field_keeps_a_practice_answer_open() {
 #[test]
 fn a_secret_prompt_is_never_text_only() {
     let (mut app, _said) = rig(Settings::default(), false);
+    let mut checked = 0;
     for p in [PromptPurpose::GitHubToken, PromptPurpose::LivePassword] {
         assert!(p.is_secret());
         app.cw_open_prompt(p);
         if app.prompt_model().is_none() {
             continue;
         }
+        checked += 1;
         assert_eq!(app.cw_target(), CwTarget::Secret, "{p:?}");
         app.dispatch(Command::PromptKey(PromptKey::Escape));
     }
+    assert!(checked >= 1, "no secret prompt opened");
 }
 
 #[test]
@@ -770,6 +853,7 @@ fn the_escape_code_is_the_stop_action_outside_a_prompt() {
 
 #[test]
 fn the_enter_code_is_refused_where_an_answer_replaces_or_sends() {
+    let mut checked = 0;
     for p in [
         PromptPurpose::ReplaceWith,
         PromptPurpose::LiveCheckIn,
@@ -780,9 +864,242 @@ fn the_enter_code_is_refused_where_an_answer_replaces_or_sends() {
         if app.prompt_model().is_none() {
             continue;
         }
+        checked += 1;
         word(&mut app, "x");
         app.cw_feed(&[enter()]);
         assert!(app.prompt_model().is_some(), "{p:?} stays open");
         assert_eq!(count(&said, "Enter needs the keyboard here."), 1, "{p:?}");
     }
+    assert!(checked >= 1, "no such prompt opened");
+}
+
+// Every keyed character is sent or spoken: the routes where it is not
+// sent each say it.
+
+#[test]
+fn other_text_at_a_question_is_spoken() {
+    let (mut app, said) = rig(Settings::default(), false);
+    act(&mut app, ActionId::Quit);
+    app.cw_feed(&[ch("q"), ch("t"), GAP]);
+    assert!(app.confirmation_pending());
+    assert_eq!(not_typed(&said, "qt"), 1, "{:?}", texts(&said));
+}
+
+#[test]
+fn a_long_keyed_run_with_nowhere_to_go_is_said_in_pieces_of_a_line() {
+    let (mut app, said) = rig(Settings::default(), false);
+    word(&mut app, "abcdefghijklmnopqrstuvwxyzabcd");
+    app.cw_feed(&[GAP]);
+    assert_eq!(not_typed(&said, "abcdefghijklmnopqrstuvwxyzab"), 1);
+    assert_eq!(not_typed(&said, "cd"), 1, "{:?}", texts(&said));
+    for t in texts(&said) {
+        if t.ends_with("not typed.") {
+            assert!(t.chars().count() <= 40, "{t}");
+        }
+    }
+}
+
+#[test]
+fn keyed_text_with_no_word_gap_is_said_after_two_seconds() {
+    let (mut app, said) = rig(Settings::default(), false);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.cw_feed(&[ch("h")]);
+    app.tick(t0 + Duration::from_millis(1500));
+    assert_eq!(not_typed(&said, "h"), 0);
+    app.tick(t0 + Duration::from_millis(2100));
+    assert_eq!(not_typed(&said, "h"), 1, "{:?}", texts(&said));
+}
+
+#[test]
+fn keyed_things_the_frontend_never_takes_are_spoken() {
+    let (mut app, said) = rig(Settings::default(), true);
+    app.set_cw_frontend_fields(true);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.cw_feed(&[ch("q"), ch("r"), enter()]);
+    app.tick(t0 + Duration::from_secs(1));
+    assert_eq!(not_typed(&said, "qr"), 0, "within the limit");
+    app.tick(t0 + CW_QUEUE_LIMIT + Duration::from_millis(1));
+    assert_eq!(not_typed(&said, "qr"), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, "Enter code not used here."), 1);
+    assert!(app.take_cw_typed().is_empty(), "dropped once spoken");
+    assert_eq!(typed(&app), "", "never typed late");
+}
+
+#[test]
+fn keying_off_speaks_what_waits_in_the_queue() {
+    let (mut app, said) = rig(Settings::default(), true);
+    app.set_cw_frontend_fields(true);
+    app.cw_feed(&[ch("a"), backspace(), ch("b"), shift()]);
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    assert_eq!(typed(&app), "", "never typed after keying ends");
+    assert_eq!(not_typed(&said, "a"), 1, "{:?}", texts(&said));
+    assert_eq!(not_typed(&said, "b"), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 1);
+    assert_eq!(count(&said, "Shift code not used here."), 1);
+}
+
+#[test]
+fn keying_off_in_a_secret_field_says_only_that_text_was_not_taken() {
+    let (mut app, said) = rig(Settings::default(), false);
+    app.cw_open_prompt(PromptPurpose::GitHubToken);
+    app.cw_feed(&[ch("z")]);
+    act(&mut app, ActionId::CwKeying);
+    assert_eq!(count(&said, "Keyed text not taken: secret field."), 1);
+    assert!(!texts(&said).iter().any(|t| t.contains("not typed")));
+}
+
+#[test]
+fn keyed_text_is_spoken_until_the_frontend_shows_it() {
+    // The document, behind whatever the frontend draws over it.
+    let (mut app, said) = rig_with(Settings::default(), true, false);
+    let before = doc_text(&app);
+    word(&mut app, "cq");
+    app.cw_feed(&[GAP]);
+    assert_eq!(doc_text(&app), before, "nothing typed unseen");
+    assert_eq!(not_typed(&said, "cq"), 1, "{:?}", texts(&said));
+    // A prompt of the app core's that may not be drawn.
+    act(&mut app, ActionId::Find);
+    word(&mut app, "ab");
+    app.cw_feed(&[GAP, enter()]);
+    assert_eq!(prompt_text(&app), "");
+    assert!(app.prompt_model().is_some(), "the Enter code ran nothing");
+    assert_eq!(not_typed(&said, "ab"), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, "Enter code not used here."), 1);
+    // A question still takes its answers.
+    app.dispatch(Command::PromptKey(PromptKey::Escape));
+    act(&mut app, ActionId::Quit);
+    app.cw_feed(&[ch("n")]);
+    assert!(!app.confirmation_pending());
+}
+
+#[test]
+fn keyboard_text_after_keyed_text_is_never_erased() {
+    // The document: e keyed, " the" typed on the keyboard, then Backspace.
+    let (mut app, said) = rig(Settings::default(), true);
+    word(&mut app, "e");
+    app.dispatch(Command::Insert(" the".into()));
+    app.cw_feed(&[backspace()]);
+    assert_eq!(typed(&app), "e the");
+    app.cw_feed(&[HH]);
+    assert_eq!(typed(&app), "e the");
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 1, "{:?}", texts(&said));
+    assert_eq!(count(&said, NOTHING_ERASED), 1, "{:?}", texts(&said));
+    // A prompt: s keyed, then e and s typed on the keyboard.
+    let (mut app, _said) = rig(Settings::default(), false);
+    act(&mut app, ActionId::Find);
+    word(&mut app, "s");
+    app.dispatch(Command::PromptKey(PromptKey::Char('e')));
+    app.dispatch(Command::PromptKey(PromptKey::Char('s')));
+    app.cw_feed(&[backspace()]);
+    app.cw_feed(&[HH]);
+    assert_eq!(prompt_text(&app), "ses");
+}
+
+#[test]
+fn a_completion_ending_like_the_keyed_run_is_not_erased() {
+    let (mut app, _said) = rig(Settings::default(), false);
+    act(&mut app, ActionId::Find);
+    word(&mut app, "ab");
+    app.dispatch(Command::PromptKey(PromptKey::SetText("xab".into())));
+    app.cw_feed(&[backspace()]);
+    app.cw_feed(&[HH]);
+    assert_eq!(prompt_text(&app), "xab");
+    // A field of the frontend's, refilled with the same ending.
+    let r = app.cw_type_into_field(&CwTyped::Char('a'), "", 0..0, false);
+    assert_eq!(
+        r,
+        FieldEdit::Replace {
+            text: "a".into(),
+            caret: 1
+        }
+    );
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "ba", 2..2, false);
+    assert_eq!(r, FieldEdit::Nothing);
+}
+
+#[test]
+fn a_keyed_run_in_find_does_not_erase_in_replace_with() {
+    let (mut app, said) = rig(Settings::default(), false);
+    app.set_cw_frontend_fields(true);
+    let r = app.cw_type_into_field(&CwTyped::Char('t'), "", 0..0, false);
+    assert_eq!(
+        r,
+        FieldEdit::Replace {
+            text: "t".into(),
+            caret: 1
+        }
+    );
+    // "Replace with" holds the same text, typed on the keyboard.
+    for t in [CwTyped::Backspace, CwTyped::EraseWord] {
+        let r = app.cw_type_into_field(&t, "t", 1..1, true);
+        assert_eq!(r, FieldEdit::Nothing, "{t:?}");
+    }
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 1);
+    assert_eq!(count(&said, NOTHING_ERASED), 1);
+    // Back in Find, the run has ended: another place came between.
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "t", 1..1, false);
+    assert_eq!(r, FieldEdit::Nothing);
+}
+
+#[test]
+fn a_moved_caret_ends_the_keyed_run() {
+    let (mut app, said) = rig(Settings::default(), false);
+    act(&mut app, ActionId::Find);
+    word(&mut app, "ab");
+    app.dispatch(Command::PromptKey(PromptKey::Left));
+    app.cw_feed(&[backspace()]);
+    assert_eq!(prompt_text(&app), "ab");
+    // Back where it was: the run still does not count.
+    app.dispatch(Command::PromptKey(PromptKey::Right));
+    app.cw_feed(&[backspace()]);
+    assert_eq!(prompt_text(&app), "ab");
+    assert_eq!(count(&said, NOTHING_TO_BACKSPACE), 2, "{:?}", texts(&said));
+    // A field of the frontend's with its caret moved.
+    let _ = app.cw_type_into_field(&CwTyped::Char('a'), "x", 1..1, false);
+    let r = app.cw_type_into_field(&CwTyped::Backspace, "xa", 1..1, false);
+    assert_eq!(r, FieldEdit::Nothing);
+}
+
+#[test]
+fn a_question_comes_first_with_the_focus_in_a_field() {
+    let (mut app, said) = rig(Settings::default(), false);
+    app.set_cw_frontend_fields(true);
+    act(&mut app, ActionId::Quit);
+    let r = app.cw_type_into_field(&CwTyped::Char('y'), "", 0..0, false);
+    assert_eq!(r, FieldEdit::Nothing);
+    assert!(app.confirmation_pending());
+    assert_eq!(count(&said, "Yes needs the keyboard here."), 1);
+    let r = app.cw_type_into_field(&CwTyped::Char('n'), "", 0..0, false);
+    assert_eq!(r, FieldEdit::Nothing);
+    assert!(!app.confirmation_pending(), "n answered no");
+}
+
+#[test]
+fn a_prosign_in_a_filter_list_keeps_its_order_with_fields() {
+    let (mut app, _said) = rig(Settings::default(), false);
+    act(&mut app, ActionId::Outline);
+    app.set_cw_frontend_fields(true);
+    app.cw_feed(&[ch("<CT>"), ch("x")]);
+    let queued = app.take_cw_typed();
+    assert_eq!(queued, vec![CwTyped::Prosign("<CT>"), CwTyped::Char('x')]);
+    for t in queued {
+        let _ = app.cw_route(t);
+    }
+    assert_eq!(app.list_filter(), Some("<CT>x"));
+}
+
+#[test]
+fn a_held_y_after_an_enter_that_opens_a_question_answers_nothing() {
+    let (mut app, said) = rig(Settings::default(), false);
+    app.cw_feed(&[palette()]);
+    word(&mut app, "quit");
+    // Enter runs Quit, which asks; the y keyed after it waits a tick.
+    app.cw_feed(&[enter(), ch("y")]);
+    assert!(app.confirmation_pending());
+    app.cw_feed(&[]);
+    assert!(app.confirmation_pending(), "the held y answered nothing");
+    assert_eq!(count(&said, "Yes needs the keyboard here."), 1);
 }
