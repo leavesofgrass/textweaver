@@ -1352,3 +1352,96 @@ fn a_midi_hold_outlasts_the_key_limit() {
         "{log:?}"
     );
 }
+
+/// Each of the sidetone's statuses is said with its message, a warning
+/// for all but "back", and keying goes on: a letter keyed after them is
+/// typed.
+#[test]
+fn a_sidetone_status_is_said_and_keying_goes_on() {
+    use textweaver_app::engines::cw::SidetoneStatus;
+    let (mut app, said) = rig(straight(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    assert!(app.cw_keying_active());
+    let cases = [
+        (
+            SidetoneStatus::Restarted,
+            "Sidetone restarted: sound device changed.",
+            true,
+        ),
+        (
+            SidetoneStatus::Silent { seconds: 30 },
+            "Sidetone silent: sound device not ready. Keying still types. Trying for 30 seconds.",
+            true,
+        ),
+        (SidetoneStatus::Back, "Sidetone back.", false),
+        (
+            SidetoneStatus::GaveUp { seconds: 30 },
+            "Sidetone off: sound device not ready in 30 seconds. Keying still types. Turn keying off and on to try again.",
+            true,
+        ),
+    ];
+    let mut now = Instant::now();
+    for (status, words, warning) in cases {
+        app.cw_sidetone_report(status);
+        now += ms(100);
+        app.tick(now);
+        let log = log_of(&said);
+        let last = log.last().cloned();
+        let (text, priority) = last.unwrap_or_default();
+        // Fluent marks each value with isolation marks; compare without.
+        let text: String = text
+            .chars()
+            .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
+            .collect();
+        assert_eq!(text, words);
+        assert_eq!(priority == Priority::Assertive, warning, "{status:?}");
+        assert!(app.cw_keying_active(), "keying goes on after {status:?}");
+    }
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-", now + ms(1000));
+    decode_after(&mut app, end);
+    assert!(text(&app).starts_with('k'), "{:?}", text(&app));
+    assert!(app.cw_keying_active());
+}
+
+/// A status that arrives after keying turned off is not said; and with
+/// no sidetone started (the tests' speech has no audio device), nothing
+/// about a sidetone is ever said.
+#[test]
+fn no_sidetone_status_after_keying_is_off() {
+    use textweaver_app::engines::cw::SidetoneStatus;
+    let (mut app, said) = rig(straight(), true, Some(CwFrontend::app()));
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-", Instant::now());
+    decode_after(&mut app, end);
+    assert!(
+        !texts(&said).iter().any(|t| t.starts_with("Sidetone")),
+        "{:?}",
+        texts(&said)
+    );
+    app.cw_sidetone_report(SidetoneStatus::Silent { seconds: 30 });
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    app.tick(end + ms(5000));
+    app.cw_sidetone_report(SidetoneStatus::Back);
+    app.tick(end + ms(6000));
+    assert!(
+        !texts(&said).iter().any(|t| t.starts_with("Sidetone")),
+        "{:?}",
+        texts(&said)
+    );
+}
+
+/// The low delay switch is the row right after the sidetone's pitch, on
+/// by default.
+#[test]
+fn the_low_delay_row_follows_the_sidetone_pitch() {
+    let app = editing(Settings::default());
+    let schema = app.settings_schema();
+    let paths: Vec<&str> = schema.settings.iter().map(|s| s.path.as_str()).collect();
+    let at = paths
+        .iter()
+        .position(|p| *p == "speech.cw.sidetone_hz")
+        .unwrap();
+    assert_eq!(paths[at + 1], "speech.cw.sidetone_low_delay");
+    assert!(app.settings().speech.cw.sidetone_low_delay);
+}
