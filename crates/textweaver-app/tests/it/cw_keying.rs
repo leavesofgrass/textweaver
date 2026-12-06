@@ -558,7 +558,10 @@ fn keys_stop_keying_when_the_frontend_says_not_real() {
     );
     assert!(closed(&app).is_empty());
     // The mouse still keys.
-    assert!(app.cw_keying_active());
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(true))
+        .unwrap();
+    assert!(app.cw_mouse(Some(MouseButton::Left), true, t0 + ms(20)));
+    assert_eq!(closed(&app), [Input::Dit]);
 }
 
 #[test]
@@ -575,7 +578,119 @@ fn no_frontend_no_keys_and_no_mouse() {
     assert!(closed(&app).is_empty());
     assert!(!app.cw_keys_live());
     assert!(!app.cw_mouse_live());
-    assert_eq!(app.cw_keying_now(), "no key");
+    // Mouse keying is set, and the row says in words that it cannot key.
+    assert_eq!(app.cw_keying_now(), "no key, mouse cannot key here yet");
+}
+
+/// The old key path's shim routes the four adapter keys and nothing
+/// else: no mouse button and no other own key is named as keying.
+#[test]
+fn the_shim_names_only_what_it_routes() {
+    let (mut app, said) = rig(with_mouse(Settings::default()), true, None);
+    act(&mut app, ActionId::CwKeying);
+    let on = texts(&said)
+        .into_iter()
+        .find(|t| t.starts_with("CW keying on."))
+        .unwrap();
+    assert!(on.contains("Mouse cannot key in this app yet."), "{on}");
+    assert!(!on.contains("Mouse keying on."), "{on}");
+    let t0 = Instant::now();
+    assert!(app.cw_adapter_key_at(CwAdapterKey::LeftBracket, true, t0));
+    assert!(app.cw_adapter_key_at(CwAdapterKey::LeftBracket, false, t0 + ms(U)));
+    assert_eq!(
+        app.cw_keying_now(),
+        "Control, brackets, mouse cannot key here yet"
+    );
+    assert!(!app.cw_mouse(Some(MouseButton::Left), true, t0 + ms(100)));
+    assert!(closed(&app).is_empty());
+    // Turned off and on while keying: never "Mouse keying on".
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(false))
+        .unwrap();
+    assert_eq!(app.cw_keying_now(), "Control, brackets");
+    let before = texts(&said).len();
+    app.set_setting("speech.cw.mouse_keying", serde_json::json!(true))
+        .unwrap();
+    let new = texts(&said)[before..].to_vec();
+    assert_eq!(
+        new,
+        ["Mouse cannot key in this app yet. Key with the keyboard or a MIDI key."]
+    );
+    // Own keys beyond the four never reach this path: not named.
+    app.set_setting("speech.cw.keys_preset", serde_json::json!("custom"))
+        .unwrap();
+    app.set_setting("speech.cw.keys_dit", serde_json::json!("KeyZ"))
+        .unwrap();
+    // The own dah is still the right bracket, which this path routes.
+    assert_eq!(app.cw_keying_now(), "own keys, mouse cannot key here yet");
+    app.set_setting("speech.cw.keys_dah", serde_json::json!("KeyX"))
+        .unwrap();
+    assert_eq!(app.cw_keying_now(), "no key, mouse cannot key here yet");
+    // Keying off: the command says the mouse cannot key, not "is set".
+    act(&mut app, ActionId::CwKeying);
+    act(&mut app, ActionId::CwMouseKeying);
+    act(&mut app, ActionId::CwMouseKeying);
+    assert_eq!(
+        texts(&said).last().map(String::as_str),
+        Some("Mouse cannot key in this app yet. Key with the keyboard or a MIDI key.")
+    );
+}
+
+/// Keyed letters with nowhere to go are said once a run, never dropped
+/// in silence.
+#[test]
+fn keyed_text_with_nowhere_to_go_is_said_once_a_run() {
+    let (mut app, said) = rig(straight(), false, Some(CwFrontend::app()));
+    let nowhere = |s: &Said| {
+        texts(s)
+            .iter()
+            .filter(|t| t.starts_with("Nothing here takes keyed text. Turn on edit mode with"))
+            .count()
+    };
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_key(&mut app, KeyName::BRACKET_LEFT, ".", Instant::now());
+    decode_after(&mut app, end);
+    assert_eq!(nowhere(&said), 1, "{:?}", texts(&said));
+    let end = hand_key(&mut app, KeyName::BRACKET_LEFT, "-", end + ms(4000));
+    decode_after(&mut app, end);
+    assert_eq!(nowhere(&said), 1, "once a run: {:?}", texts(&said));
+    act(&mut app, ActionId::CwKeying);
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_key(&mut app, KeyName::BRACKET_LEFT, ".", Instant::now());
+    decode_after(&mut app, end);
+    assert_eq!(nowhere(&said), 2, "again in a new run: {:?}", texts(&said));
+}
+
+#[test]
+fn own_keys_key_each_contact() {
+    let mut s = Settings::default();
+    s.speech.cw.keys_preset = CwKeys::Custom;
+    s.speech.cw.keys_dit = "KeyZ".into();
+    s.speech.cw.keys_dah = "KeyX".into();
+    s.speech.cw.keys_straight = "Space".into();
+    let mut app = editing(s);
+    act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    let k = |n| KeyName::parse(n).unwrap();
+    assert_eq!(
+        key(&mut app, k("KeyX"), KeyPhase::Press, t0),
+        KeyVerdict::Taken
+    );
+    assert_eq!(closed(&app), [Input::Dah]);
+    key(&mut app, k("Space"), KeyPhase::Press, t0 + ms(5));
+    assert_eq!(closed(&app), [Input::Dah, Input::Straight]);
+    key(&mut app, k("KeyZ"), KeyPhase::Press, t0 + ms(10));
+    assert_eq!(closed(&app), [Input::Dit, Input::Dah, Input::Straight]);
+    // The fixed keys of the default preset no longer key.
+    assert_eq!(
+        key(
+            &mut app,
+            KeyName::BRACKET_LEFT,
+            KeyPhase::Press,
+            t0 + ms(15)
+        ),
+        KeyVerdict::Pass
+    );
+    assert_eq!(app.cw_keying_now(), "own keys");
 }
 
 #[test]

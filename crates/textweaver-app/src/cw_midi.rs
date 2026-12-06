@@ -196,9 +196,7 @@ pub enum Unresolved {
 /// True when `midi_input` is "off" ([`textweaver_store::CW_MIDI_OFF`]),
 /// in any letter case, spaces around it ignored: no MIDI input at all.
 fn is_off(midi_input: &str) -> bool {
-    midi_input
-        .trim()
-        .eq_ignore_ascii_case(textweaver_store::CW_MIDI_OFF)
+    textweaver_store::CwSettings::is_midi_off(midi_input)
 }
 
 /// The choice `[speech.cw]` makes: `midi_input` and `midi_input_name`,

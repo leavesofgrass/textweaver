@@ -59,7 +59,7 @@ use crate::cw_midi::{
 };
 use crate::cw_source::{
     ContactSource, MidiSources, QuietStart, Shared, SourceKind, SourceStatus, Spawn, held_limit_ms,
-    key_map, kind_message, lock,
+    kind_message, lock,
 };
 
 /// A key a keyboard key adapter presses (see [`App::cw_adapter_key`]).
@@ -307,6 +307,8 @@ pub(crate) struct Keying {
     shown_dirty: bool,
     /// RSVP shows the words keyed.
     rsvp: Option<Rsvp>,
+    /// A keyed character had nowhere to go in this run, and it was said.
+    said_nowhere: bool,
 }
 
 impl std::fmt::Debug for Keying {
@@ -404,7 +406,9 @@ fn start_midi(
     inputs.listen(
         choice,
         move |e: &crate::cw_midi::MidiEvent<'_>| {
-            let m = *lock(&map);
+            // The map stays locked until the contact is in the merge, so a
+            // new map and its release-all never fall between the two.
+            let m = lock(&map);
             if let Some((input, down)) = m.contact(e.bytes) {
                 sources.contact(&e.port.id, input, down, e.at);
             }
@@ -608,12 +612,14 @@ impl App {
             previous: String::new(),
             shown_dirty: false,
             rsvp: None,
+            said_nowhere: false,
         });
         // Every contact starts open: a key already down keys only when
         // pressed again.
         let _ = self.cw_sources_follow(Instant::now());
         let frontend = self.cw_input.frontend();
-        let keys = key_map(&self.settings, frontend);
+        let keys = self.cw_key_choice();
+        self.cw_input.mouse_wanted = self.settings.speech.cw.mouse_keying;
         if !quiet {
             let mut parts = vec![self.cw_keying_on_part()];
             parts.extend(self.keyer_parts());
@@ -622,6 +628,8 @@ impl App {
             }
             if self.cw_input.mouse.live() {
                 parts.push(self.mouse_on_message());
+            } else if self.cw_mouse_unrouted() {
+                parts.push(self.msg("cw-mouse-not-routed"));
             }
             let msg = parts.join(" ");
             self.tell(&msg);
@@ -649,7 +657,8 @@ impl App {
     fn cw_keying_on_part(&self) -> String {
         let key = self.key(ActionId::CwKeying);
         let mut msg = self.msg_args("cw-keying-on", &args!["key" => key]);
-        if !crate::cw_midi::AVAILABLE {
+        // Not said when MIDI is off: no MIDI input is wanted.
+        if !crate::cw_midi::AVAILABLE && keying_choice(&self.settings.speech.cw).is_some() {
             msg = format!("{msg} {}", self.msg("cw-keying-midi-not-in-build"));
         }
         msg
@@ -742,7 +751,11 @@ impl App {
         }
         parts.extend(k.midi_listening.iter().cloned());
         if parts.is_empty() {
-            return self.msg("cw-source-now-none");
+            parts.push(self.msg("cw-source-now-none"));
+        }
+        // A source is named as keying only when a frontend routes it.
+        if self.cw_mouse_unrouted() {
+            parts.push(self.msg("cw-mouse-now-not-routed"));
         }
         parts.join(", ")
     }
@@ -799,23 +812,34 @@ impl App {
         };
         let _ = k.shared.to_keyer.send(ToKeyer::Options(options, decoder));
         let _ = k.shared.to_keyer.send(tone);
-        // The map first, then the MIDI sources open what they hold, so an
-        // up that arrives in between is a stray up and does nothing.
-        let changed = {
+        // The map first, then the MIDI sources open what they hold, both
+        // under the map's lock (the map, then the merge): no MIDI contact
+        // read with the old map lands after the release.
+        {
             let mut m = lock(&k.midi_map);
-            let changed = *m != map;
-            *m = map;
-            changed
-        };
-        if changed {
-            k.midi_sources.release_all(now);
+            if *m != map {
+                *m = map;
+                k.midi_sources.release_all(now);
+            }
         }
+        let wanted = self.settings.speech.cw.mouse_keying;
+        let was_wanted = std::mem::replace(&mut self.cw_input.mouse_wanted, wanted);
         match self.cw_sources_follow(now) {
             Some(true) => {
                 let msg = self.mouse_on_message();
                 self.tell(&msg);
             }
             Some(false) => {
+                let msg = self.msg("cw-mouse-off");
+                self.tell(&msg);
+            }
+            // Set, but no frontend routes the mouse: said in words, never
+            // "Mouse keying on".
+            None if wanted && !was_wanted && self.cw_mouse_unrouted() => {
+                let msg = self.msg("cw-mouse-not-routed");
+                self.tell(&msg);
+            }
+            None if !wanted && was_wanted && !self.cw_input.mouse.live() => {
                 let msg = self.msg("cw-mouse-off");
                 self.tell(&msg);
             }
@@ -1045,6 +1069,7 @@ impl App {
             }
         };
         if !self.cw_type(&typed) {
+            self.cw_nowhere();
             return;
         }
         let Some(k) = self.cw_keying.as_mut() else {
@@ -1067,6 +1092,29 @@ impl App {
             k.word.push_str(&typed);
         }
         k.shown_dirty = true;
+    }
+
+    /// A keyed character had nowhere to go (no editor): said once a run,
+    /// so a keyed letter is never dropped in silence. The typing task
+    /// (2.3) refines where keyed text goes.
+    fn cw_nowhere(&mut self) {
+        let Some(k) = self.cw_keying.as_mut() else {
+            return;
+        };
+        if std::mem::replace(&mut k.said_nowhere, true) {
+            return;
+        }
+        let edit = self.key(ActionId::ToggleEditMode);
+        let palette = self.key(ActionId::CommandPalette);
+        let msg = format!(
+            "{} {}",
+            self.msg("cw-typing-nowhere"),
+            self.msg_args(
+                "cw-typing-nowhere-hint",
+                &args!["key" => edit, "palette" => palette]
+            )
+        );
+        self.tell(&msg);
     }
 
     /// Types `text` at the cursor, as typing does (one undo step with the
