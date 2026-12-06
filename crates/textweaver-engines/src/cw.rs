@@ -23,9 +23,10 @@
 
 use std::collections::VecDeque;
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -587,6 +588,28 @@ struct Trouble {
     gave_up: bool,
     /// The growth of the buffer started it, so its quick end is not said.
     growth: bool,
+    /// The output was lost again soon after an open: the time goes on
+    /// until an output stays open [`RESTARTED_QUIET`].
+    flapping: bool,
+    /// `Restarted` was reported in it.
+    restarted: bool,
+    /// `Back` was reported in it.
+    back: bool,
+}
+
+impl Trouble {
+    /// A trouble time that starts at `since`.
+    fn new(since: Instant) -> Self {
+        Trouble {
+            since,
+            silent: false,
+            gave_up: false,
+            growth: false,
+            flapping: false,
+            restarted: false,
+            back: false,
+        }
+    }
 }
 
 /// The watch's logic. No clock, no thread, no device: [`step`] is given
@@ -612,6 +635,9 @@ struct SidetoneWatch {
     ever_open: bool,
     /// When `Restarted` was last reported.
     last_restarted: Option<Instant>,
+    /// The trouble time that ended last, and the start of the open whose
+    /// output ended it: lost again soon after, that time goes on.
+    settled: Option<(Trouble, Instant)>,
 }
 
 impl SidetoneWatch {
@@ -634,6 +660,7 @@ impl SidetoneWatch {
             given_up: false,
             ever_open: false,
             last_restarted: None,
+            settled: None,
         }
     }
 
@@ -648,62 +675,108 @@ impl SidetoneWatch {
             }
             self.given_up = false;
             self.trouble = Some(Trouble {
-                since: now,
-                silent: false,
                 gave_up: true,
-                growth: false,
+                ..Trouble::new(now)
             });
         }
         // (2) The output held: dropped for any of four reasons, or for
         // the growth of the buffer.
-        let mut open = false;
+        let mut open_since = None;
         let mut growth = false;
         if let Some(held) = &self.held {
             let state = held.output.state();
-            let gone = match state {
-                OutputState::Failed(_) | OutputState::Lost(_) => true,
-                OutputState::Opening => now.saturating_duration_since(held.since) >= OPEN_LIMIT,
-                OutputState::Open => false,
-            } || self.outputs.choice() != held.choice;
-            if gone {
+            let since = held.since;
+            let open_for = now.saturating_duration_since(since);
+            let mut dropped = match &state {
+                OutputState::Failed(why) => {
+                    log::warn!("CW sidetone: the sound device did not open: {why}");
+                    true
+                }
+                OutputState::Lost(why) => {
+                    log::warn!("CW sidetone: the sound device was lost: {why}");
+                    true
+                }
+                OutputState::Opening if open_for >= OPEN_LIMIT => {
+                    log::warn!("CW sidetone: no answer from the sound device in 10 seconds");
+                    true
+                }
+                OutputState::Opening | OutputState::Open => false,
+            };
+            // A loss soon after the open that ended a trouble time: that
+            // time goes on, with what it has said.
+            let resumed = match (&state, self.settled) {
+                (OutputState::Lost(_), Some((t, at)))
+                    if at == since && open_for < RESTARTED_QUIET =>
+                {
+                    Some(t)
+                }
+                _ => None,
+            };
+            if !dropped && self.outputs.choice() != held.choice {
+                log::info!("CW sidetone: the output device was chosen again; opening it again");
+                dropped = true;
+            }
+            if dropped {
                 self.held = None;
+                if let Some(t) = resumed {
+                    log::info!("CW sidetone: lost again soon after it opened");
+                    self.settled = None;
+                    self.trouble = Some(Trouble {
+                        flapping: true,
+                        ..t
+                    });
+                }
             } else if state == OutputState::Open {
                 if self.should_grow(held, now) {
+                    log::warn!(
+                        "CW sidetone: the sound device ran dry; opening it again with a larger buffer"
+                    );
                     self.grown = true;
                     self.held = None;
                     growth = true;
                 } else {
-                    open = true;
+                    open_since = Some(since);
                 }
             }
         }
-        // (3) Open: the trouble time ends.
-        if open {
-            if let Some(t) = self.trouble.take() {
+        // (3) Open: the trouble time ends; after a loss soon after an
+        // open, only once the output has stayed open.
+        if let Some(since) = open_since {
+            if let Some(mut t) = self.trouble {
+                if t.flapping && now.saturating_duration_since(since) < RESTARTED_QUIET {
+                    return said;
+                }
+                self.trouble = None;
                 if t.silent || t.gave_up {
-                    said.push(SidetoneStatus::Back);
-                } else if self.ever_open && !t.growth {
+                    if !t.back {
+                        t.back = true;
+                        said.push(SidetoneStatus::Back);
+                    }
+                } else if self.ever_open && !t.growth && !t.restarted {
                     let quiet = self
                         .last_restarted
                         .is_some_and(|at| now.saturating_duration_since(at) < RESTARTED_QUIET);
-                    if !quiet {
+                    if quiet {
+                        log::info!("CW sidetone: restarted again within 10 seconds; not said");
+                    } else {
+                        t.restarted = true;
                         self.last_restarted = Some(now);
                         said.push(SidetoneStatus::Restarted);
                     }
                 }
+                self.settled = Some((t, since));
             }
             self.ever_open = true;
             return said;
         }
         let trouble = *self.trouble.get_or_insert(Trouble {
-            since: now,
-            silent: false,
-            gave_up: false,
             growth,
+            ..Trouble::new(now)
         });
         let age = now.saturating_duration_since(trouble.since);
         // (4) Thirty seconds: the tries end.
         if age >= RETRY_LIMIT {
+            log::warn!("CW sidetone: no sound device in 30 seconds; no more tries");
             self.held = None;
             self.trouble = None;
             self.given_up = true;
@@ -734,10 +807,13 @@ impl SidetoneWatch {
     }
 
     /// The open output has had underruns: grow the buffer once, with the
-    /// key up and the open two seconds old.
+    /// key up and the open two seconds old, and only when the grown size
+    /// differs (a size left to the audio system has nothing to grow).
     fn should_grow(&self, held: &Held, now: Instant) -> bool {
+        let speech = self.outputs.speech_buffer_ms();
         self.low_delay
             && !self.grown
+            && sidetone_buffer_ms(true, speech, true) != sidetone_buffer_ms(true, speech, false)
             && held.output.underruns() >= UNDERRUNS_TO_GROW
             && !self.key.load(Ordering::Relaxed)
             && now.saturating_duration_since(held.since) >= RETRY_EVERY
@@ -750,15 +826,18 @@ impl SidetoneWatch {
             sidetone_buffer_ms(self.low_delay, self.outputs.speech_buffer_ms(), self.grown);
         self.last_open = Some(now);
         self.last_choice = Some(choice);
-        if let Ok(output) =
-            self.outputs
-                .open(buffer_ms, Arc::clone(&self.key), Arc::clone(&self.tone))
+        match self
+            .outputs
+            .open(buffer_ms, Arc::clone(&self.key), Arc::clone(&self.tone))
         {
-            self.held = Some(Held {
-                output,
-                since: now,
-                choice,
-            });
+            Ok(output) => {
+                self.held = Some(Held {
+                    output,
+                    since: now,
+                    choice,
+                });
+            }
+            Err(why) => log::warn!("CW sidetone: the sound device did not open: {why}"),
         }
     }
 }
@@ -791,6 +870,39 @@ fn spawn_watch(body: Box<dyn FnOnce() + Send>) -> std::io::Result<JoinHandle<()>
     std::thread::Builder::new()
         .name("cw-sidetone-watch".into())
         .spawn(body)
+}
+
+/// The watch thread's loop: a look at once, then one each tick, until
+/// `stopped` closes (the sidetone was dropped). The output closes here,
+/// on this thread. If a look panics, the tone has ended: that is told as
+/// `GaveUp`, so keying says the sidetone is off and how to try again,
+/// and the loop ends.
+fn run_watch(
+    mut watch: SidetoneWatch,
+    stopped: &Receiver<()>,
+    now: impl Fn() -> Instant,
+    on_status: &mut dyn FnMut(SidetoneStatus),
+) {
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        loop {
+            for status in watch.step(now()) {
+                on_status(status);
+            }
+            match stopped.recv_timeout(WATCH_TICK) {
+                Err(RecvTimeoutError::Timeout) => {}
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }));
+    drop(watch);
+    if ran.is_err() {
+        log::error!("CW sidetone: the watch stopped on a fault; the sidetone is off");
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            on_status(SidetoneStatus::GaveUp {
+                seconds: RETRY_SECONDS,
+            });
+        }));
+    }
 }
 
 /// The sidetone heard while keying Morse code: a tone at the
@@ -861,23 +973,9 @@ impl Sidetone {
     ) -> Result<Self, SpeechError> {
         let key = Arc::new(AtomicBool::new(false));
         let tone = Arc::new(AtomicU32::new(pack(hz, volume)));
-        let mut watch = SidetoneWatch::new(outputs, Arc::clone(&key), Arc::clone(&tone), low_delay);
+        let watch = SidetoneWatch::new(outputs, Arc::clone(&key), Arc::clone(&tone), low_delay);
         let (stop, stopped) = channel::<()>();
-        let body = Box::new(move || {
-            // A look at once, then one each tick, until the sidetone is
-            // dropped and its sender with it.
-            loop {
-                for status in watch.step(Instant::now()) {
-                    on_status(status);
-                }
-                match stopped.recv_timeout(WATCH_TICK) {
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-                }
-            }
-            // The output closes here, on this thread.
-            drop(watch);
-        });
+        let body = Box::new(move || run_watch(watch, &stopped, Instant::now, &mut on_status));
         spawn(body)
             .map_err(|e| SpeechError::Io(format!("cannot start the sidetone watch: {e}")))?;
         Ok(Sidetone {
@@ -1065,6 +1163,8 @@ mod tests {
         speech_ms: u32,
         /// The next open raises the choice count while it opens.
         choose_during_open: bool,
+        /// Every open panics, as a fault in the watch would.
+        panic_on_open: bool,
     }
 
     type Shared = Arc<Mutex<Fake>>;
@@ -1105,6 +1205,10 @@ mod tests {
             _tone: Arc<AtomicU32>,
         ) -> Result<Box<dyn ToneOutput>, String> {
             let mut f = lock(&self.0);
+            if f.panic_on_open {
+                drop(f);
+                panic!("a planted fault in the stand-in");
+            }
             f.asked.push(buffer_ms);
             if std::mem::take(&mut f.choose_during_open) {
                 f.choice += 1;
@@ -1241,14 +1345,14 @@ mod tests {
     #[test]
     fn a_lost_output_opens_again_on_the_same_step() {
         let mut r = Rig::new(true, Ok(OutputState::Open));
-        r.until(4_750);
+        r.until(11_750);
         r.set_last(lost());
-        r.until(5_000);
+        r.until(12_000);
         assert_eq!(r.opens(), 2, "opened again on the step that saw the loss");
         assert!(r.said.is_empty());
-        r.until(5_250);
-        assert_eq!(r.said_at(), [(5_250, Restarted)]);
-        r.until(20_000);
+        r.until(12_250);
+        assert_eq!(r.said_at(), [(12_250, Restarted)]);
+        r.until(30_000);
         assert_eq!(r.statuses(), [Restarted]);
     }
 
@@ -1369,14 +1473,106 @@ mod tests {
 
     #[test]
     fn restarts_are_said_once_in_ten_seconds() {
+        // Choices of device, which do not count as a device that drops.
         let mut r = Rig::new(true, Ok(OutputState::Open));
         for at in [2_000, 5_000, 8_000, 12_000] {
             r.until(at - 250);
-            r.set_last(lost());
+            r.fake().choice += 1;
             r.until(at + 1_000);
         }
         assert_eq!(r.said_at(), [(2_250, Restarted), (12_250, Restarted)]);
         assert_eq!(r.opens(), 5);
+    }
+
+    /// Steps to `ms`, losing each output `after` milliseconds after its
+    /// open, as a device that keeps dropping does.
+    fn flap_until(r: &mut Rig, ms: u64, after: u64, opened: &mut Vec<Duration>) {
+        while r.now() < Duration::from_millis(ms) {
+            r.clock.advance(WATCH_TICK);
+            let n = r.fake().outputs.len();
+            if let Some(at) = opened.get(n.wrapping_sub(1))
+                && r.now() >= *at + Duration::from_millis(after)
+                && r.fake().outputs[n - 1].0 == OutputState::Open
+            {
+                r.set_last(lost());
+            }
+            r.step();
+            while opened.len() < r.fake().outputs.len() {
+                opened.push(r.now());
+            }
+        }
+    }
+
+    #[test]
+    fn a_device_lost_soon_after_every_open_is_one_trouble_time() {
+        let mut r = Rig::new(true, Ok(OutputState::Open));
+        let mut opened = vec![Duration::ZERO];
+        flap_until(&mut r, 120_000, 1_000, &mut opened);
+        // Said once as trouble and once as given up; never "restarted".
+        assert_eq!(r.said_at(), [(2_000, SILENT), (30_000, GAVE_UP)]);
+        assert!(r.opens() <= 15, "{}", r.opens());
+        assert!(r.fake().most_alive <= 1);
+    }
+
+    #[test]
+    fn a_device_that_drops_then_stays_is_back_once() {
+        // Lost 1 second after its opens at 0 and 2 seconds, then stays.
+        let mut r = Rig::new(true, Ok(OutputState::Open));
+        let mut opened = vec![Duration::ZERO];
+        flap_until(&mut r, 3_750, 1_000, &mut opened);
+        r.until(60_000);
+        // The open at 4 seconds stays: the trouble ends 10 seconds on.
+        assert_eq!(r.said_at(), [(2_000, SILENT), (14_000, Back)]);
+        assert_eq!(r.opens(), 3);
+    }
+
+    #[test]
+    fn a_restart_then_drops_is_not_said_again() {
+        // Open for 12 seconds, lost: restarted. Then lost 1 second after
+        // each open: the same trouble time, never "restarted" again.
+        let mut r = Rig::new(true, Ok(OutputState::Open));
+        r.until(11_750);
+        r.set_last(lost());
+        r.until(12_250);
+        assert_eq!(r.said_at(), [(12_250, Restarted)]);
+        let mut opened = vec![Duration::ZERO, Duration::from_millis(12_000)];
+        flap_until(&mut r, 90_000, 1_000, &mut opened);
+        let rest: Vec<SidetoneStatus> = r.statuses()[1..].to_vec();
+        assert_eq!(rest, [SILENT, GAVE_UP]);
+        assert_eq!(r.said.last().map(|(t, _)| t.as_millis()), Some(42_000));
+    }
+
+    #[test]
+    fn a_fault_in_the_watch_is_said_as_the_sidetone_off() {
+        let fake: Shared = Arc::new(Mutex::new(Fake {
+            panic_on_open: true,
+            ..Fake::default()
+        }));
+        let watch = SidetoneWatch::new(
+            Box::new(FakeOutputs(Arc::clone(&fake))),
+            Arc::default(),
+            Arc::default(),
+            true,
+        );
+        // The stop channel stays open: only the fault ends the loop.
+        let (_stop, stopped) = channel::<()>();
+        let clock = Clock::manual();
+        let mut said = Vec::new();
+        run_watch(watch, &stopped, || clock.now(), &mut |s| said.push(s));
+        assert_eq!(said, [GAVE_UP]);
+    }
+
+    #[test]
+    fn the_growth_needs_something_to_grow() {
+        // Speech's size left to the audio system: the size is 0 either
+        // way, so underruns drop nothing.
+        let mut r = Rig::new(true, Ok(OutputState::Open));
+        r.fake().speech_ms = 0;
+        r.until(3_000);
+        r.set_underruns(5);
+        r.until(20_000);
+        assert_eq!(r.opens(), 1);
+        assert!(r.said.is_empty());
     }
 
     #[test]
@@ -1431,9 +1627,9 @@ mod tests {
         r.until(4_250);
         assert_eq!(r.fake().asked, [20, 30]);
         assert_eq!(r.fake().events, ["open 0", "drop 0", "open 1"]);
-        r.until(6_000);
+        r.until(14_750);
         r.set_last(lost());
-        r.until(8_000);
+        r.until(17_000);
         assert_eq!(r.fake().asked, [20, 30, 30], "later opens ask 30 too");
         // The growth's own restart is not said; the loss after it is.
         assert_eq!(r.statuses(), [Restarted]);

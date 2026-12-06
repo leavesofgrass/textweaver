@@ -474,7 +474,7 @@ pub const INFO: &[Info] = &[
     open_choice(
         "speech.output_device",
         "Output device",
-        "The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back.",
+        "The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too.",
         &[],
     ),
     choice(

@@ -43,7 +43,7 @@ setting-speech-pause-list-item-ms-help = Silence after a list item, shorter at f
 setting-speech-markup-pauses = Pauses written as markup
 setting-speech-markup-pauses-help = Read pause markup in a document, such as <break time="1s"/>, as a pause. Turn it off for documents that quote such markup.
 setting-speech-output-device = Output device
-setting-speech-output-device-help = The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back.
+setting-speech-output-device-help = The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too.
 setting-speech-verbosity = Verbosity
 setting-speech-verbosity-help = How much textweaver says about what it does.
 setting-speech-eci-dictionaries = Eloquence dictionaries

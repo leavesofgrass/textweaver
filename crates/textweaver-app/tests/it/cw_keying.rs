@@ -1365,7 +1365,7 @@ fn a_sidetone_status_is_said_and_keying_goes_on() {
     let cases = [
         (
             SidetoneStatus::Restarted,
-            "Sidetone restarted: sound device changed.",
+            "Sidetone restarted: device changed.",
             true,
         ),
         (

@@ -334,7 +334,7 @@ The sound of Morse code and keying with a key or paddle. See [CW: reading in Mor
 - `speech.cw.dit_note`, default `20`; `speech.cw.dah_note`, default `21`; `speech.cw.straight_note`, default `30`: the MIDI notes of the dit and dah contacts and of a straight key, 0 to 127. The defaults are the N6ARA TinyMIDI's and the CTR2 MIDI's.
 - `speech.cw.midi_channel`, default `0`: the MIDI channel keying listens to, 1 to 16, or 0 for any.
 
-A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, note, channel, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off applies the next time keying is turned on. The note numbers and the channel belong to the adapter on each computer, so they are not synced; the other keying settings are.
+A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, note, channel, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off applies the next time keying is turned on. The note numbers and the channel belong to the adapter on each computer, and `speech.cw.sidetone_low_delay` (the sidetone's small buffer) to its sound device, so they are not synced; the other keying settings above are.
 
 ### Morse practice
 
