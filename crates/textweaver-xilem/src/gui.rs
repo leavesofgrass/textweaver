@@ -31,7 +31,7 @@ use masonry::properties::{Background, LineBreaking, Padding};
 use masonry::widgets::{Checkbox, Flex, Label, SizedBox, TextArea, TextInput};
 use masonry_winit::app::{
     AppDriver, DriverCtx, EventLoop, EventLoopProxy, MasonryState, MasonryUserEvent, NewWindow,
-    WindowId,
+    RawInput, WindowId,
 };
 use masonry_winit::winit::dpi::{LogicalSize, PhysicalPosition};
 use masonry_winit::winit::window::{Fullscreen, Window as WinitWindow};
@@ -251,8 +251,6 @@ struct Shown {
     font: Option<DocFont>,
     /// Edit mode, as the view shows it.
     editing: bool,
-    /// CW keying, as the view knows it.
-    cw_keying: bool,
     /// Edit mode, as the Edit button says it.
     edit_button: bool,
     /// Dictation, as the Dictate and Pause dictation buttons say it.
@@ -2345,11 +2343,6 @@ fn refresh_host(app: &App, shown: &mut Shown, host: &mut impl Host, log: bool) -
     if editing != shown.editing {
         host.edit(DOC, |mut d| DocumentView::set_editing(&mut d, editing));
         shown.editing = editing;
-    }
-    let keying = app.cw_keying_active();
-    if keying != shown.cw_keying {
-        host.edit(DOC, |mut d| DocumentView::set_cw_keying(&mut d, keying));
-        shown.cw_keying = keying;
     }
     // The reader's marks and the search matches in the window.
     let (marks, names) = shown
@@ -5637,8 +5630,6 @@ impl AppDriver for Gui {
             }
         } else if let Some(DocAction::Paste(text)) = action.downcast_ref::<DocAction>() {
             self.paste_key(ctx, text.clone());
-        } else if let Some(DocAction::CwKey { key, down }) = action.downcast_ref::<DocAction>() {
-            self.app.cw_adapter_key(*key, *down);
         } else if let Some(DocAction::TableCell { forward }) = action.downcast_ref::<DocAction>() {
             let a = if *forward {
                 ActionId::NextTableCell
@@ -5658,7 +5649,6 @@ impl AppDriver for Gui {
                 | DocAction::TableCell { .. }
                 | DocAction::WindowFocused
                 | DocAction::ContextMenu { .. }
-                | DocAction::CwKey { .. }
                 | DocAction::Paste(_) => return,
             };
             if self.log {
@@ -6183,6 +6173,34 @@ impl AppDriver for Gui {
         self.run_effects(ctx, effects);
         self.refresh(ctx);
     }
+
+    /// Every key, pointer event and focus change, before any widget: Morse
+    /// keying takes what it keys, wherever the focus is (`cw_input`).
+    fn on_raw_input(
+        &mut self,
+        _window_id: WindowId,
+        ctx: &mut DriverCtx<'_>,
+        input: RawInput<'_>,
+    ) -> bool {
+        use crate::cw_input::{self, Raw};
+        let at = std::time::Instant::now();
+        let raw = match input {
+            RawInput::Key(k) => cw_input::key(&mut self.app, Platform::current(), k, at),
+            RawInput::Pointer(p) => cw_input::pointer(&mut self.app, p, at),
+            RawInput::Focus(focused) => {
+                cw_input::focus(&mut self.app, focused, at);
+                Raw::Pass
+            }
+        };
+        match raw {
+            Raw::Pass => false,
+            Raw::Taken => true,
+            Raw::Command(a) => {
+                self.dispatch(ctx, Command::Action(a));
+                true
+            }
+        }
+    }
 }
 
 /// A window dropped without having closed is one a panic unwound through
@@ -6249,6 +6267,10 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     // inputs, read off this thread; tests, which build the app through
     // `setup` alone, never do.
     app.use_system_devices();
+    // What the window hands to Morse keying: the chosen keys, Control
+    // among them, and the three mouse buttons (`cw_input`), so the row
+    // "Keying now" and the spoken lines tell the truth.
+    crate::cw_input::declare(&mut app);
     startup_phase(opts.log, "settings, app, and color-scheme probe");
     if let Some(scale) = text_scale.and_then(|t| t.join().ok()) {
         theme::set_text_scale(scale);
