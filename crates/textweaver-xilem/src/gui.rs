@@ -356,6 +356,9 @@ struct SettingsOpen {
     reset: Option<WidgetId>,
     /// The Reading settings dialog's own buttons.
     reading: Vec<(WidgetId, ReadingButton)>,
+    /// The app's device lists as the form last took them
+    /// (`App::device_lists_generation`).
+    lists_seen: u64,
 }
 
 /// An open dialog.
@@ -3420,7 +3423,7 @@ impl Gui {
         let mut queue: VecDeque<Effect> = effects.into();
         while let Some(e) = queue.pop_front() {
             match e {
-                Effect::Redraw => {}
+                Effect::Redraw => self.follow_device_lists(ctx),
                 Effect::Quit => {
                     self.close(ctx);
                     return;
@@ -4179,6 +4182,9 @@ impl Gui {
 
     /// The Settings command: the settings dialog, from the app's schema.
     fn open_settings(&mut self, ctx: &mut DriverCtx<'_>, at: Option<(usize, usize)>) {
+        // The device rows' lists are read again, off this thread; the
+        // rows follow when the reading lands (`follow_device_lists`).
+        self.app.refresh_device_lists();
         // The recent block first, so it opens on the last-changed setting.
         let form = SettingsForm::for_window(&self.app);
         self.show_settings(ctx, form, at);
@@ -4265,7 +4271,32 @@ impl Gui {
             close: d.close,
             reset: d.reset,
             reading: d.reading,
+            lists_seen: self.app.device_lists_generation(),
         }));
+    }
+
+    /// A device list read after the settings dialog opened (the MIDI
+    /// inputs): the form takes the rows again from the app's schema and
+    /// shows them, on the same row. Called on each redraw the app asks
+    /// for; does nothing unless a list changed.
+    fn follow_device_lists(&mut self, ctx: &mut DriverCtx<'_>) {
+        let generation = self.app.device_lists_generation();
+        let Some(OpenDialog::Settings(open)) = &mut self.dialog else {
+            return;
+        };
+        if open.lists_seen == generation {
+            return;
+        }
+        open.lists_seen = generation;
+        if !open.form.take_device_rows(&self.app) {
+            return;
+        }
+        let rows = open.form.rows(open.section, &self.app);
+        ctx.render_root(self.window_id)
+            .edit_widget_with_tag(FORM, |mut g| SettingsGrid::update_rows(&mut g, rows));
+        if self.log {
+            crate::log::line("settings: device rows read again");
+        }
     }
 
     /// The settings dialog again, as it was (the Colors dialog stays the
@@ -6214,6 +6245,10 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     // on a helper thread while the app is built (performance QW2).
     let (mut app, mut messages) =
         setup::build_app_following(&opts.app, Box::new(announcer), opts.theme.is_none());
+    // The settings' device rows and keying use this computer's MIDI
+    // inputs, read off this thread; tests, which build the app through
+    // `setup` alone, never do.
+    app.use_system_devices();
     startup_phase(opts.log, "settings, app, and color-scheme probe");
     if let Some(scale) = text_scale.and_then(|t| t.join().ok()) {
         theme::set_text_scale(scale);

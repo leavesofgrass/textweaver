@@ -288,6 +288,25 @@ impl SettingsForm {
         form
     }
 
+    /// Takes the device rows (the MIDI input) again from `app`'s schema,
+    /// after a device list was read. True when a row's choices changed.
+    pub fn take_device_rows(&mut self, app: &App) -> bool {
+        let fresh = app.settings_schema();
+        let mut changed = false;
+        for s in &mut self.schema.settings {
+            if !textweaver_app::device_lists::DEVICE_ROWS.contains(&s.path.as_str()) {
+                continue;
+            }
+            if let Some(new) = fresh.get(&s.path)
+                && new.kind != s.kind
+            {
+                s.kind = new.kind.clone();
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Follows `app` after a change: its speech engine and system, which
     /// decide what applies now. Returns true when the sections, or what
     /// section `section` lists, changed, so the dialog shows them again,

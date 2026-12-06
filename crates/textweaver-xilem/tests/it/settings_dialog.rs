@@ -752,3 +752,69 @@ fn the_sections_follow_the_speech_engine() {
     // Nothing changed: nothing to show again.
     assert_eq!(form.follow(&app, at), (false, at));
 }
+
+fn midi_port(id: &str, name: &str) -> textweaver_app::cw_midi::MidiPort {
+    textweaver_app::cw_midi::MidiPort {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+/// The MIDI input row's choices in `form`: value and label.
+fn midi_choices(form: &SettingsForm) -> Vec<(String, String)> {
+    let (sec, row) = form.find("speech.cw.midi_input").expect("in the form");
+    let s = form.setting(sec, row).unwrap();
+    let SettingKind::Choice { choices, .. } = &s.kind else {
+        panic!("not a choice");
+    };
+    choices
+        .iter()
+        .map(|c| (c.value.as_str().unwrap_or("").to_owned(), c.label.clone()))
+        .collect()
+}
+
+/// An input connected after the dialog opened appears in its row, and a
+/// saved input that is connected never reads "not connected".
+#[test]
+fn the_midi_input_row_follows_a_list_read_after_opening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    app.set_device_lists(Vec::new());
+    app.set_setting("speech.cw.midi_input", serde_json::json!("usb-1"))
+        .unwrap();
+    let mut form = SettingsForm::for_window(&app);
+    let before = midi_choices(&form);
+    assert!(
+        before
+            .iter()
+            .any(|(v, l)| v == "usb-1" && l.starts_with("not connected")),
+        "{before:?}"
+    );
+    // The list read again finds the input.
+    app.set_device_lists(vec![midi_port("usb-1", "CTR2-MIDI")]);
+    assert!(form.take_device_rows(&app));
+    let after = midi_choices(&form);
+    assert!(
+        after.contains(&("usb-1".to_owned(), "CTR2-MIDI".to_owned())),
+        "{after:?}"
+    );
+    assert!(
+        !after.iter().any(|(_, l)| l.starts_with("not connected")),
+        "{after:?}"
+    );
+    // Nothing new: nothing to take.
+    assert!(!form.take_device_rows(&app));
+}
+
+/// The app as every test builds it reaches no MIDI device: not at start,
+/// not when the settings dialog's schema is built. Only the window's own
+/// start uses the system's devices.
+#[test]
+fn a_test_app_reaches_no_midi_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    assert!(!app.uses_system_devices());
+    app.refresh_device_lists();
+    let _ = SettingsForm::for_window(&app);
+    assert!(!textweaver_app::cw_midi::system_reached());
+}
