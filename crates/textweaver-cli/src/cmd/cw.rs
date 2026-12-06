@@ -530,7 +530,15 @@ fn list_midi(args: &PortsArgs) -> anyhow::Result<()> {
             "The system gave no list of MIDI inputs in 10 seconds. Nothing was opened."
         ),
     };
-    for line in describe_ports(&ports, &choice_from(&settings.speech.cw)) {
+    let mut lines = describe_ports(&ports, &choice_from(&settings.speech.cw));
+    // MIDI off listens to no input: the last line says so, not what
+    // automatic would choose.
+    if settings.speech.cw.midi_off()
+        && let Some(last) = lines.last_mut()
+    {
+        *last = "MIDI off in your settings: keying listens to no input.".to_owned();
+    }
+    for line in lines {
         println!("{line}");
     }
     Ok(())

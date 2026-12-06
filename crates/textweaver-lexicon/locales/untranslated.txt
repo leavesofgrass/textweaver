@@ -126,7 +126,9 @@ cw-midi-skipped
 cw-midi-slow
 cw-midi-waiting
 cw-midi-will-not-open
+cw-mouse-not-routed
 cw-mouse-now
+cw-mouse-now-not-routed
 cw-mouse-off
 cw-mouse-on
 cw-mouse-on-swapped

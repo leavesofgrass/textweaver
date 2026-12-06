@@ -40,7 +40,7 @@ use textweaver_store::settings_io::settings_to_json;
 use textweaver_store::{
     CW_MAX_KEYING_WPM, CW_MAX_WPM, CW_MIDI_OFF, CW_MIN_WPM, CW_PRACTICE_DELAY_MS,
     CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_SEND_PAUSE_MS, CW_PRACTICE_THRESHOLD,
-    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, DISPLAY_CELLS_RANGE,
+    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, CwSettings, DISPLAY_CELLS_RANGE,
     PREVIEW_DELAY_RANGE_MS, Settings,
 };
 
@@ -2551,7 +2551,7 @@ impl Setting {
             && choice
                 .value
                 .as_str()
-                .is_some_and(|v| !v.is_empty() && v != CW_MIDI_OFF)
+                .is_some_and(|v| !v.is_empty() && !CwSettings::is_midi_off(v))
         {
             return choice.label.clone();
         }
@@ -2964,8 +2964,6 @@ pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
     "cw-typing-close-first",
     "cw-typing-document-only",
     "cw-typing-enter-keyboard",
-    "cw-typing-nowhere",
-    "cw-typing-nowhere-hint",
     "cw-typing-secret",
     "cw-typing-text-only",
     "cw-typing-yes-keyboard",
@@ -3247,7 +3245,10 @@ impl App {
             .collect();
         let cw = &self.settings.speech.cw;
         let saved = cw.midi_input.trim();
-        if !saved.is_empty() && saved != CW_MIDI_OFF && !rows.iter().any(|r| r.0 == saved) {
+        if !saved.is_empty()
+            && !CwSettings::is_midi_off(saved)
+            && !rows.iter().any(|r| r.0 == saved)
+        {
             let name = match cw.midi_input_name.trim() {
                 "" => saved,
                 name => name,
@@ -3273,7 +3274,7 @@ impl App {
         if s.path == MIDI_INPUT
             && now
                 .as_str()
-                .is_some_and(|v| !v.trim().is_empty() && v.trim() != CW_MIDI_OFF)
+                .is_some_and(|v| !v.trim().is_empty() && !CwSettings::is_midi_off(v))
         {
             let cw = &self.settings.speech.cw;
             let connected = match &s.kind {
@@ -3306,8 +3307,15 @@ impl App {
         let ports = self.device_lists.midi.items();
         let cw = &mut self.settings.speech.cw;
         let text = cw.midi_input.trim().to_owned();
-        if text.is_empty() || text == CW_MIDI_OFF {
+        if text.is_empty() {
             cw.midi_input = text;
+            cw.midi_input_name.clear();
+            return;
+        }
+        // "Off" in any letter case is the off choice, saved as "off", and
+        // never matched against an input's name.
+        if CwSettings::is_midi_off(&text) {
+            cw.midi_input = CW_MIDI_OFF.to_owned();
             cw.midi_input_name.clear();
             return;
         }

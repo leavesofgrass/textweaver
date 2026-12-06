@@ -307,6 +307,11 @@ pub(crate) struct CwInput {
     pub(crate) said_none: bool,
     /// The terminal's "all" line was said in this run.
     pub(crate) said_all: bool,
+    /// The frontend was set by the old key path's shim, not declared:
+    /// only the four adapter keys reach keying, and no mouse button.
+    pub(crate) shim: bool,
+    /// `speech.cw.mouse_keying` as last followed.
+    pub(crate) mouse_wanted: bool,
 }
 
 impl CwInput {
@@ -401,6 +406,7 @@ impl App {
     /// follow at once.
     pub fn set_cw_frontend(&mut self, can: CwFrontend) {
         self.cw_input.frontend = Some(can);
+        self.cw_input.shim = false;
         let _ = self.cw_sources_follow(Instant::now());
     }
 
@@ -492,8 +498,8 @@ impl App {
             self.cw_input.mouse.set_on(None);
             return None;
         };
+        let choice = self.cw_key_choice();
         let frontend = self.cw_input.frontend();
-        let choice = key_map(&self.settings, frontend);
         if self.cw_input.keys.map() != choice.map.as_ref() {
             k.keys.release_all(at);
             self.cw_input.keys.set_map(choice.map);
@@ -509,11 +515,50 @@ impl App {
     }
 
     /// The shim of the old key path (the sources spec's R58): a frontend
-    /// that has said nothing is taken to be the textweaver app.
+    /// that has said nothing is taken to be the textweaver app, as far as
+    /// that path goes. It routes only the four adapter keys and no mouse
+    /// button, so nothing else is named as keying. Task 2.1 removes it.
     pub(crate) fn cw_shim_frontend(&mut self) {
         if self.cw_input.frontend.is_none() {
-            self.set_cw_frontend(CwFrontend::app());
+            self.cw_input.frontend = Some(CwFrontend {
+                mouse: false,
+                ..CwFrontend::app()
+            });
+            self.cw_input.shim = true;
+            let _ = self.cw_sources_follow(Instant::now());
         }
+    }
+
+    /// The keyboard keys that key now: [`key_map`], and while the shim
+    /// stands in, only the four keys the old path hands on.
+    pub(crate) fn cw_key_choice(&self) -> KeyChoice {
+        let mut choice = key_map(&self.settings, self.cw_input.frontend());
+        if self.cw_input.shim
+            && let Some(map) = choice.map.as_mut()
+        {
+            let routed = |k: &KeyName| {
+                [
+                    KeyName::CONTROL_LEFT,
+                    KeyName::CONTROL_RIGHT,
+                    KeyName::BRACKET_LEFT,
+                    KeyName::BRACKET_RIGHT,
+                ]
+                .contains(k)
+            };
+            map.dit.retain(routed);
+            map.dah.retain(routed);
+            map.straight.retain(routed);
+            if map.is_empty() {
+                choice.map = None;
+            }
+        }
+        choice
+    }
+
+    /// Mouse keying is set, but the frontend routes no mouse button to
+    /// keying, so the mouse cannot key here.
+    pub(crate) fn cw_mouse_unrouted(&self) -> bool {
+        self.settings.speech.cw.mouse_keying && !self.cw_input.frontend().mouse
     }
 
     /// The mouse keying command: flips `speech.cw.mouse_keying`, which is
@@ -527,7 +572,14 @@ impl App {
         // While keying is on, the change itself says the mouse started or
         // stopped (crate::cw_keying).
         if self.cw_keying.is_none() {
-            let msg = self.msg(if on { "cw-mouse-set" } else { "cw-mouse-off" });
+            let id = if !on {
+                "cw-mouse-off"
+            } else if self.cw_mouse_unrouted() {
+                "cw-mouse-not-routed"
+            } else {
+                "cw-mouse-set"
+            };
+            let msg = self.msg(id);
             self.tell(&msg);
         }
         vec![Effect::Redraw]
@@ -601,6 +653,47 @@ mod tests {
         let c = key_map(&s, app);
         assert_eq!(c.map, None);
         assert!(c.faults.is_empty());
+    }
+
+    /// The must fix M1 on the settings screen: "off" typed in any letter
+    /// case is the off choice, saved as "off", and never matched against
+    /// an input's name, even one that holds the word.
+    #[test]
+    fn off_typed_in_any_case_never_chooses_an_input() {
+        use crate::cw_midi::MidiPort;
+        let takeoff = MidiPort {
+            id: "usb-7".into(),
+            name: "Takeoff".into(),
+        };
+        for typed in ["OFF", "Off", " off "] {
+            let mut app = App::new(crate::AppConfig::for_tests());
+            app.set_device_lists(vec![takeoff.clone()]);
+            app.set_setting("speech.cw.midi_input", serde_json::json!(typed))
+                .unwrap();
+            let cw = &app.settings.speech.cw;
+            assert_eq!(cw.midi_input, "off", "{typed:?}");
+            assert_eq!(cw.midi_input_name, "", "{typed:?}");
+            // Shown as off: no row reads "not connected".
+            let schema = app.settings_schema();
+            let s = schema.get("speech.cw.midi_input").unwrap();
+            let crate::settings_schema::SettingKind::Choice { choices, .. } = &s.kind else {
+                panic!("not a choice");
+            };
+            assert!(
+                !choices.iter().any(|c| c.label.starts_with("not connected")),
+                "{typed:?}: {choices:?}"
+            );
+            assert!(
+                choices.iter().filter(|c| c.value == "off").count() == 1,
+                "{choices:?}"
+            );
+        }
+        // A real part of the name still chooses the input.
+        let mut app = App::new(crate::AppConfig::for_tests());
+        app.set_device_lists(vec![takeoff]);
+        app.set_setting("speech.cw.midi_input", serde_json::json!("take"))
+            .unwrap();
+        assert_eq!(app.settings.speech.cw.midi_input, "usb-7");
     }
 
     #[test]

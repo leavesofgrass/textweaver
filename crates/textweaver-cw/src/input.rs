@@ -203,9 +203,21 @@ struct Holds {
 pub struct ContactMerge {
     sources: BTreeMap<SourceId, Holds>,
     next: u32,
+    /// The latest time seen; a time that is not a number counts as it.
+    latest: f64,
 }
 
 impl ContactMerge {
+    /// `at_ms`, or the latest time seen when it is not a finite number.
+    fn time(&mut self, at_ms: f64) -> f64 {
+        if at_ms.is_finite() {
+            self.latest = self.latest.max(at_ms);
+            at_ms
+        } else {
+            self.latest
+        }
+    }
+
     /// A merge with no sources.
     pub fn new() -> Self {
         Self::default()
@@ -240,6 +252,7 @@ impl ContactMerge {
     pub fn set(&mut self, id: SourceId, input: Input, down: bool, at_ms: f64) -> Option<bool> {
         let s = slot(input);
         let held = self.sources.get(&id)?.since[s].is_some();
+        let at_ms = self.time(at_ms);
         if down {
             let was_closed = self.closed(input);
             self.sources.get_mut(&id)?.since[s] = Some(at_ms);
@@ -296,6 +309,7 @@ impl ContactMerge {
     /// Opens every hold that began its kind's limit or more before
     /// `now_ms`.
     pub fn expire(&mut self, now_ms: f64, limit_ms: fn(SourceKind) -> f64) -> Vec<Expired> {
+        let now_ms = self.time(now_ms);
         let mut cut = Vec::new();
         for h in self.sources.values_mut() {
             let limit = limit_ms(h.kind);
@@ -986,9 +1000,13 @@ impl ReleaseJudge {
         self.verdict
     }
 
-    fn see(&mut self, at_ms: f64) {
+    /// `at_ms`, or the latest time given when it is not a finite number.
+    fn see(&mut self, at_ms: f64) -> f64 {
         if at_ms.is_finite() {
             self.last_ms = self.last_ms.max(at_ms);
+            at_ms
+        } else {
+            self.last_ms
         }
     }
 
@@ -1005,7 +1023,7 @@ impl ReleaseJudge {
     /// event was already waiting behind it. True: hold the press back
     /// until that event is read. Always false once the verdict is in.
     pub fn press(&mut self, key: KeyName, at_ms: f64, followed: bool) -> bool {
-        self.see(at_ms);
+        let at_ms = self.see(at_ms);
         self.presses.retain(|(k, _)| *k != key);
         self.presses.push((key, at_ms));
         if self.verdict != Releases::Unproven || !followed {
@@ -1032,7 +1050,7 @@ impl ReleaseJudge {
 
     /// A chosen key's release opened a held contact at `at_ms`.
     pub fn release(&mut self, key: KeyName, at_ms: f64) {
-        self.see(at_ms);
+        let at_ms = self.see(at_ms);
         let Some(i) = self.presses.iter().position(|(k, _)| *k == key) else {
             return;
         };
@@ -1051,7 +1069,7 @@ impl ReleaseJudge {
     /// "not real". True: swallow it; the quiet time starts again. False
     /// once the chosen keys have been quiet long enough.
     pub fn swallow(&mut self, at_ms: f64) -> bool {
-        self.see(at_ms);
+        let at_ms = self.see(at_ms);
         if self.verdict != Releases::NotReal {
             return false;
         }

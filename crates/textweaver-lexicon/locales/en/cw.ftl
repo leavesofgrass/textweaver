@@ -101,6 +101,9 @@ cw-keys-now-custom = own keys
 # $keys is one of the cw-keys-now-* words.
 cw-keys-now-unproven = { $keys } not proven
 cw-mouse-now = mouse
+# Mouse keying is set, but this app does not yet hand mouse buttons to keying.
+cw-mouse-now-not-routed = mouse cannot key here yet
+cw-mouse-not-routed = Mouse cannot key in this app yet. Key with the keyboard or a MIDI key.
 cw-mouse-on = Mouse keying on. Left button dit, right dah, middle straight key.
 cw-mouse-on-swapped = Mouse keying on. Right button dit, left dah, middle straight key.
 cw-mouse-set = Mouse keying is set. It starts with CW keying.
