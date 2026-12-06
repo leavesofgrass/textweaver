@@ -49,6 +49,7 @@
 
 pub mod bidi;
 pub mod clipboard;
+pub mod cw_terminal;
 #[cfg(feature = "highlight")]
 pub mod highlight;
 pub mod layout;
@@ -139,6 +140,9 @@ pub fn run(terminal: &mut DefaultTerminal, tui: &mut Tui) -> anyhow::Result<()> 
         if let Some(title) = tui.take_window_title() {
             let _ = execute!(std::io::stdout(), SetTitle(title));
         }
+        // Morse keying: the key flags, mouse capture and focus reports are
+        // on exactly while keying wants them.
+        tui.sync_terminal(&mut cw_terminal::apply_live);
         // On Windows the loop waits on the console itself, so it can peek
         // at the physical keys before crossterm reads them (the digit row
         // on any layout; see `physical`).
@@ -151,13 +155,20 @@ pub fn run(terminal: &mut DefaultTerminal, tui: &mut Tui) -> anyhow::Result<()> 
         };
         if ready {
             let ev = event::read()?;
-            tui.handle_event(&ev);
+            let at = Instant::now();
+            // Whether another event already waits behind this one: the
+            // judge of key releases needs it (a release that came with its
+            // press is not a real release).
+            let followed = event::poll(Duration::ZERO)?;
+            tui.handle_event_at(&ev, followed, at);
             if let Some(seq) = tui.take_clipboard_sequence() {
                 use std::io::Write as _;
                 let mut out = std::io::stdout();
                 let _ = out.write_all(seq.as_bytes());
                 let _ = out.flush();
             }
+        } else {
+            tui.flush_held(Instant::now());
         }
     }
     Ok(())
@@ -243,6 +254,10 @@ pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
         log::warn!("{msg}");
     }
     let mut terminal = ratatui::init();
+    // What this terminal can do for Morse keying, asked once, before the
+    // event loop reads anything. Whether its key releases are real is
+    // found out from the events, never taken from the system.
+    tui.set_term_can(cw_terminal::TermCan::detect());
     // Pasted text arrives as one event (one undo step), not as keystrokes.
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
     // Save the window's title (xterm's title stack, CSI 22 t), so it comes
@@ -252,6 +267,9 @@ pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run(&mut terminal, &mut tui)
     }));
+    // Whatever keying turned on in the terminal goes off, however the loop
+    // ended: a quit, an error, or a panic (whose hook did it already).
+    cw_terminal::restore_now();
     let _ = execute!(std::io::stdout(), Print(TITLE_POP));
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
     ratatui::restore();
@@ -312,11 +330,13 @@ fn panic_text(panic: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// Adds to the panic hook (after `ratatui::init`, whose hook restores the
-/// terminal): bracketed paste is turned off first and the panic is logged,
-/// so the shell is usable and the log says what happened.
+/// terminal): what Morse keying turned on (key flags, mouse capture, focus
+/// reports) and bracketed paste are turned off first and the panic is
+/// logged, so the shell is usable and the log says what happened.
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        cw_terminal::restore_now();
         let _ = execute!(std::io::stdout(), DisableBracketedPaste);
         log::error!("panic: {info}");
         previous(info);

@@ -76,3 +76,39 @@ fn altgr_characters_type_in_edit_mode_and_prompts() {
     tui.handle_key(altgr('{'));
     assert_eq!(tui.minibuffer().map(|m| m.text()).as_deref(), Some("@{"));
 }
+
+/// With Morse keying on and the bracket keys chosen, in a terminal whose
+/// releases can arrive, AltGr characters (brackets among them) still type
+/// and key nothing (the sources spec's R22 and R56).
+#[test]
+fn altgr_types_and_does_not_key_while_keying() {
+    use ratatui::crossterm::event::Event;
+    use std::time::{Duration, Instant};
+    use textweaver_app::cw_source::Input;
+    use textweaver_tui::cw_terminal::TermCan;
+
+    let mut app = App::new(AppConfig::for_tests());
+    app.open_document(
+        Document::from_plain_text("text\n"),
+        DocKey::untitled(1),
+        "T".into(),
+    );
+    app.cw_keying_stepped();
+    let mut tui = Tui::with_color_support(app, ColorSupport::TrueColor);
+    tui.set_term_can(TermCan {
+        release_events: true,
+        needs_key_flags: false,
+    });
+    tui.dispatch(Command::Action(ActionId::CwKeying));
+    assert!(tui.app().cw_keys_live());
+    tui.dispatch(Command::Action(ActionId::Find));
+    let t = Instant::now();
+    for (i, c) in ['[', '{', '@'].into_iter().enumerate() {
+        let at = t + Duration::from_millis(10 * i as u64);
+        tui.handle_event_at(&Event::Key(altgr(c)), true, at);
+        for input in [Input::Dit, Input::Dah, Input::Straight] {
+            assert!(!tui.app().cw_contact_closed(input), "{c}");
+        }
+    }
+    assert_eq!(tui.minibuffer().map(|m| m.text()).as_deref(), Some("[{@"));
+}

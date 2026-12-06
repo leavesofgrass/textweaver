@@ -4,7 +4,10 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use ratatui::Frame;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use ratatui::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton as TermMouseButton,
+    MouseEvent, MouseEventKind,
+};
 use ratatui::layout::{Constraint, Layout, Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
@@ -12,6 +15,9 @@ use ratatui::widgets::{Block, Clear, Paragraph};
 use textweaver_app::a11y::{CursorPlacement, Priority};
 use textweaver_app::buttons::Bar;
 use textweaver_app::core::{CharPos, CharRange, Direction, Unit};
+use textweaver_app::cw_source::{
+    Held, KeyMods, KeyName, KeyPhase, KeyVerdict, MouseButton, ReleaseJudge, Releases,
+};
 use textweaver_app::keymap::{ActionId, Key, KeyChord, Layer, Modifiers};
 use textweaver_app::lexicon::args;
 use textweaver_app::store::HintsLine;
@@ -229,6 +235,8 @@ pub struct Tui {
     window_title: Option<String>,
     /// Physical keys peeked from the Windows console, for the digit row.
     digits: crate::physical::DigitKeys,
+    /// Morse keying from this terminal ([`crate::cw_terminal`]).
+    cw: crate::cw_terminal::CwTerm,
     /// How many times the screen was drawn ([`Tui::draws`]).
     draws: u64,
     /// Something happened that the screen must show: a key, a command, a
@@ -347,6 +355,7 @@ impl Tui {
             },
             window_title: None,
             digits: crate::physical::DigitKeys::default(),
+            cw: crate::cw_terminal::CwTerm::default(),
             draws: 0,
             needs_draw: true,
             drawn_signature: 0,
@@ -556,19 +565,266 @@ impl Tui {
         }
     }
 
-    /// Handles one terminal event.
+    /// Handles one terminal event, read now, with nothing known to be
+    /// waiting behind it.
     pub fn handle_event(&mut self, event: &Event) {
+        self.handle_event_at(event, false, Instant::now());
+    }
+
+    /// Handles one terminal event, read at `at`. `followed`: another event
+    /// was already waiting behind it when it was read. Morse keying sees
+    /// every event first, and an event it takes goes no further, so
+    /// keying works in the reader, the editor, a list and the prompt line
+    /// alike (the sources spec's R38).
+    pub fn handle_event_at(&mut self, event: &Event, followed: bool, at: Instant) {
         // Any event (a key, a paste, a resize, focus) may change the
         // screen.
         self.needs_draw = true;
         self.user_acted = true;
-        match event {
-            Event::Key(k) if matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat) => {
-                self.handle_key(*k);
+        // A press held back is decided by the event read after it: its own
+        // release means the two came together and both are dropped.
+        if let Some((held, name, held_at)) = self.cw.held.take() {
+            let its_release = matches!(event, Event::Key(k)
+                if k.kind == KeyEventKind::Release
+                    && crate::cw_terminal::key_name(k.code) == Some(name));
+            match self.cw.judge.after_held(its_release) {
+                Held::Pair => {
+                    self.cw_follow_verdict();
+                    return;
+                }
+                Held::Press => self.cw_deliver(held, Some(name), held_at),
             }
+        }
+        match event {
+            Event::Key(k) => self.cw_key_event(*k, followed, at),
+            Event::Mouse(m) => self.cw_mouse_event(m, at),
+            Event::FocusLost => self.app.cw_focus_lost(at),
             Event::Paste(text) => self.paste(text),
             _ => {}
         }
+    }
+
+    /// A press that was held back while no event came after it: it is a
+    /// real press, keyed at the time it was read.
+    pub fn flush_held(&mut self, _at: Instant) {
+        if let Some((held, name, held_at)) = self.cw.held.take() {
+            self.cw.judge.after_held(false);
+            self.cw_deliver(held, Some(name), held_at);
+        }
+    }
+
+    /// What this terminal can do for keying (asked once at launch). From
+    /// then on the reader declares to keying what it routes: keys while
+    /// their releases are real or not yet proven, mouse buttons, and the
+    /// Control keys once one has arrived. Until this is called nothing is
+    /// declared, and keys and buttons do not key.
+    pub fn set_term_can(&mut self, can: crate::cw_terminal::TermCan) {
+        self.cw.can = Some(can);
+        self.cw.judge = ReleaseJudge::new(can.start());
+        self.cw.refused.clear();
+        self.cw_declare();
+    }
+
+    /// What the terminal can do, once told.
+    pub fn term_can(&self) -> Option<crate::cw_terminal::TermCan> {
+        self.cw.can
+    }
+
+    /// The judge's verdict on this terminal's key releases.
+    pub fn key_releases(&self) -> Releases {
+        self.cw
+            .frontend()
+            .map_or(Releases::NotReal, |f| f.key_releases)
+    }
+
+    /// What the reader has turned on in the terminal.
+    pub fn terminal_state(&self) -> crate::cw_terminal::TermState {
+        self.cw.have
+    }
+
+    /// Brings the terminal to what keying wants now, through `apply`, one
+    /// step at a time; the event loop calls it once each pass. A step
+    /// that fails is said or logged and not tried again in this run: mouse
+    /// capture (said; the mouse does not key, the setting stays), the key
+    /// flags (said; no keyboard key keys), focus reports (logged; the
+    /// 10-second limit on a hold is the net). A step that turns something
+    /// off counts as done even when it fails.
+    pub fn sync_terminal(
+        &mut self,
+        apply: &mut dyn FnMut(crate::cw_terminal::TermStep) -> std::io::Result<()>,
+    ) {
+        use crate::cw_terminal::{TermCan, TermStep};
+        let want = self.cw.wanted(&self.app);
+        for step in crate::cw_terminal::steps(self.cw.have, want) {
+            let result = apply(step);
+            if result.is_ok() || step.is_off() {
+                if let Err(e) = &result {
+                    log::warn!("cannot turn off in the terminal ({step:?}): {e}");
+                }
+                self.cw.have = step.after(self.cw.have);
+                continue;
+            }
+            let error = result.err().map(|e| e.to_string()).unwrap_or_default();
+            self.cw.failed = step.after(self.cw.failed);
+            match step {
+                TermStep::MouseOn => {
+                    log::warn!("cannot capture the mouse: {error}");
+                    self.cw.mouse_failed = true;
+                    self.cw_declare();
+                    let msg = self
+                        .app
+                        .catalog()
+                        .fmt("cw-mouse-terminal-failed", &args!["error" => error]);
+                    self.app.announce_queued(&msg, Priority::Assertive);
+                }
+                TermStep::PushKeyFlags => {
+                    log::warn!("cannot ask the terminal for key releases: {error}");
+                    self.cw.can = Some(TermCan {
+                        release_events: false,
+                        needs_key_flags: false,
+                    });
+                    self.cw_declare();
+                    let msg = self.app.catalog().tr("cw-keys-terminal-none");
+                    self.app.announce_queued(&msg, Priority::Assertive);
+                }
+                _ => log::warn!("cannot ask the terminal for focus reports: {error}"),
+            }
+            self.needs_draw = true;
+        }
+    }
+
+    /// Tells keying what this terminal routes, when it changed.
+    fn cw_declare(&mut self) {
+        let Some(f) = self.cw.frontend() else {
+            return;
+        };
+        if self.cw.declared != Some(f) {
+            self.cw.declared = Some(f);
+            self.app.set_cw_frontend(f);
+        }
+    }
+
+    /// After the judge has seen an event: when its verdict became "not
+    /// real", the chosen keys are remembered (their events are swallowed
+    /// until quiet), keying is told, which opens what the keys hold, and
+    /// that keys cannot key here is said.
+    fn cw_follow_verdict(&mut self) {
+        let was = self.cw.declared.map(|f| f.key_releases);
+        let now = self.cw.frontend().map(|f| f.key_releases);
+        if was == now {
+            return;
+        }
+        if now == Some(Releases::NotReal) {
+            self.cw.refused = KeyName::all()
+                .iter()
+                .copied()
+                .filter(|k| self.app.cw_key_chosen(*k))
+                .collect();
+        }
+        self.cw_declare();
+        if now == Some(Releases::NotReal) {
+            let msg = self.app.catalog().tr("cw-keys-terminal-none");
+            self.app.announce_queued(&msg, Priority::Assertive);
+        }
+    }
+
+    /// One key event, keying first: the way out (the keying commands'
+    /// chords) runs on every screen; a Control key that arrives proves
+    /// that they do; a chosen key's events are swallowed for a quiet
+    /// second after keyboard keying was refused; a chosen key's press is
+    /// held back while the judge needs the event behind it.
+    fn cw_key_event(&mut self, k: KeyEvent, followed: bool, at: Instant) {
+        let name = crate::cw_terminal::key_name(k.code);
+        if k.kind != KeyEventKind::Release
+            && self.app.cw_keying_active()
+            && let Some(c) = chord(&k)
+        {
+            for action in [ActionId::CwKeying, ActionId::CwMouseKeying] {
+                if self.app.keymap().chords_for(action).contains(&c) {
+                    self.dispatch(Command::Action(action));
+                    return;
+                }
+            }
+        }
+        let control_proof = name.is_some_and(KeyName::is_control) && !self.cw.control_seen;
+        if let Some(n) = name
+            && self.cw.refused.contains(&n)
+        {
+            if self.cw.judge.swallow(self.cw.ms(at)) {
+                return;
+            }
+            self.cw.refused.clear();
+        }
+        if k.kind == KeyEventKind::Press
+            && let Some(n) = name
+            && !k
+                .modifiers
+                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
+            && self.app.cw_key_chosen(n)
+        {
+            let at_ms = self.cw.ms(at);
+            if self.cw.judge.press(n, at_ms, followed) {
+                self.cw.held = Some((k, n, at));
+                return;
+            }
+        }
+        self.cw_deliver(k, name, at);
+        if control_proof {
+            // The Control keys key from the next press.
+            self.cw.control_seen = true;
+            self.cw_declare();
+        }
+    }
+
+    /// A key event to keying, then, unless keying took it, to the reader
+    /// (key presses and repeats only, as always).
+    fn cw_deliver(&mut self, mut k: KeyEvent, name: Option<KeyName>, at: Instant) {
+        let phase = match k.kind {
+            KeyEventKind::Press => KeyPhase::Press,
+            KeyEventKind::Repeat => KeyPhase::Repeat,
+            KeyEventKind::Release => KeyPhase::Release,
+        };
+        let mods = KeyMods {
+            alt: k.modifiers.contains(KeyModifiers::ALT),
+            control: k.modifiers.contains(KeyModifiers::CONTROL),
+            meta: k
+                .modifiers
+                .intersects(KeyModifiers::SUPER | KeyModifiers::META),
+        };
+        let verdict = self.app.cw_key(name, phase, mods, at);
+        if verdict == KeyVerdict::Taken
+            && phase == KeyPhase::Release
+            && let Some(n) = name
+        {
+            let at_ms = self.cw.ms(at);
+            self.cw.judge.release(n, at_ms);
+            self.cw_follow_verdict();
+        }
+        if verdict == KeyVerdict::PassWithoutControl {
+            k.modifiers.remove(KeyModifiers::CONTROL);
+        }
+        if verdict != KeyVerdict::Taken
+            && matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+        {
+            self.handle_key(k);
+        }
+    }
+
+    /// A mouse button down or up goes to keying, which takes it only while
+    /// mouse buttons key (or its press was taken). The reader has no other
+    /// use for the mouse: movement and the wheel do nothing.
+    fn cw_mouse_event(&mut self, m: &MouseEvent, at: Instant) {
+        let (button, down) = match m.kind {
+            MouseEventKind::Down(b) => (b, true),
+            MouseEventKind::Up(b) => (b, false),
+            _ => return,
+        };
+        let button = match button {
+            TermMouseButton::Left => MouseButton::Left,
+            TermMouseButton::Right => MouseButton::Right,
+            TermMouseButton::Middle => MouseButton::Middle,
+        };
+        self.app.cw_mouse(Some(button), down, at);
     }
 
     /// Pasted text: into the prompt when one is open, else into the
