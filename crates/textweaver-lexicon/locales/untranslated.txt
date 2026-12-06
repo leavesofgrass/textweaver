@@ -289,3 +289,18 @@ settings-device-list-no-answer
 settings-device-list-reading
 settings-device-not-connected
 settings-unit-units
+
+# Changed in English: every language still has these, in the old words.
+# Redo each translation in the pass, then take its id off. (Beta 7:
+# prompt-cw-send is the practice spec's wording, to be checked; the German
+# lacks "ein".)
+action-cw-keying
+action-cw-practice-characters
+action-cw-practice-koch
+action-cw-practice-words
+cw-keying-midi-not-in-build
+cw-keying-on
+prompt-cw-send
+setting-speech-cw-keyer-help
+setting-speech-cw-swap-paddles-help
+setting-speech-output-device-help

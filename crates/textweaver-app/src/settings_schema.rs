@@ -3008,7 +3008,6 @@ pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
     "cw-source-kind-mouse",
     "cw-source-kind-serial",
     "cw-keys-now-unproven",
-    "cw-keys-shared",
     "cw-keys-terminal-all",
     "cw-keys-terminal-control",
     "cw-keys-terminal-none",
@@ -3566,6 +3565,19 @@ impl App {
         {
             said.push(' ');
             said.push_str(&c.fmt(id, &args!["name" => name.trim()]));
+        } else if OWN_KEYS.contains(&path)
+            && let Some(Value::String(name)) = self.setting_value(path)
+            && !name.trim().is_empty()
+            && !name.trim().eq_ignore_ascii_case("none")
+            && OWN_KEYS.iter().filter(|p| **p != path).any(|p| {
+                matches!(self.setting_value(p), Some(Value::String(other))
+                    if other.trim().eq_ignore_ascii_case(name.trim()))
+            })
+        {
+            // The same key chosen twice (R20): it keys the first of dit,
+            // dah, straight.
+            said.push(' ');
+            said.push_str(&c.fmt("cw-keys-shared", &args!["name" => name.trim()]));
         }
         // Changed from a search, a setting that does nothing now says so.
         if let Err(why) = sections::applies(path, &self.settings_context()) {
@@ -4403,6 +4415,11 @@ mod tests {
             .set_setting("speech.cw.keys_straight", Value::from("KeyQ"))
             .unwrap();
         assert!(!said.contains("Morse key"), "{said}");
+        // The same key twice says so.
+        let said = app
+            .set_setting("speech.cw.keys_dah", Value::from("KeyQ"))
+            .unwrap();
+        assert!(said.contains("Morse key chosen twice: KeyQ"), "{said}");
     }
 
     /// Every key of `settings.toml` has an [`INFO`] entry, and every entry
