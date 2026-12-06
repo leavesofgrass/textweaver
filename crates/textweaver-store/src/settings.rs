@@ -359,9 +359,9 @@ pub const CW_CODE_ENTER: &str = "dit dah dah dit dit dah";
 pub const CW_CODE_SPACE: &str = "dah dah dit dit dah";
 /// The default Morse code of the Escape code: dah dah dit dah dit dit (QI).
 pub const CW_CODE_ESCAPE: &str = "dah dah dit dah dit dit";
-/// The default Morse code of the command palette code: dit dit dah dit dah
-/// dit (FN).
-pub const CW_CODE_PALETTE: &str = "dit dit dah dit dah dit";
+/// The default Morse code of the command palette code: dah dit dit dah dah
+/// dah (DO), the Backspace code and one more dah.
+pub const CW_CODE_PALETTE: &str = "dah dit dit dah dah dah";
 /// The default Shift pairs for figures: the character keyed, then the
 /// sign typed, as a US keyboard types them with Shift.
 pub const CW_SHIFT_FIGURES: &str = "3# 5% 6^ 7& 8*";

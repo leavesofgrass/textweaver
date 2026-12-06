@@ -51,7 +51,10 @@ impl Editing {
             Editing::Enter => ".--..-",
             Editing::Space => "--..-",
             Editing::Escape => "--.-..",
-            Editing::Palette => "..-.-.",
+            // The Backspace code and one more dah: the only six-element
+            // code with no Morse character, prosign or other key code one
+            // element changed away.
+            Editing::Palette => "-..---",
         }
     }
 
@@ -334,7 +337,7 @@ mod tests {
         codes[5] = "  ";
         let (t, problems) = ExtendedCodes::new(codes, &[]);
         assert!(problems.is_empty());
-        assert_eq!(t.editing(c("..-.-.")), None);
+        assert_eq!(t.editing(c("-..---")), None);
         assert_eq!(t.editing(c(".---.")), Some(Editing::Shift));
     }
 
@@ -368,9 +371,11 @@ mod tests {
         }
     }
 
-    /// No figure, letter, AR, BT or sign but the at sign is one element
-    /// from the codes that act as keys, and no two of them are one element
-    /// apart (R43).
+    /// No Morse character or prosign is one element (changed, added at
+    /// the end, or the last removed) from the codes that act as keys, and
+    /// no two of them are one element apart (R43). The palette's code,
+    /// with its last dah removed, is the Backspace code: allowed, since
+    /// Backspace is not a key code.
     #[test]
     fn command_codes_keep_their_distance() {
         let keys = [Editing::Enter, Editing::Escape, Editing::Palette];
@@ -381,12 +386,6 @@ mod tests {
                 found.push(format!("{e:?} {n} {got:?}"));
                 match got {
                     Keyed::Unknown(_) => {}
-                    // The spec names only the at sign here, but the
-                    // semicolon, `-.-.-.`, is also one element from the
-                    // palette's code (its first element). Both are rare
-                    // signs; a palette opened by a slip is closed with
-                    // nothing lost. Reported to the owner.
-                    Keyed::Text("@" | ";") if e == Editing::Palette => {}
                     other => panic!("{e:?} is one element from {n}, {other:?}"),
                 }
                 for k in keys {
@@ -395,6 +394,52 @@ mod tests {
             }
         }
         assert!(!found.is_empty());
+    }
+
+    /// The codes one element changed away, same length.
+    fn substituted(code: &str) -> Vec<String> {
+        (0..code.len())
+            .map(|i| {
+                let mut b = code.as_bytes().to_vec();
+                b[i] = if b[i] == b'.' { b'-' } else { b'.' };
+                String::from_utf8(b).unwrap()
+            })
+            .collect()
+    }
+
+    /// The codes that act as keys (Enter, Escape, the palette) have no
+    /// entry of the whole table one element changed away: no letter,
+    /// figure, sign, accented letter or prosign, and no other extended
+    /// code. The five-element codes (Shift, Backspace, Space) only change
+    /// text and sit among the figures by design; they are not held to it.
+    #[test]
+    fn key_codes_have_no_neighbor_one_element_changed() {
+        let all: Vec<&str> = entries().map(|(_, k)| k).collect();
+        let mut checked = 0;
+        for e in [Editing::Enter, Editing::Escape, Editing::Palette] {
+            let code = e.default_code();
+            for n in substituted(code) {
+                checked += 1;
+                assert!(
+                    !all.contains(&n.as_str()),
+                    "{e:?} {code}: {n} is in the table"
+                );
+                assert!(
+                    matches!(decode(&n), Keyed::Unknown(_)),
+                    "{e:?} {code}: {n} decodes"
+                );
+                for other in Editing::ALL {
+                    assert_ne!(n, other.default_code(), "{e:?} {code}: {n} is {other:?}");
+                }
+            }
+            // No code of the table starts with it.
+            assert!(
+                !all.iter()
+                    .any(|k| k.len() > code.len() && k.starts_with(code)),
+                "{e:?} {code} begins a longer code"
+            );
+        }
+        assert_eq!(checked, 18);
     }
 
     #[test]
