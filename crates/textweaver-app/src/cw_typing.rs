@@ -55,7 +55,7 @@
 //! [`App::cw_nowhere`]. What waits longer than [`CW_QUEUE_LIMIT`] is
 //! spoken and dropped from the queue.
 //!
-//! The code tree (beta 7 task 3.6), when it is built, takes keyed things
+//! The code tree (beta 7 task 3.6), while it is open, takes keyed things
 //! before the router ([`App::cw_before_router`]): it is then the one place
 //! where the voice speaks as keyed characters arrive.
 
@@ -64,7 +64,7 @@ use std::time::{Duration, Instant};
 
 use textweaver_core::{CharPos, CharRange};
 use textweaver_cw::extended::{CodeProblem, Editing, ExtendedCodes};
-use textweaver_cw::{Decoded, Keyed};
+use textweaver_cw::{Code, Decoded, Keyed};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_store::CwTypingIn;
@@ -621,9 +621,18 @@ impl App {
 
     /// The code tree's place in the tick (beta 7 task 3.6): while the tree
     /// is open it takes every keyed value before the router, and true is
-    /// given back. No tree is built yet, so nothing is taken here.
-    pub(crate) fn cw_before_router(&mut self, _decoded: &Decoded) -> bool {
-        false
+    /// given back.
+    pub(crate) fn cw_before_router(&mut self, decoded: &Decoded) -> bool {
+        self.cw_tree_keyed(decoded)
+    }
+
+    /// The extended code `code` stands for, when the extended codes are
+    /// on: the tree names it rather than calling it no code.
+    pub(crate) fn cw_editing_code(&self, code: Code) -> Option<Editing> {
+        if !self.settings.speech.cw.extended_codes {
+            return None;
+        }
+        self.cw_typing.codes.editing(code)
     }
 
     /// True while keyed things wait to be routed by the app core.
@@ -830,7 +839,7 @@ impl App {
     }
 
     /// The code's name in words ("Command palette").
-    fn cw_code_name(&self, e: Editing) -> String {
+    pub(crate) fn cw_code_name(&self, e: Editing) -> String {
         let id = match e {
             Editing::Shift => "cw-code-name-shift",
             Editing::Backspace => "cw-code-name-backspace",

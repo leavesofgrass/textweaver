@@ -677,6 +677,9 @@ impl App {
         if self.list_model.is_none() {
             return vec![Effect::Redraw];
         }
+        if let Some(effects) = self.cw_tree_list_key(key) {
+            return effects;
+        }
         if let Some(effects) = self.menu_list_key(key) {
             return effects;
         }

@@ -26,6 +26,7 @@ mod cw;
 mod cw_keying;
 mod cw_practice;
 mod cw_setup;
+mod cw_tree;
 mod cw_typing;
 mod details;
 mod edit;

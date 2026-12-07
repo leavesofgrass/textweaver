@@ -1130,6 +1130,7 @@ impl App {
     /// tree): each is named and in its menu, and until then says in words
     /// that it is not built yet. Each builder replaces its arm in
     /// `run_action`.
+    #[allow(dead_code)] // The code tree's builder replaced the last arm.
     pub(crate) fn cw_not_built_yet(&mut self, action: ActionId) -> Vec<Effect> {
         let name = action_name(self.cat(), action);
         let msg = self.msg_args("cw-not-built-yet", &args!["name" => name]);

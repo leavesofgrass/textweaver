@@ -56,6 +56,7 @@ pub mod blink;
 pub mod braille;
 pub mod caret;
 pub mod clipboard;
+pub mod code_tree;
 pub mod console;
 pub mod cw_input;
 pub mod cw_typing;

@@ -311,6 +311,8 @@ pub(crate) enum ListKind {
     Audio(crate::audio_export::AudioList),
     /// A list only a frontend knows (the window's fonts; crate::frontend_list).
     Frontend,
+    /// The Morse code tree's six rows (crate::cw_tree).
+    CwTree,
     /// Set up sync's groups, other computers' places, or replaced notes
     /// (crate::sync).
     Sync(crate::sync::SyncList),
@@ -610,6 +612,14 @@ pub struct App {
     pub(crate) device_lists: crate::device_lists::DeviceLists,
     /// CW practice (crate::cw_practice).
     pub(crate) cw_practice: crate::cw_practice::CwPracticeState,
+    /// The Morse code tree, while it is open (crate::cw_tree).
+    pub(crate) cw_tree: Option<crate::cw_tree::CwTreeState>,
+    /// The frontend's list rows are read by a screen reader by itself
+    /// (crate::cw_tree).
+    pub(crate) cw_tree_rows_read: bool,
+    /// The tree closed while practice's engine was starting: it is let go
+    /// when it arrives (crate::cw_tree).
+    pub(crate) cw_tree_engine_owed: bool,
     /// The file browser's place, rows, and preview (crate::browse).
     pub(crate) browse: crate::browse::BrowseState,
     /// Batch conversion: its questions and the run (File, Batch convert).
@@ -786,6 +796,9 @@ impl App {
             midi_inputs: None,
             device_lists: crate::device_lists::DeviceLists::default(),
             cw_practice: crate::cw_practice::CwPracticeState::default(),
+            cw_tree: None,
+            cw_tree_rows_read: false,
+            cw_tree_engine_owed: false,
             browse: crate::browse::BrowseState::new(),
             batch: crate::batch::BatchState::default(),
             audio: crate::audio_export::AudioState::default(),
@@ -1918,6 +1931,9 @@ impl App {
         effects.extend(self.components_tick());
         effects.extend(self.updates_tick());
         effects.extend(self.cw_practice_tick(now));
+        // After practice's tick, which is where its engine arrives: the
+        // tree's five-second wait never misses an engine of the same tick.
+        effects.extend(self.cw_tree_tick(now));
         effects.extend(self.live_tick(now));
         effects.extend(self.live_broker_tick());
         effects.extend(self.live_announce_tick(now));
@@ -2154,6 +2170,7 @@ impl App {
             Some(ListKind::Batch(l)) => return self.choose_batch(l, n),
             Some(ListKind::Audio(l)) => return self.choose_audio(l, n),
             Some(ListKind::Frontend) => self.choose_frontend_item(n),
+            Some(ListKind::CwTree) => return self.cw_tree_choose(n),
             Some(ListKind::Sync(l)) => return self.choose_sync(l, n),
             Some(ListKind::Continue(paths)) => return self.choose_continue(&paths, n),
             Some(ListKind::Queue(entries)) => return self.choose_queue_row(&entries, n),
@@ -2583,8 +2600,7 @@ impl App {
             | A::CwPracticeDocument
             | A::CwPracticeMode
             | A::CwPracticeProgress => return self.cw_practice_action(a),
-            // Beta 7: named and in the menus; its builder replaces this.
-            A::CwTree => return self.cw_not_built_yet(a),
+            A::CwTree => return self.cw_tree_open(),
             A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
             A::CwSetupKey => return self.cw_setup_key_command(),
             A::CwChooseInput => return self.cw_choose_input_command(),
