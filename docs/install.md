@@ -208,7 +208,7 @@ To build from source instead, run the install script without `--release`; it sup
 
 ## The app
 
-The textweaver app, started with `textweaver`, offers reading and writing with the mouse as well as the keyboard, for people who prefer it to a terminal. Its guide is [docs/gui.md](gui.md), also in the package as `GUI.md`. The app is supported on Windows. The macOS and Linux builds are built and checked automatically with every release, but they have not yet been tested with a screen reader.
+The textweaver app, started with `textweaver`, offers reading and writing with the mouse as well as the keyboard, for people who prefer it to a terminal. Its guide is [docs/gui.md](gui.md), also in the package as `GUI.md`. The app is supported on Windows. The macOS and Linux builds are built and checked automatically with every release, but they have had only basic testing with VoiceOver and Orca ([Known limits](known-limits.md#what-has-been-tested-and-what-has-not)).
 
 The app and the terminal program are one program, with the same dictionaries (and, on Windows, the same 32-bit engine host); keep the folder's files together. The app and the terminal reader share their settings, reading positions, and notes.
 
