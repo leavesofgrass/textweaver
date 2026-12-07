@@ -27,6 +27,7 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 - **Output device is a list.** Settings, Voice and speech lists the system's default and each sound device connected now, so a device no longer has to be copied from `tw backends --devices` by its id. A device you chose that is not connected stays in the list.
 - **Morse code has four sections** on the settings screens: Morse code, Morse code: keys, Morse code: typing and Morse practice. Morse code: keys begins with a row, "Keying now", that says in words what keys at this moment.
 - **New settings:** the keyer, its speed, weighting, memory, automatic spaces and word gap; the keyboard keys, mouse keying, the MIDI input, notes and channel; where keyed text goes and the six codes; CW sidetone low delay; and for practice, the mode, the misses weighting, the sending pause and the two settings of the code tree. The keys, the MIDI input and the low-delay switch stay on this computer; the rest sync.
+- **RSVP rate from 50 in Settings.** The Settings screen now takes the RSVP rate from 50 to 1,500 words per minute, the same range as `settings.toml`; before, it stopped at 60.
 - **Beta 6 reads a keyer type it does not know as iambic B,** so a computer still on beta 6 does the same with a keyer type that sync carries from beta 7.
 
 ### Documentation
