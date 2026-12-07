@@ -6,6 +6,7 @@
 //! never as a new file directly in `tests/`.
 
 mod announcements;
+mod code_tree;
 mod colors_dialog;
 mod cw_sources;
 mod cw_typing;

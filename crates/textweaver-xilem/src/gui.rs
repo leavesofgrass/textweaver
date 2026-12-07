@@ -1007,7 +1007,7 @@ pub(crate) fn dialog_title(text: &str) -> NewWidget<Label> {
 /// The Close button every dialog has: Escape is its key, and pressing it
 /// closes the dialog as Escape does ([`DIALOG_CLOSE`]). `help` is its
 /// description, or none where the name says it all.
-fn close_button(c: &Catalog, help: Option<String>) -> NewWidget<ActionButton> {
+pub(crate) fn close_button(c: &Catalog, help: Option<String>) -> NewWidget<ActionButton> {
     // The dialog's own key (not a keymap command): Escape closes it.
     let escape = textweaver_app::keymap::KeyChord::new(
         textweaver_app::keymap::Key::Escape,
@@ -1022,7 +1022,7 @@ fn close_button(c: &Catalog, help: Option<String>) -> NewWidget<ActionButton> {
 
 /// A dialog's footer: its hint (drawn, hidden from screen readers, which
 /// hear the dialog's own introduction) and its buttons, Close last.
-fn dialog_footer(hint: &str, buttons: Vec<NewWidget<ActionButton>>) -> NewWidget<Flex> {
+pub(crate) fn dialog_footer(hint: &str, buttons: Vec<NewWidget<ActionButton>>) -> NewWidget<Flex> {
     let mut row = Flex::row().cross_axis_alignment(CrossAxisAlignment::Center);
     if hint.is_empty() {
         row = row.with_spacer(1.0);
@@ -4671,7 +4671,16 @@ impl Gui {
         let count = items.len();
         let selected = self.app.list_model().map_or(0, |m| m.selected);
         let c = self.app.catalog();
-        let (modal, list_id) = list_dialog(&self.palette, &c, title, items, selected, true);
+        let (modal, list_id) = match crate::code_tree::card(
+            &self.palette,
+            &self.app,
+            title,
+            items.clone(),
+            selected,
+        ) {
+            Some(card) => card,
+            None => list_dialog(&self.palette, &c, title, items, selected, true),
+        };
         self.show_dialog(ctx, modal, list_id);
         self.dialog = Some(OpenDialog::List(title.to_owned()));
         // A list of commands: short names, keys at the right edge, and the
@@ -4998,6 +5007,16 @@ impl Gui {
                     None if said => ChoiceList::sync_after_said(&mut l, &items, selected),
                     None => ChoiceList::sync(&mut l, &items, selected),
                 });
+                // The code tree's drawing follows its rows.
+                if let Some(s) = crate::code_tree::snapshot(&self.app)
+                    && root
+                        .get_widget_with_tag(crate::code_tree::CODE_TREE)
+                        .is_some()
+                {
+                    root.edit_widget_with_tag(crate::code_tree::CODE_TREE, |mut w| {
+                        crate::code_tree::CodeTree::set_snapshot(&mut w, s);
+                    });
+                }
                 // The filter buttons say what the list shows now.
                 if let Some(c) = self.app.voice_controls() {
                     root.edit_widget_with_tag(crate::voices::VOICE_LANGUAGE, |mut b| {
@@ -5944,6 +5963,15 @@ impl AppDriver for Gui {
         } else if let Some(SidebarAction::Links) = action.downcast_ref::<SidebarAction>() {
             // Space in the Notes panel: the note's links, as a list dialog.
             self.panel_links(ctx);
+        } else if let Some(a) = action.downcast_ref::<crate::code_tree::CodeTreeAction>() {
+            // The code tree's drawing: a move, or Escape.
+            match *a {
+                crate::code_tree::CodeTreeAction::Move(m) => {
+                    let effects = self.app.cw_tree_do(m);
+                    self.list_shown(ctx, false, effects);
+                }
+                crate::code_tree::CodeTreeAction::Close => self.answer(ctx, Command::Cancel),
+            }
         } else if let Some(d) = action.downcast_ref::<DialogAction>()
             && ctx
                 .render_root(self.window_id)
@@ -6422,6 +6450,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
         }
     }
     app.set_announce_list_focus(opts.experiments.app_list_announcements);
+    app.set_cw_tree_rows_read(!opts.experiments.app_list_announcements);
     // Paste reads the system clipboard's HTML (and RTF on Windows), so
     // formatted text pastes as Markdown.
     app.set_clipboard(Box::new(crate::clipboard::System));
