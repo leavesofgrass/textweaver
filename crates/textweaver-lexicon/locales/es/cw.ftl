@@ -37,12 +37,12 @@ cw-char-question = signo de interrogación
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = Manipulación CW activada. Manipule Morse para escribirlo en el cursor.
+cw-keying-on = Manipulación CW activada. Manipule Morse para escribir.
 cw-keying-off = Manipulación CW desactivada.
 cw-keying-listening = Manipulación CW: escuchando { $name }.
 cw-keying-midi-failed = No se puede abrir { $name }: { $error }. Detenido tras { $seconds } segundos. Desactive y active la manipulación para reintentar.
 cw-keying-no-midi = No hay entradas MIDI. La manipulación escuchará cuando se conecte una.
-cw-keying-midi-not-in-build = MIDI no está en esta versión de { -brand }. Los adaptadores de teclado funcionan en la aplicación { -brand }.
+cw-keying-midi-not-in-build = MIDI no está en esta versión de { -brand }.
 cw-keying-no-sidetone = Sin tono local: { $error } La manipulación sigue sin él; use el tono local del adaptador o de la radio.
 cw-keying-unknown = No es un carácter Morse.
 cw-keying-erased = Señal de error: { $text } borrado.
