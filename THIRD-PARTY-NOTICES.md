@@ -1172,8 +1172,8 @@ textweaver is built from these Rust crates. Each licence below lists the crates 
 
 Licences, with the number of crates under each:
 
-- Apache License 2.0: 589
-- MIT License: 199
+- Apache License 2.0: 596
+- MIT License: 200
 - BSD 3-Clause "New" or "Revised" License: 31
 - ISC License: 30
 - Unicode License v3: 27
@@ -2547,6 +2547,7 @@ Used by:
 - x11rb-protocol 0.13.2, https://github.com/psychon/x11rb
 - x11rb 0.13.2, https://github.com/psychon/x11rb
 - zeroize 1.9.0, https://github.com/RustCrypto/utils
+- zeroize_derive 1.5.0, https://github.com/RustCrypto/utils
 
 ```text
 
@@ -3907,17 +3908,21 @@ Used by:
 - windows-numerics 0.3.1, https://github.com/microsoft/windows-rs
 - windows-result 0.4.1, https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1, https://github.com/microsoft/windows-rs
+- windows-sys 0.45.0, https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0, https://github.com/microsoft/windows-rs
 - windows-sys 0.60.2, https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2, https://github.com/microsoft/windows-rs
+- windows-targets 0.42.2, https://github.com/microsoft/windows-rs
 - windows-targets 0.52.6, https://github.com/microsoft/windows-rs
 - windows-targets 0.53.5, https://github.com/microsoft/windows-rs
 - windows-threading 0.2.1, https://github.com/microsoft/windows-rs
 - windows 0.62.2, https://github.com/microsoft/windows-rs
+- windows_i686_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.52.6, https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.53.1, https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.52.6, https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.53.1, https://github.com/microsoft/windows-rs
+- windows_x86_64_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.52.6, https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.53.1, https://github.com/microsoft/windows-rs
 
@@ -5823,7 +5828,7 @@ Used by:
 Used by:
 
 - lzma-rust2 0.21.0, https://github.com/hasenbanck/lzma-rust2/
-- lzma-rust2 0.22.0, https://github.com/hasenbanck/lzma-rust2/
+- lzma-rust2 0.25.0, https://github.com/hasenbanck/lzma-rust2/
 - sevenz-rust2 0.23.0, https://github.com/hasenbanck/sevenz-rust
 - sevenz-rust2 0.23.0, https://github.com/hasenbanck/sevenz-rust
 
@@ -13950,7 +13955,7 @@ Used by:
 - flate2 1.1.10, https://github.com/rust-lang/flate2-rs
 - fnv 1.0.7, https://github.com/servo/rust-fnv
 - fontique 0.11.1, https://github.com/linebender/parley
-- form_urlencoded 1.2.2, https://github.com/servo/rust-url
+- form_urlencoded 1.2.3, https://github.com/servo/rust-url
 - futures-lite 2.6.1, https://github.com/smol-rs/futures-lite
 - gethostname 1.1.0, https://codeberg.org/swsnr/gethostname.rs.git
 - getopts 0.2.24, https://github.com/rust-lang/getopts
@@ -14067,7 +14072,7 @@ Used by:
 - unicode-width 0.2.2, https://github.com/unicode-rs/unicode-width
 - unicode-xid 0.1.0, https://github.com/unicode-rs/unicode-xid
 - unicode-xid 0.2.6, https://github.com/unicode-rs/unicode-xid
-- url 2.5.8, https://github.com/servo/rust-url
+- url 2.5.9, https://github.com/servo/rust-url
 - uuid 1.26.1, https://github.com/uuid-rs/uuid
 - web_atoms 0.2.6, https://github.com/servo/html5ever
 - wl-clipboard-rs 0.9.4, https://github.com/YaLTeR/wl-clipboard-rs
@@ -18388,6 +18393,7 @@ Used by:
 - burn-nn 0.19.1, https://github.com/tracel-ai/burn/tree/main/crates/burn-nn
 - burn-optim 0.19.1, https://github.com/tracel-ai/burn/tree/main/crates/burn-optim
 - color 0.3.3, https://github.com/linebender/color
+- constant_time_eq 0.6.2, https://codeberg.org/cesarb/constant_time_eq
 - cubecl-quant 0.8.1, https://github.com/tracel-ai/cubecl/tree/main/crates/cubecl-quant
 - dasp_sample 0.11.0, https://github.com/rustaudio/sample.git
 - directories 6.0.0, https://github.com/soc/directories-rs
@@ -18453,7 +18459,7 @@ Used by:
 - owned_ttf_parser 0.25.1, https://github.com/alexheretic/owned-ttf-parser
 - paste 1.0.15, https://github.com/dtolnay/paste
 - pdf-writer 0.15.0, https://github.com/typst/pdf-writer
-- pin-project-lite 0.2.17, https://github.com/taiki-e/pin-project-lite
+- pin-project-lite 0.2.19, https://github.com/taiki-e/pin-project-lite
 - portable-atomic 1.15.0, https://github.com/taiki-e/portable-atomic
 - proc-macro2 1.0.107, https://github.com/dtolnay/proc-macro2
 - profiling 1.0.18, https://github.com/aclysma/profiling
@@ -18507,6 +18513,7 @@ Used by:
 - time-macros 0.2.32, https://github.com/time-rs/time
 - time 0.3.55, https://github.com/time-rs/time
 - typed-path 0.12.3, https://github.com/chipsenkbeil/typed-path
+- typed-path 0.13.0, https://github.com/chipsenkbeil/typed-path
 - typeid 1.0.3, https://github.com/dtolnay/typeid
 - ui-events-winit 0.3.0, https://github.com/endoli/ui-events
 - ui-events 0.3.0, https://github.com/endoli/ui-events
@@ -23052,6 +23059,37 @@ SOFTWARE.
 
 Used by:
 
+- cfb 0.16.0, https://github.com/mdsteele/rust-cfb
+
+```text
+MIT License
+
+Copyright (c) 2017 Matthew D. Steele
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+```
+
+### MIT License (MIT)
+
+Used by:
+
 - darling 0.20.11, https://github.com/TedDriggs/darling
 - darling_core 0.20.11, https://github.com/TedDriggs/darling
 - darling_macro 0.20.11, https://github.com/TedDriggs/darling
@@ -24244,7 +24282,7 @@ Used by:
 
 - tracing-core 0.1.36, https://github.com/tokio-rs/tracing
 - zip 8.6.0, https://github.com/zip-rs/zip2
-- zip 9.0.4, https://github.com/zip-rs/zip2
+- zip 9.9.0, https://github.com/zip-rs/zip2
 
 ```text
 The MIT License (MIT)
@@ -24668,7 +24706,7 @@ SOFTWARE.
 
 Used by:
 
-- calamine 0.38.0, https://github.com/tafia/calamine
+- calamine 0.39.0, https://github.com/tafia/calamine
 - quick-xml 0.42.0, https://github.com/tafia/quick-xml
 
 ```text

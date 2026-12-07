@@ -30,6 +30,10 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 - **RSVP rate from 50 in Settings.** The Settings screen now takes the RSVP rate from 50 to 1,500 words per minute, the same range as `settings.toml`; before, it stopped at 60.
 - **Beta 6 reads a keyer type it does not know as iambic B,** so a computer still on beta 6 does the same with a keyer type that sync carries from beta 7.
 
+### Security and privacy
+
+- **Four libraries updated for security advisories published after beta 6:** zip 9.9.0 (archives, EPUB and Office files), calamine 0.39.0 (spreadsheets), url 2.5.9 and pin-project-lite 0.2.19. A second, older copy of zip stays in the grammar checker's library, in a part textweaver never calls.
+
 ### Documentation
 
 - The guides to Morse code, writing and editing, the app, the screen reader, accessibility, settings, speech, sync, the command line, troubleshooting, known limits, the roadmap and what is new were brought up to date for beta 7.
