@@ -183,6 +183,8 @@ pub mod cw_midi;
 mod cw_practice;
 mod cw_setup;
 pub mod cw_source;
+mod cw_tree;
+mod cw_tree_model;
 mod cw_typing;
 mod details_form;
 pub mod device_lists;
@@ -298,6 +300,8 @@ pub use command::{
 };
 pub use command_list::CommandRow;
 pub use cw_practice::PracticeKeying;
+pub use cw_tree::{CwTreeMove, CwTreeView};
+pub use cw_tree_model::{CodeTree, TreeNode};
 pub use cw_typing::{CW_QUEUE_LIMIT, CwStep, CwTarget, CwTyped, FieldEdit, SharedCode};
 pub use dictation::DictationStatus;
 pub use export::{SubtitlePlan, subtitle_plan};
@@ -337,6 +341,8 @@ pub use settings_schema::{
 pub use settings_sections::{Condition, Os, SECTIONS, Section, SettingsContext, applies};
 pub use speech_start::start_speech_service;
 pub use templates::local_date;
+/// The Morse code and its entries, as the code tree's frontends draw them.
+pub use textweaver_cw::{Code, Symbol};
 pub use textweaver_engines::{
     CODE_FACTORY_LIBRARY, apple_preference, dectalk_config, eci_config, piper_config, sapi_config,
     service_config, speech_registry, speech_registry_for,

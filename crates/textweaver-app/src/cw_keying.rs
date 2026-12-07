@@ -41,7 +41,9 @@ use std::time::{Duration, Instant};
 
 use textweaver_a11y::{Announcer, Priority};
 use textweaver_aids::{Rsvp, WordTrack};
-use textweaver_cw::{Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap};
+use textweaver_cw::{
+    Code, Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap,
+};
 use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
@@ -80,6 +82,9 @@ pub(crate) enum ToKeyer {
     Options(KeyerOptions, DecoderOptions),
     /// The sidetone's new pitch in hertz and level in percent.
     Tone(u16, u8),
+    /// Send the path of the character under way, or stop sending it (the
+    /// code tree, crate::cw_tree).
+    Paths(bool),
     /// Keying ends.
     Stop,
 }
@@ -94,6 +99,9 @@ pub(crate) enum FromKeyer {
     Source(SourceStatus),
     /// The sidetone's news.
     Sidetone(SidetoneStatus),
+    /// The path of the character under way, when it changed; `None` once
+    /// it ended (sent only when asked, for the code tree).
+    Path(Option<Code>),
 }
 
 /// What the keying thread owns: the core, the sidetone, and the shared
@@ -104,6 +112,10 @@ pub(crate) struct KeyingLoop {
     sidetone: Option<Sidetone>,
     /// The latest time given, by a contact or a pass.
     last: f64,
+    /// Paths are sent ([`ToKeyer::Paths`]).
+    paths: bool,
+    /// The path last sent.
+    sent_path: Option<Code>,
 }
 
 /// What one pass gives back.
@@ -120,6 +132,8 @@ impl KeyingLoop {
             shared,
             sidetone,
             last: 0.0,
+            paths: false,
+            sent_path: None,
         }
     }
 
@@ -139,6 +153,10 @@ impl KeyingLoop {
                     if let Some(s) = &self.sidetone {
                         s.set_tone(hz, volume);
                     }
+                }
+                ToKeyer::Paths(on) => {
+                    self.paths = on;
+                    self.sent_path = None;
                 }
                 ToKeyer::Stop => stop = true,
             }
@@ -175,6 +193,13 @@ impl KeyingLoop {
         tone.pass_ms = now;
         *lock(&self.shared.tone) = tone;
         out.extend(self.core.take().into_iter().map(FromKeyer::Decoded));
+        if self.paths {
+            let path = self.core.decoder().pending_code();
+            if path != self.sent_path {
+                self.sent_path = path;
+                out.push(FromKeyer::Path(path));
+            }
+        }
         let expiry = lock(&self.shared.merge).next_expiry(held_limit_ms);
         let next_deadline_ms = match (self.core.next_deadline(), expiry) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -301,6 +326,11 @@ pub(crate) struct Keying {
     shown_dirty: bool,
     /// RSVP shows the words keyed.
     rsvp: Option<Rsvp>,
+    /// A sidetone sounds the elements keyed (the code tree says them in
+    /// words when none does).
+    sidetone_sounding: bool,
+    /// The keying thread sends paths ([`ToKeyer::Paths`]).
+    paths_asked: bool,
 }
 
 impl std::fmt::Debug for Keying {
@@ -534,6 +564,11 @@ impl App {
         };
         let left = k.finish();
         drop(k);
+        // The code tree takes the character under way first, and says it.
+        let left: Vec<Decoded> = left
+            .into_iter()
+            .filter(|d| !self.cw_before_router(d))
+            .collect();
         let _ = self.cw_sources_follow(Instant::now());
         // Nothing keyed is lost in silence: what was decoded and not yet
         // typed, the character under way included, is spoken.
@@ -580,6 +615,7 @@ impl App {
             Instant::now()
         };
         let shared = Shared::new(to_keyer, origin);
+        let sidetone_sounding = sidetone.is_some();
         let lp = KeyingLoop::new(
             KeyingCore::new(options, decoder),
             Arc::clone(&shared),
@@ -641,6 +677,8 @@ impl App {
             shown: String::new(),
             shown_dirty: false,
             rsvp: None,
+            sidetone_sounding,
+            paths_asked: false,
         });
         // Every contact starts open: a key already down keys only when
         // pressed again.
@@ -1033,6 +1071,10 @@ impl App {
     /// A sidetone status: said, as a warning when it is one. Keying goes
     /// on whatever it says.
     fn cw_sidetone_status(&mut self, status: SidetoneStatus) {
+        if let Some(k) = self.cw_keying.as_mut() {
+            k.sidetone_sounding =
+                matches!(status, SidetoneStatus::Restarted | SidetoneStatus::Back);
+        }
         let id = status.message_id();
         let msg = match status.seconds() {
             Some(seconds) => self.msg_args(id, &args!["seconds" => seconds]),
@@ -1070,6 +1112,24 @@ impl App {
         });
         self.tell(&msg);
         true
+    }
+
+    /// True while keying is on and its sidetone sounds the elements keyed.
+    pub(crate) fn cw_keying_has_sidetone(&self) -> bool {
+        self.settings.speech.cw.volume > 0
+            && self.cw_keying.as_ref().is_some_and(|k| k.sidetone_sounding)
+    }
+
+    /// Asks the keying thread to send the path of the character under way
+    /// (the code tree), or to stop; sent only when it changes.
+    pub(crate) fn cw_keying_paths(&mut self, on: bool) {
+        let Some(k) = self.cw_keying.as_mut() else {
+            return;
+        };
+        if k.paths_asked != on {
+            k.paths_asked = on;
+            let _ = k.shared.to_keyer.send(ToKeyer::Paths(on));
+        }
     }
 
     /// RSVP of the words keyed, while it shows.
@@ -1115,6 +1175,7 @@ impl App {
                 }
                 FromKeyer::Source(status) => self.cw_source_status(status),
                 FromKeyer::Sidetone(status) => self.cw_sidetone_status(status),
+                FromKeyer::Path(path) => self.cw_tree_path(path),
             }
         }
         self.cw_typing_after_tick();
