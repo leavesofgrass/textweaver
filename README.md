@@ -63,7 +63,7 @@ textweaver records your position in each file and resumes there the next time yo
 - **Helps you study and listen.** Reading aids (RSVP, bionic reading, a reading ruler, spacing, fonts), study cards that go to Anki and back, a reading queue and library, audio export to audiobooks with chapters, and sync through a folder you choose ([Reading aids](docs/reading-aids.md), [Notes](docs/notes.md), [The library](docs/library.md), [Audio export](docs/audio-export.md)).
 - **Reads live documents (an advanced feature).** Under Tools, Live documents, textweaver can follow an MQTT broker as a document that grows, such as a net log or a sensor's current values, with each new entry sent to a Braille display and left unspoken unless you turn speech on. It can also run a small broker of its own and publish a document or a check-in to it ([Live documents](docs/live-documents.md), [Running the broker for a live log](docs/live-broker.md)).
 
-The Braille view, link following, and the Obsidian and CW features above arrived in beta 4, and live documents in beta 5; [What is new](docs/whats-new.md) lists them. <!-- history -->
+The Braille view, link following, and the Obsidian and CW features above arrived in beta 4, and live documents in beta 5. Keying with keyboard keys or the mouse, keyed text anywhere the keyboard types, sending practice, and the Morse code tree arrived in beta 7. [What is new](docs/whats-new.md) lists them. <!-- history -->
 
 ## The terminal reader
 
@@ -81,7 +81,7 @@ textweaver can speak with its own voice or leave speech to your screen reader; A
 
 ## Languages
 
-Menus, messages, and speech are available in English, Spanish, German, French, Portuguese, and Arabic. Native speakers have reviewed the English, and the Spanish as it stood in beta 5; the others have not been reviewed, and neither have the translations of the messages new in beta 6 ([Known limits](docs/known-limits.md)). If a phrase sounds wrong, choose Help, then Report a problem.
+Menus, messages, and speech are available in English, Spanish, German, French, Portuguese, and Arabic. Native speakers have reviewed the English, and the Spanish as it stood in beta 5; the others have not been reviewed, and neither have the translations of the messages new in beta 6 and beta 7 ([Known limits](docs/known-limits.md)). If a phrase sounds wrong, choose Help, then Report a problem.
 
 ## Learn more
 
