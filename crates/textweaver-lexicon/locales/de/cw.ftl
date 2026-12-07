@@ -39,8 +39,6 @@ cw-char-question = Fragezeichen
 ## key name, $name a MIDI input's name.
 cw-keying-on = CW-Morsegeben ein. Morsecode geben, um an der Cursorposition zu schreiben.
 cw-keying-off = CW-Morsegeben aus.
-cw-keying-ended = CW-Morsegeben aus, weil der Bearbeitungsmodus beendet wurde.
-cw-keying-needs-edit = CW-Morsegeben schreibt im Bearbeitungsmodus. Zuerst den Bearbeitungsmodus einschalten, mit { $key }.
 cw-keying-listening = CW-Morsegeben: hört auf { $name }.
 cw-keying-midi-not-in-build = MIDI ist in dieser Version von { -brand } nicht enthalten. Tastatur-Adapter funktionieren in der { -brand }-App.
 cw-keying-no-sidetone = Kein Mithörton: { $error } Das Morsegeben geht ohne ihn weiter; nutzen Sie den Mithörton des Adapters oder Funkgeräts.

@@ -39,8 +39,6 @@ cw-char-question = question mark
 ## key name, $name a MIDI input's name.
 cw-keying-on = CW keying on. Key Morse code to type.
 cw-keying-off = CW keying off.
-cw-keying-ended = CW keying off, because edit mode ended.
-cw-keying-needs-edit = CW keying types in edit mode. Turn on edit mode first, with { $key }.
 cw-keying-listening = CW keying: listening to { $name }.
 cw-keying-midi-failed = Cannot open { $name }: { $error }. Stopped after { $seconds } seconds. Turn keying off and on to try again.
 cw-keying-no-midi = No MIDI inputs. Keying will listen when one is connected.
@@ -247,7 +245,6 @@ cw-tree-at-start = Already at the start.
 cw-tree-no-code = No Morse code for { $char }.
 cw-tree-not-code = Not a code. { $code }.
 cw-tree-not-code-long = Not a code. { $count } elements.
-cw-tree-editing = { $name } code. { $count } elements.
 cw-tree-all = All { $count } codes shown.
 cw-tree-lesson = Lesson { $lesson } of 40: { $count } characters shown.
 cw-tree-no-sound = No tone for the tree. Words only.
@@ -255,10 +252,6 @@ cw-tree-legend = Dotted line: dit. Solid line: dah.
 cw-tree-drawing = Morse code tree, drawing
 cw-tree-branch-dit = Dit branch from { $name }.
 cw-tree-branch-dah = Dah branch from { $name }.
-
-## Beta 7: a command whose feature is not built yet. $name is the
-## command's name.
-cw-not-built-yet = Not built yet: { $name }. It comes in a later step of this version.
 
 ## Beta 7: "Set up a Morse key" and "Choose a Morse key input". Each row
 ## leads with what Enter does, and the device name comes last. $name is a

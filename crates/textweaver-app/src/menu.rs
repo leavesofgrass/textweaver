@@ -1125,19 +1125,6 @@ impl App {
             .map(|(_, _, h)| *h)
     }
 
-    /// Beta 7's Morse commands whose features later steps build (mouse
-    /// keying, sending practice, call signs, document words, the code
-    /// tree): each is named and in its menu, and until then says in words
-    /// that it is not built yet. Each builder replaces its arm in
-    /// `run_action`.
-    #[allow(dead_code)] // The code tree's builder replaced the last arm.
-    pub(crate) fn cw_not_built_yet(&mut self, action: ActionId) -> Vec<Effect> {
-        let name = action_name(self.cat(), action);
-        let msg = self.msg_args("cw-not-built-yet", &args!["name" => name]);
-        self.tell(&msg);
-        vec![Effect::Redraw]
-    }
-
     /// Runs a command registered with [`register_handler`](Self::register_handler),
     /// or says that it is not available.
     pub(crate) fn run_registered(&mut self, action: ActionId) -> Vec<Effect> {

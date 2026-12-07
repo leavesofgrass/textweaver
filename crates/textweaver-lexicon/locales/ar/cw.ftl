@@ -39,8 +39,6 @@ cw-char-question = علامة استفهام
 ## key name, $name a MIDI input's name.
 cw-keying-on = الإبراق بـCW يعمل. أبرق بشفرة مورس لتُكتب عند المؤشر.
 cw-keying-off = الإبراق بـCW متوقف.
-cw-keying-ended = الإبراق بـCW متوقف، لأن وضع التحرير انتهى.
-cw-keying-needs-edit = الإبراق بـCW يكتب في وضع التحرير. شغّل وضع التحرير أولًا، بـ{ $key }.
 cw-keying-listening = الإبراق بـCW: يستمع إلى { $name }.
 cw-keying-midi-not-in-build = MIDI غير متوفر في نسخة { -brand } هذه. محوّلات لوحة المفاتيح تعمل في تطبيق { -brand }.
 cw-keying-no-sidetone = لا نغمة مراقبة: { $error } يستمر الإبراق من دونها؛ استخدم نغمة المراقبة في المحوّل أو جهاز الراديو.
