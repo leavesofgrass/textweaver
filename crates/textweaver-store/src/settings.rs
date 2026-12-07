@@ -762,17 +762,7 @@ mod empty_is_none {
 /// Beta 7: the Morse settings land before the code that reads them. Each
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
-pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
-    // The code tree (task 3.6).
-    (
-        "cw.tree_sound",
-        "not wired yet, beta 7 task 3.6: sounding the tree",
-    ),
-    (
-        "cw.tree_lesson_only",
-        "not wired yet, beta 7 task 3.6: the tree's lesson view",
-    ),
-];
+pub const RESERVED_SETTINGS: &[(&str, &str)] = &[];
 
 /// Settings that were removed, as `(section.key, reason)`. Loading drops
 /// them from `settings.toml` (they are never kept as unknown keys), and the
