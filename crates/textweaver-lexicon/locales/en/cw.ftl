@@ -247,7 +247,6 @@ cw-tree-at-start = Already at the start.
 cw-tree-no-code = No Morse code for { $char }.
 cw-tree-not-code = Not a code. { $code }.
 cw-tree-not-code-long = Not a code. { $count } elements.
-cw-tree-editing = { $name } code. { $count } elements.
 cw-tree-all = All { $count } codes shown.
 cw-tree-lesson = Lesson { $lesson } of 40: { $count } characters shown.
 cw-tree-no-sound = No tone for the tree. Words only.

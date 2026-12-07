@@ -304,7 +304,6 @@ cw-tree-branch-dit
 cw-tree-dah
 cw-tree-dit
 cw-tree-drawing
-cw-tree-editing
 cw-tree-empty
 cw-tree-find-later
 cw-tree-keys-1

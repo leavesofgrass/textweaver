@@ -2945,61 +2945,6 @@ fn own_key_fault(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Beta 7's Morse words that land before the code that says them (task
-/// 1.4 holds the catalogs): the sources (1.2), the keyer (1.3), typing
-/// (2.3), practice (3.1) and the code tree (3.6). Listing them here keeps
-/// the lexicon's check that every English message is used; each builder
-/// removes the ids its code then says.
-#[cfg(test)]
-pub(crate) const MORSE_WORDS_PENDING: &[&str] = &[
-    // The code tree (task 3.6).
-    "cw-tree-all",
-    "cw-tree-at-start",
-    "cw-tree-branch-dah",
-    "cw-tree-branch-dit",
-    "cw-tree-dah",
-    "cw-tree-dit",
-    "cw-tree-drawing",
-    "cw-tree-editing",
-    "cw-tree-empty",
-    "cw-tree-find-later",
-    "cw-tree-keys-1",
-    "cw-tree-keys-2",
-    "cw-tree-later",
-    "cw-tree-legend",
-    "cw-tree-lesson",
-    "cw-tree-name-dollar",
-    "cw-tree-name-empty",
-    "cw-tree-name-exclamation",
-    "cw-tree-name-later",
-    "cw-tree-name-not-code",
-    "cw-tree-name-start",
-    "cw-tree-no-code",
-    "cw-tree-no-dah",
-    "cw-tree-no-dit",
-    "cw-tree-no-sound",
-    "cw-tree-node",
-    "cw-tree-not-code",
-    "cw-tree-not-code-long",
-    "cw-tree-open",
-    "cw-tree-open-lesson",
-    "cw-tree-or",
-    "cw-tree-practice-running",
-    "cw-tree-row-all",
-    "cw-tree-row-back",
-    "cw-tree-row-dah",
-    "cw-tree-row-dit",
-    "cw-tree-row-keying-off",
-    "cw-tree-row-keying-on",
-    "cw-tree-row-lesson",
-    "cw-tree-row-no-back",
-    "cw-tree-row-no-dah",
-    "cw-tree-row-no-dit",
-    "cw-tree-start",
-    "cw-tree-start-last",
-    "cw-tree-title",
-];
-
 /// Most recently changed settings listed at the top of the screen.
 pub const RECENT_SETTINGS: usize = 5;
 
@@ -4177,18 +4122,6 @@ mod tests {
     }
 
     use super::*;
-
-    /// The Morse words that land before their code are all in English,
-    /// each once.
-    #[test]
-    fn morse_words_pending_are_in_english() {
-        let c = Catalog::english();
-        let mut seen = std::collections::BTreeSet::new();
-        for id in MORSE_WORDS_PENDING {
-            assert!(c.has(id), "en has no {id}");
-            assert!(seen.insert(*id), "{id} listed twice");
-        }
-    }
 
     /// Every way to key has a row, in the section of keys, with "Keying
     /// now" first (the sources spec's R54 and R55).
