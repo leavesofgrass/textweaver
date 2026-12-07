@@ -276,6 +276,15 @@ settings-unit-minutes =
         [zero] دقيقة
        *[other] دقيقة
     }
+# وحدات توقيت مورس: النقطة وحدة واحدة.
+settings-unit-units =
+    { $n ->
+        [one] وحدة
+        [two] وحدتان
+        [few] وحدات
+        [zero] وحدات
+       *[other] وحدة
+    }
 
 ## أقسام الإعدادات.
 
@@ -297,6 +306,8 @@ section-speaking-text = نطق النص
 section-documents = المستندات
 section-math = الرياضيات
 section-morse = شفرة مورس
+section-morse-keys = شفرة مورس: المفاتيح
+section-morse-typing = شفرة مورس: الكتابة
 section-morse-practice = التدرب على مورس
 section-spacing = التباعد والخط والمسطرة
 section-word-aids = أدوات الكلمات
@@ -378,3 +389,15 @@ settings-applies-engines = ينطبق حين يكون { $first } أو { $second 
 settings-applies-not-engine = ينطبق حين لا يكون { $engine } محرك الكلام.
 # $os is Windows, macOS or Linux.
 settings-applies-os = ينطبق على { $os } فقط.
+## Beta 7: قائمة أجهزة لصف في الإعدادات (مداخل MIDI)، تُقرأ بمعزل عن
+## التطبيق. تُضاف إلى ما يُقال بعد تغيير الصف.
+settings-device-list-reading = ما زالت قائمة الأجهزة تُقرأ.
+# $error is the system's words.
+settings-device-list-failed = تعذرت قراءة قائمة الأجهزة: { $error }. اختر تلقائي، أو صِل الجهاز وافتح الإعدادات من جديد.
+settings-device-list-no-answer = لا قائمة أجهزة بعد: لا رد خلال { $seconds } ثانية. اختر تلقائي، أو افتح الإعدادات لاحقًا.
+## Beta 7: خيارات صف جهاز الصوت.
+settings-device-default = الجهاز الافتراضي للنظام
+# $name is the device's name, as the system gives it.
+settings-device-is-default = { $name }، الافتراضي
+# $name is the saved device's id.
+settings-device-not-connected = غير متصل، { $name }
