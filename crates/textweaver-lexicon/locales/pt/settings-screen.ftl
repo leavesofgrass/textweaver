@@ -223,6 +223,12 @@ settings-unit-minutes =
         [one] minuto
        *[other] minutos
     }
+# Units of Morse timing: a dit is one unit.
+settings-unit-units =
+    { $n ->
+        [one] unidade
+       *[other] unidades
+    }
 
 ## Settings sections.
 
@@ -244,6 +250,8 @@ section-speaking-text = Leitura do texto
 section-documents = Documentos
 section-math = Matemática
 section-morse = Código Morse
+section-morse-keys = Código Morse: teclas
+section-morse-typing = Código Morse: escrita
 section-morse-practice = Prática de Morse
 section-spacing = Espaçamento, fonte e régua
 section-word-aids = Recursos para palavras
@@ -297,3 +305,17 @@ settings-applies-engines = Aplica-se quando { $first } ou { $second } é o motor
 settings-applies-not-engine = Aplica-se quando { $engine } não é o motor de fala.
 # $os is Windows, macOS or Linux.
 settings-applies-os = Aplica-se só no { $os }.
+
+## Beta 7: a list of devices for a settings row (the MIDI inputs), read
+## apart from the app. Added to what is said after the row is changed.
+settings-device-list-reading = Ainda lendo a lista de dispositivos.
+# $error is the system's words.
+settings-device-list-failed = Não foi possível ler a lista de dispositivos: { $error }. Escolha automático, ou conecte o dispositivo e abra as Configurações de novo.
+settings-device-list-no-answer = Ainda sem lista de dispositivos: sem resposta em { $seconds } segundos. Escolha automático, ou abra as Configurações mais tarde.
+
+## Beta 7: the sound device row's choices.
+settings-device-default = o padrão do sistema
+# $name is the device's name, as the system gives it.
+settings-device-is-default = { $name }, o padrão
+# $name is the saved device's id.
+settings-device-not-connected = não conectado, { $name }
