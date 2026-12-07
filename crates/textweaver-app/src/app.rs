@@ -617,6 +617,9 @@ pub struct App {
     /// The frontend's list rows are read by a screen reader by itself
     /// (crate::cw_tree).
     pub(crate) cw_tree_rows_read: bool,
+    /// The tree closed while practice's engine was starting: it is let go
+    /// when it arrives (crate::cw_tree).
+    pub(crate) cw_tree_engine_owed: bool,
     /// The file browser's place, rows, and preview (crate::browse).
     pub(crate) browse: crate::browse::BrowseState,
     /// Batch conversion: its questions and the run (File, Batch convert).
@@ -795,6 +798,7 @@ impl App {
             cw_practice: crate::cw_practice::CwPracticeState::default(),
             cw_tree: None,
             cw_tree_rows_read: false,
+            cw_tree_engine_owed: false,
             browse: crate::browse::BrowseState::new(),
             batch: crate::batch::BatchState::default(),
             audio: crate::audio_export::AudioState::default(),
@@ -1917,7 +1921,6 @@ impl App {
         effects.extend(self.voices_tick());
         effects.extend(self.dictation_tick());
         effects.extend(self.cw_keying_tick(now));
-        effects.extend(self.cw_tree_tick(now));
         effects.extend(self.cw_setup_tick(now));
         effects.extend(self.device_lists_tick(now));
         effects.extend(self.batch_tick(now));
@@ -1927,6 +1930,9 @@ impl App {
         effects.extend(self.components_tick());
         effects.extend(self.updates_tick());
         effects.extend(self.cw_practice_tick(now));
+        // After practice's tick, which is where its engine arrives: the
+        // tree's five-second wait never misses an engine of the same tick.
+        effects.extend(self.cw_tree_tick(now));
         effects.extend(self.live_tick(now));
         effects.extend(self.live_broker_tick());
         effects.extend(self.live_announce_tick(now));

@@ -146,6 +146,15 @@ pub(crate) struct CwTreeState {
     no_sound_said: bool,
     /// Tests: what the tree asked to be sounded, in order.
     sounded: Vec<String>,
+    /// The keyed path as the keying thread last sent it, before it is
+    /// placed; `None` between characters.
+    path: Option<Code>,
+    /// A rest is waiting to be shown: a second rest before the rows are
+    /// shown again would leave row 1 as the first made it.
+    rest_unshown: bool,
+    /// The list closed while a character was being keyed: the state is
+    /// kept only to take that one character (see `cw_tree_keyed`).
+    closing: bool,
 }
 
 impl CwTreeState {
@@ -235,7 +244,18 @@ impl App {
         } else {
             "cw-tree-branch-dit"
         };
-        self.msg_args(id, &args!["name" => name])
+        let line = self.msg_args(id, &args!["name" => name.as_str()]);
+        // An empty parent is named by its code, which says which one,
+        // when that fits 40 cells. Deeper (three nodes: HH, the empty node
+        // of eight elements and SOS), by "empty": the item's own name
+        // holds its whole code, and the parent's is that less one element.
+        if name == self.msg("cw-tree-name-empty") {
+            let by_code = fitted(self.msg_args(id, &args!["name" => code_words(parent)]));
+            if by_code.chars().count() <= LINE_CELLS {
+                return by_code;
+            }
+        }
+        line
     }
 
     /// A move from a frontend's drawing. Does nothing when the tree is not
@@ -281,6 +301,14 @@ impl App {
         self.cw_tree_rows_read && !self.speaks_messages()
     }
 
+    /// True when row 1 as the frontend holds it already reads `line` and
+    /// has the focus: showing the rows again changes nothing it reads.
+    fn cw_tree_row1_unchanged(&self, line: &str) -> bool {
+        self.list_model
+            .as_ref()
+            .is_some_and(|l| l.selected == ROW_PLACE && l.items.first().is_some_and(|r| r == line))
+    }
+
     /// The tree command: opens the tree at the start.
     pub(crate) fn cw_tree_open(&mut self) -> Vec<Effect> {
         if self.cw_practice_running() {
@@ -323,7 +351,11 @@ impl App {
             waiting_engine: false,
             no_sound_said: false,
             sounded: Vec::new(),
+            path: None,
+            rest_unshown: false,
+            closing: false,
         });
+        self.cw_tree_engine_owed = false;
         // With no engine at all, "No tone for the tree." ends the opening:
         // a list says one message when it opens (the list contract).
         let intro = if self.cw_tree_engine_open() {
@@ -400,6 +432,7 @@ impl App {
         if let Some(t) = self.cw_tree.as_mut() {
             t.keying_shown = keying;
             t.stale = None;
+            t.rest_unshown = false;
         }
         self.list = Some(ListKind::CwTree);
         self.pending_list_focus = Some(row);
@@ -745,12 +778,30 @@ impl App {
             .as_ref()
             .map(|t| self.cw_tree_place_line(t))
             .unwrap_or_default();
-        if !self.cw_tree_rows_read_now() {
+        // With the rows read by a screen reader, a change that leaves row
+        // 1 as it is, with the focus on it, is heard from no one: the app
+        // core says it then too.
+        if !self.cw_tree_rows_read_now() || self.cw_tree_row1_unchanged(&line) {
             let said = if placed {
-                self.msg_args(
-                    "listmodel-item-position",
-                    &args!["item" => line.as_str(), "k" => ROW_PLACE + 1, "n" => ROWS],
-                )
+                let at = |item: &str| {
+                    fitted(self.msg_args(
+                        "listmodel-item-position",
+                        &args!["item" => item, "k" => ROW_PLACE + 1, "n" => ROWS],
+                    ))
+                };
+                let full = at(&line);
+                if full.chars().count() <= LINE_CELLS {
+                    full
+                } else {
+                    // Within 40 cells: the place and the line's first
+                    // sentence ("1 of 6, Start."); row 1 holds the rest.
+                    let first = line
+                        .split_inclusive(". ")
+                        .next()
+                        .unwrap_or(&line)
+                        .trim_end();
+                    at(first)
+                }
             } else {
                 line.clone()
             };
@@ -800,12 +851,39 @@ impl App {
     /// took it: it then moves the tree and is said, and goes no further.
     pub(crate) fn cw_tree_keyed(&mut self, decoded: &Decoded) -> bool {
         if self.cw_tree_live().is_none() {
-            return false;
+            return self.cw_tree_keyed_closing(decoded);
         }
         let Decoded::Char(keyed) = *decoded else {
             // A word space carries no character.
             return true;
         };
+        let (last, said, always) = self.cw_tree_keyed_line(keyed);
+        self.cw_tree_rest(last, &said, always);
+        true
+    }
+
+    /// The tree's list closed while a character was being keyed in it:
+    /// that character is said as what was keyed, once, and goes nowhere
+    /// else (never typed, never a command). Then the tree lets go.
+    fn cw_tree_keyed_closing(&mut self, decoded: &Decoded) -> bool {
+        let under_way = self
+            .cw_tree
+            .as_ref()
+            .is_some_and(|t| t.closing || t.path.is_some());
+        if !under_way {
+            return false;
+        }
+        if let Decoded::Char(keyed) = *decoded {
+            let (_, said, _) = self.cw_tree_keyed_line(keyed);
+            self.announce(&said, Priority::Assertive);
+        }
+        self.cw_tree_let_go();
+        true
+    }
+
+    /// What a keyed value reached, the line that says it, and whether it
+    /// is said even when a screen reader reads the rows.
+    fn cw_tree_keyed_line(&self, keyed: Keyed) -> (LastKeyed, String, bool) {
         let reached = match keyed {
             Keyed::Text(text) => {
                 let inner = text.strip_prefix('<').and_then(|s| s.strip_suffix('>'));
@@ -820,14 +898,11 @@ impl App {
                 if let Some(e) = self.cw_editing_code(code) {
                     let name = self.cw_code_name(e);
                     let msg = self.msg_args("cw-typing-code-unused", &args!["name" => name]);
-                    self.cw_tree_rest(LastKeyed::Editing(e), &msg, true);
-                    return true;
+                    return (LastKeyed::Editing(e), msg, true);
                 }
                 let node = self.cw_tree.as_ref().and_then(|t| t.full.node(code));
                 if node.is_none() {
-                    let msg = self.cw_tree_not_code(code);
-                    self.cw_tree_rest(LastKeyed::NotCode, &msg, true);
-                    return true;
+                    return (LastKeyed::NotCode, self.cw_tree_not_code(code), true);
                 }
                 Some(code)
             }
@@ -839,16 +914,12 @@ impl App {
                     .as_ref()
                     .map(|t| self.cw_tree_node_line(t, code, false))
                     .unwrap_or_default();
-                self.cw_tree_rest(LastKeyed::Node(code), &line, false);
+                (LastKeyed::Node(code), line, false)
             }
-            None => {
-                // Not in the table: never given by the decoder, said all
-                // the same, so nothing keyed is lost.
-                let msg = self.msg("cw-tree-name-not-code");
-                self.cw_tree_rest(LastKeyed::NotCode, &msg, true);
-            }
+            // Not in the table: never given by the decoder, said all the
+            // same, so nothing keyed is lost.
+            None => (LastKeyed::NotCode, self.msg("cw-tree-name-not-code"), true),
         }
-        true
     }
 
     /// The rest: `last` is remembered, the place goes to the start, and
@@ -857,12 +928,23 @@ impl App {
     /// off." follows it, and in both modes.
     fn cw_tree_rest(&mut self, last: LastKeyed, said: &str, always: bool) {
         let ending = !self.cw_keying_active();
+        let mut again = false;
         if let Some(t) = self.cw_tree.as_mut() {
             t.last = Some(last);
             t.at = Code::EMPTY;
             t.stale = Some(ROW_PLACE);
+            t.path = None;
+            again = std::mem::replace(&mut t.rest_unshown, true);
         }
-        let app_says = !self.cw_tree_rows_read_now();
+        // With the rows read by a screen reader, a rest that leaves row 1
+        // as it reads (the same character keyed again), or a second rest
+        // before the rows are shown, would be heard from no one.
+        let row1 = self
+            .cw_tree
+            .as_ref()
+            .map(|t| self.cw_tree_place_line(t))
+            .unwrap_or_default();
+        let app_says = !self.cw_tree_rows_read_now() || again || self.cw_tree_row1_unchanged(&row1);
         if ending {
             self.tell(said);
             self.wake.wake();
@@ -871,26 +953,52 @@ impl App {
         }
     }
 
+    /// The tree is gone: its state is dropped, keying stops sending paths,
+    /// and practice's engine is let go unless a round uses it; one still
+    /// starting is let go when it comes.
+    fn cw_tree_let_go(&mut self) {
+        self.cw_tree = None;
+        self.cw_keying_paths(false);
+        if !self.cw_practice_running() {
+            self.stop_practice_sending();
+            self.release_practice_engine();
+            self.cw_tree_engine_owed = self.cw_practice_pending();
+        }
+    }
+
     /// The path so far, from the keying thread; `None` when it ended. Each
     /// new path is the place, and its step is said in one word when no
     /// sidetone sounds and the app core announces.
     pub(crate) fn cw_tree_path(&mut self, path: Option<Code>) {
         if self.cw_tree_live().is_none() {
+            // Closing: the character under way ended with no value.
+            if let Some(t) = self.cw_tree.as_mut() {
+                t.path = path;
+                if path.is_none() && t.closing {
+                    self.cw_tree_let_go();
+                }
+            }
             return;
         }
-        let Some(p) = path else {
-            return;
-        };
-        let place = CwTreeState::placed(p);
         let Some(t) = self.cw_tree.as_mut() else {
             return;
         };
-        if t.at == place {
+        let before = std::mem::replace(&mut t.path, path);
+        let Some(p) = path else {
+            return;
+        };
+        if before == Some(p) {
             return;
         }
-        t.at = place;
-        t.stale = Some(ROW_PLACE);
-        if !self.cw_tree_rows_read_now() && !self.cw_keying_has_sidetone() {
+        // Past the tree's depth (eight dits and more are shown at HH) the
+        // place stays where it is, but each step is still said.
+        let place = CwTreeState::placed(p);
+        if t.at != place {
+            t.at = place;
+            t.stale = Some(ROW_PLACE);
+        }
+        let shown = place == p;
+        if (!self.cw_tree_rows_read_now() || !shown) && !self.cw_keying_has_sidetone() {
             let dah = p.is_dah(p.elements().saturating_sub(1));
             let msg = self.msg(if dah { "cw-tree-dah" } else { "cw-tree-dit" });
             self.announce(&msg, Priority::Assertive);
@@ -901,16 +1009,32 @@ impl App {
     /// send paths, waits for practice's engine, keeps row 6 true, and
     /// shows the rows again when a keyed change left them stale.
     pub(crate) fn cw_tree_tick(&mut self, now: Instant) -> Vec<Effect> {
-        if self.cw_tree.is_none() {
+        if self.cw_tree_engine_owed && !self.cw_practice_pending() {
+            // The engine that was starting when the tree closed has come
+            // (or failed): the tree does not keep it.
+            self.cw_tree_engine_owed = false;
+            if !self.cw_practice_running() {
+                self.release_practice_engine();
+            }
+        }
+        let Some(t) = self.cw_tree.as_mut() else {
+            return Vec::new();
+        };
+        if t.closing {
+            // Keying turned off sends no more paths: nothing is under way.
+            if !self.cw_keying_active() {
+                self.cw_tree_let_go();
+            }
             return Vec::new();
         }
-        if self.cw_tree_live().is_none() {
-            // The list closed or was replaced.
-            self.cw_tree = None;
-            self.cw_keying_paths(false);
-            if !self.cw_practice_running() {
-                self.stop_practice_sending();
-                self.release_practice_engine();
+        if self.list != Some(ListKind::CwTree) || self.list_model.is_none() {
+            // The list closed or was replaced. A character under way is
+            // still the tree's: it is kept until that character ends.
+            if t.path.is_some() {
+                t.closing = true;
+                t.stale = None;
+            } else {
+                self.cw_tree_let_go();
             }
             return Vec::new();
         }

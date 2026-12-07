@@ -5,6 +5,7 @@
 //! device, so no sidetone starts and nothing is played; the CW engine for
 //! sound is a recording double.
 
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use textweaver_app::a11y::{LogAnnouncer, Priority, Shared};
@@ -1052,19 +1053,18 @@ fn a_keyboard_move_asks_for_its_code_and_a_keyed_one_does_not() {
     // A new move stops the one before; the last is what is sent.
     key(&mut app, ListKey::Char(']'));
     assert_eq!(app.cw_tree_sounded(), ["K", "Y"]);
-    app.tick(Instant::now() + ms(10_000));
-    // The engine's double records on its own thread.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while sent.texts().is_empty() && Instant::now() < deadline {
-        std::thread::sleep(ms(10));
-    }
-    assert_eq!(sent.texts(), ["Y"]);
+    let t0 = Instant::now();
+    app.tick(t0 + ms(10_000));
     // A keyed character is not sounded again.
     key(&mut app, ListKey::Home);
-    let t0 = Instant::now() + ms(20_000);
-    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-", t0);
+    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.-", t0 + ms(20_000));
     rest(&mut app, end);
     assert_eq!(app.cw_tree_sounded(), ["K", "Y"]);
+    // The engine's double records on its own thread. Dropping the app
+    // shuts the engine down and joins that thread after everything sent
+    // before, so the record is complete with no clock and no wait.
+    drop(app);
+    assert_eq!(sent.texts(), ["Y"]);
 }
 
 #[test]
@@ -1099,6 +1099,269 @@ fn no_engine_is_said_once_after_five_seconds() {
     app.tick(t0 + ms(9000));
     assert_eq!(no_tone(&said), 1, "once");
     drop(tx);
+}
+
+/// A starter for practice's engine that answers only when told, with a
+/// waker that tells the test when practice's starting thread has sent the
+/// answer: the edge cases below need no clock.
+struct HeldStarter {
+    go: mpsc::Sender<()>,
+    sent: mpsc::Receiver<()>,
+}
+
+impl HeldStarter {
+    fn new(app: &mut App) -> Self {
+        let (go, wait) = mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        app.set_speech_starter(Arc::new(move |_s| {
+            let _ = wait.lock().map(|w| w.recv());
+            let id = textweaver_app::engines::cw::BACKEND_ID;
+            let (speech, _) = recording_service_with(id, Caps::RAW_TEXT).unwrap();
+            (speech, id.into(), Vec::new())
+        }));
+        let (tell, sent) = mpsc::channel();
+        app.set_waker(Some(Arc::new(move || {
+            // Only the wake from practice's starting thread, which comes
+            // after its answer is sent.
+            if std::thread::current().name() == Some("textweaver-cw-practice") {
+                let _ = tell.send(());
+            }
+        })));
+        Self { go, sent }
+    }
+
+    /// Lets the starter answer, and returns once the answer is sent.
+    fn answer(&self) {
+        self.go.send(()).unwrap();
+        self.sent.recv().unwrap();
+    }
+}
+
+#[test]
+fn an_engine_arriving_at_the_five_second_edge_is_not_called_missing() {
+    let mut s = quiet();
+    s.speech.cw.tree_sound = true;
+    let (mut app, said) = rig_with(s, false);
+    let starter = HeldStarter::new(&mut app);
+    open(&mut app);
+    let t0 = Instant::now();
+    app.tick(t0);
+    app.tick(t0 + ms(4900));
+    // The engine answers between the last tick and the one at five
+    // seconds: that tick picks it up, and the tree must not say it is
+    // missing first.
+    starter.answer();
+    app.tick(t0 + ms(5000));
+    assert!(
+        texts(&said).iter().all(|t| !t.starts_with("No tone")),
+        "{:?}",
+        texts(&said)
+    );
+    key(&mut app, ListKey::Char('k'));
+    assert_eq!(app.cw_tree_sounded(), ["K"], "the tree sounds");
+}
+
+#[test]
+fn an_engine_still_starting_at_close_is_let_go_when_it_comes() {
+    let mut s = quiet();
+    s.speech.cw.tree_sound = true;
+    let (mut app, _said) = rig_with(s, false);
+    let starter = HeldStarter::new(&mut app);
+    open(&mut app);
+    let t0 = Instant::now();
+    app.tick(t0);
+    key(&mut app, ListKey::Escape);
+    app.tick(t0 + ms(100));
+    assert!(app.cw_tree_view().is_none(), "closed");
+    // The engine comes after the close.
+    starter.answer();
+    app.tick(t0 + ms(200));
+    // Opening again finds no engine ready, so a move is said and not
+    // sounded: the one that came was let go, not kept.
+    open(&mut app);
+    key(&mut app, ListKey::Char('k'));
+    assert!(
+        app.cw_tree_sounded().is_empty(),
+        "the late engine was kept: {:?}",
+        app.cw_tree_sounded()
+    );
+    drop(starter);
+}
+
+#[test]
+fn every_keyed_step_past_the_trees_depth_is_said() {
+    let (mut app, said) = rig();
+    keying_on(&mut app);
+    open(&mut app);
+    app.tick(Instant::now());
+    clear(&said);
+    // Ten dits: the tree is eight deep, and the ninth and tenth steps
+    // have no node of their own.
+    let (end, _) = hand_key(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        "..........",
+        Instant::now(),
+    );
+    let dits = texts(&said).iter().filter(|t| *t == "dit").count();
+    assert_eq!(dits, 10, "{:?}", texts(&said));
+    rest(&mut app, end);
+}
+
+#[test]
+fn a_character_keyed_across_the_close_is_said_once_and_goes_nowhere() {
+    let (mut app, said) = rig_with(quiet(), true);
+    keying_on(&mut app);
+    let text = |app: &App| {
+        app.edit_session()
+            .unwrap()
+            .editor()
+            .unwrap()
+            .text()
+            .to_string()
+    };
+    let before = text(&app);
+    open(&mut app);
+    app.tick(Instant::now());
+    // Two tones of K's three, the tree closed, then the third tone.
+    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, "-.", Instant::now());
+    key(&mut app, ListKey::Escape);
+    clear(&said);
+    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, "-", end + ms(U));
+    assert!(app.cw_tree_view().is_none(), "closed");
+    rest(&mut app, end);
+    let k = texts(&said)
+        .iter()
+        .filter(|t| t.starts_with("K. dah dit dah"))
+        .count();
+    assert_eq!(k, 1, "said once: {:?}", texts(&said));
+    assert_eq!(text(&app), before, "nothing typed");
+    assert!(texts(&said).iter().all(|t| !t.contains("not typed")));
+    // The next character is the document's again.
+    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, ".", end + ms(10_000));
+    rest(&mut app, end);
+    assert_ne!(text(&app), before, "keying types again after the tree");
+}
+
+#[test]
+fn rows_read_a_change_that_leaves_row_1_the_same_is_said_by_the_app() {
+    let (mut app, said) = rig();
+    // As the window sets them: its own list reads the focused row.
+    app.set_announce_list_focus(false);
+    app.set_cw_tree_rows_read(true);
+    keying_on(&mut app);
+    open(&mut app);
+    app.tick(Instant::now());
+    // K typed twice: the second leaves row 1 as it was.
+    key(&mut app, ListKey::Char('k'));
+    clear(&said);
+    key(&mut app, ListKey::Char('k'));
+    assert_eq!(texts(&said), ["K. dah dit dah."]);
+    // A click on the node already the place.
+    clear(&said);
+    let _ = app.cw_tree_do(CwTreeMove::To(code("-.-")));
+    assert_eq!(texts(&said), ["K. dah dit dah."]);
+    // Home at the start.
+    key(&mut app, ListKey::Home);
+    clear(&said);
+    key(&mut app, ListKey::Home);
+    let t = texts(&said);
+    assert_eq!(t.len(), 1, "{t:?}");
+    assert!(t[0].starts_with("1 of 6, Start"), "{t:?}");
+    assert!(t[0].chars().count() <= 40, "{t:?}");
+}
+
+#[test]
+fn rows_read_e_keyed_twice_in_one_tick_is_said() {
+    let (mut app, said) = rig();
+    app.set_announce_list_focus(false);
+    app.set_cw_tree_rows_read(true);
+    keying_on(&mut app);
+    open(&mut app);
+    let t0 = Instant::now();
+    app.tick(t0);
+    clear(&said);
+    // E, a character gap, E, and only then a tick: both are decoded in it,
+    // and the second leaves row 1 as the first left it.
+    let at = t0 + ms(100);
+    press(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, at);
+    press(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        at + ms(U),
+    );
+    press(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Press,
+        at + ms(4 * U),
+    );
+    press(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        at + ms(5 * U),
+    );
+    rest(&mut app, at + ms(5 * U));
+    assert_eq!(row1(&app), "Start. Last keyed: E.");
+    let e = texts(&said).iter().filter(|t| *t == "E. dit.").count();
+    assert_eq!(e, 1, "{:?}", texts(&said));
+    // A third E, after row 1 was shown, its tone and its end in one tick:
+    // row 1 never shows "E. dit." and is left as it was.
+    clear(&said);
+    let at = at + ms(10_000);
+    press(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, at);
+    press(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        at + ms(U),
+    );
+    rest(&mut app, at + ms(U));
+    assert_eq!(row1(&app), "Start. Last keyed: E.");
+    assert_eq!(texts(&said), ["E. dit."]);
+}
+
+#[test]
+fn home_says_the_place_within_40_characters() {
+    let (mut app, said) = rig();
+    keying_on(&mut app);
+    open(&mut app);
+    app.tick(Instant::now());
+    // A long last keyed name: the command palette's code.
+    let (end, _) = hand_key(&mut app, KeyName::CONTROL_LEFT, "-..---", Instant::now());
+    rest(&mut app, end);
+    let start = row1(&app);
+    assert!(start.chars().count() + "1 of 6, ".len() > 40, "{start:?}");
+    key(&mut app, ListKey::Char('k'));
+    clear(&said);
+    key(&mut app, ListKey::Home);
+    let t = texts(&said);
+    assert_eq!(t.len(), 1, "{t:?}");
+    assert!(t[0].starts_with("1 of 6, Start"), "{t:?}");
+    assert!(t[0].chars().count() <= 40, "{t:?}");
+}
+
+#[test]
+fn a_branch_from_an_empty_node_names_it_by_its_code() {
+    let (mut app, _said) = rig();
+    open(&mut app);
+    // The empty node of seven dits hangs from the empty node of six,
+    // named by its code.
+    assert_eq!(
+        app.cw_tree_branch(code(".......")),
+        "Dit branch from dit dit dit dit dit dit."
+    );
+    assert_eq!(
+        app.cw_tree_branch(code("...---.")),
+        "Dit branch from dit dit dit dah dah dah."
+    );
+    // HH's parent, seven dits: its code would not fit 40 cells.
+    assert_eq!(
+        app.cw_tree_branch(code("........")),
+        "Dit branch from empty."
+    );
 }
 
 #[test]
