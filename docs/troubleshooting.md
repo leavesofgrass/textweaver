@@ -405,7 +405,27 @@ When no place takes what you key, textweaver says it as the word keyed and "not 
 2. If Where CW keying types is set to document, keyed text goes nowhere else; set it to everywhere.
 3. A yes answer is never keyed: at a yes or no question key N for no, and press Y on the keyboard.
 4. In Replace with, Live source and Check-in, the Enter code is refused with "Enter needs the keyboard here." Press Enter on the keyboard.
-5. A practice answer ("Type what you heard") takes text only.
+5. A practice answer ("Type what you heard" or "Key what is shown") takes text only: the Enter, Escape and palette codes do nothing there, and textweaver says "Enter and Escape codes are off here. Rest the key, or press Enter."
+
+### Practice stops with "its prompt closed"
+
+textweaver says "Practice stopped: its prompt closed." when the prompt of a practice round is no longer the one in front of you. The round ends at once, and keying that practice turned on is turned off again.
+
+1. Something took the place of the prompt: another prompt, the command palette, or a list. Start the round again, and leave the prompt alone until the round ends. Escape stops a round on purpose and says "Practice stopped."
+2. The command that turns keying on (Alt+Shift+F11) leaves the practice prompt during a copying round. Turn keying on before you start a copying round. A sending round turns keying on for itself.
+3. Your progress up to that point is kept, as far as the groups you had answered: the record of how each character went is saved, and the round's score and your Koch lesson are not. See [Progress](cw.md#progress).
+
+Two other lines end a sending round: "Practice stopped: CW keying went off." when keying turned off during the round, and "Practice stopped: nothing keyed for 5 minutes." when the key was left alone.
+
+### No tone for the tree
+
+The Morse code tree says "No tone for the tree. Words only." when it has no CW engine to sound the codes with, or when the engine did not start within 5 seconds. The tree still works, in words. It says this once each time it opens.
+
+1. Check that CW sound is on: Sound the code in the code tree, in Settings under Morse practice, is on by default. With it off the tree says nothing about tones.
+2. The tones need a sound device that textweaver can open. Check the Output device in Voice and speech, as for [No sidetone after the sound device changes](#no-sidetone-after-the-sound-device-changes).
+3. Close the tree and open it again. Each opening tries to start the CW engine that practice uses, when CW is not already your speech engine.
+4. If your sound device is slow to open, wait a few seconds after opening before moving. A move made while the engine is still starting is said and not sounded.
+5. Moves made with the Morse key are never sounded by the tree, since your own sidetone sounds them.
 
 ### The Braille view is empty or uncontracted
 
