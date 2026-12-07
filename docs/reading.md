@@ -545,7 +545,7 @@ The stop words the method leaves out ("the", "and", "of") are English. Documents
 
 A Word document (and an OpenDocument or RTF file) can carry tracked changes, the edits a reviewer made with Track Changes on, and comments. textweaver reads the final text by default; `[reading] revisions` in the settings chooses whether the changes are also said in place ("(inserted by Ada Example: renal)").
 
-**The changes list.** Press **Ctrl+Shift+J** in the graphical version or **Alt+A** in the terminal reader, or choose **Changes and comments** from the Bookmarks menu or the command palette. Every change and every comment thread is one row, in document order, with what it is first:
+**The changes list.** Press **Ctrl+Shift+J** in the graphical version or **Alt+A** in the terminal reader, or choose **Changes and comments** from the Bookmarks and notes menu (under Reading) or the command palette. Every change and every comment thread is one row, in document order, with what it is first:
 
 - "Inserted: 'renal', by Ada Example, Tuesday, March 3, 2026"
 - "Deleted: 'rarely', by Bo Example, date not recorded"
@@ -562,11 +562,11 @@ The date is the one the document gives, said in full. When the document gives no
 - On a comment: **F2** replies, **Space** resolves it or opens it again, **Delete** deletes it and its replies (after a y or n question).
 - **N** adds a comment to the selection, or to the sentence at the cursor.
 
-To accept or reject every change at once, use **Accept all changes** or **Reject all changes** from the Bookmarks menu or the palette. Each asks once before it acts ("Accept all 12 changes? y or n"), as Replace all does, because a whole review is a large thing to undo; press **n** and nothing changes. **Add comment** adds a comment without opening the list.
+To accept or reject every change at once, use **Accept all changes** or **Reject all changes** from the Bookmarks and notes menu or the palette. Each asks once before it acts ("Accept all 12 changes? y or n"), as Replace all does, because a whole review is a large thing to undo; press **n** and nothing changes. **Add comment** adds a comment without opening the list.
 
 Accepting an insertion keeps its text; rejecting it removes the text. Accepting a deletion removes the text; rejecting it puts the text back. The document you are reading changes at once, so reading, search, and the study tools see the result. Comments are notes too: a reply, a resolve, or a delete shows in the notes list as well. Replies and new comments carry the name in `[authoring] author` and the date from the clock. The setting is empty until you fill it, and textweaver never takes a name from your computer or your account; while it is empty, what you add is signed "textweaver". (Settings files that still have the older `[editing] author` keep their name: it is read as `[authoring] author`.)
 
-**Saving to the Word file.** Accepting and rejecting change the document you are reading, not the file. To write your decisions into the Word file itself, choose **Save changes to the Word file** from the Bookmarks menu or the command palette. textweaver then edits the original `.docx` in place rather than writing a new one, so its styles, numbering, headers, and everything else textweaver does not read stay exactly as Word left them. Accepted insertions and rejected deletions become ordinary text; accepted deletions and rejected insertions disappear; and formatting changes and deleted paragraph breaks, which the list does not show, follow your decisions once every change has been decided the same way. Replies, resolved marks, deleted threads, and new comments go into the file's comments, where Word shows them as a thread.
+**Saving to the Word file.** Accepting and rejecting change the document you are reading, not the file. To write your decisions into the Word file itself, choose **Save changes to the Word file** from the Bookmarks and notes menu or the command palette. textweaver then edits the original `.docx` in place rather than writing a new one, so its styles, numbering, headers, and everything else textweaver does not read stay exactly as Word left them. Accepted insertions and rejected deletions become ordinary text; accepted deletions and rejected insertions disappear; and formatting changes and deleted paragraph breaks, which the list does not show, follow your decisions once every change has been decided the same way. Replies, resolved marks, deleted threads, and new comments go into the file's comments, where Word shows them as a thread.
 
 Before the first save, textweaver keeps a copy of the original beside it, named so that it says what it is: `report.docx` is copied to `report-original.docx` (or `report-original-2.docx`, if that name is taken). You hear "Saved the changes in report.docx. The original is kept as report-original.docx." Later saves in the same session write only the file. Saving works for `.docx` files; an OpenDocument or RTF file's changes appear in the list and can be decided, and export writes the result in another format. Open the saved file in Word to confirm the result: the Review tab should show no tracked changes once every change has been decided.
 
@@ -753,7 +753,7 @@ Press **F10** to open the menus: File, Edit, View, Reading, Speech, Tools, and H
 
 Some terminal programs keep F10 for themselves; then type `menu` in the command palette.
 
-File, Recent documents lists the last documents you opened, with your place in each ("essay.md, 43 percent"); the digits 1 to 8 choose them. File, Settings has the settings screen, Colors, Profiles, and Export settings and Import settings.
+File, Recent documents lists the last documents you opened, with your place in each ("essay.md, 43 percent"); the digits 1 to 8 choose them. File, Settings has the settings screen, Profiles, and Export settings and Import settings. The colors are under View, Colors.
 
 ## What does this key do: Shift+F1
 
