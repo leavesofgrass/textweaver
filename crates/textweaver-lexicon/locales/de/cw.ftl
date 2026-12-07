@@ -37,12 +37,354 @@ cw-char-question = Fragezeichen
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = CW-Morsegeben ein. Morsecode geben, um an der Cursorposition zu schreiben.
+cw-keying-on = CW-Morsegeben ein. Morsecode geben, um zu schreiben.
 cw-keying-off = CW-Morsegeben aus.
 cw-keying-listening = CW-Morsegeben: hört auf { $name }.
-cw-keying-midi-not-in-build = MIDI ist in dieser Version von { -brand } nicht enthalten. Tastatur-Adapter funktionieren in der { -brand }-App.
+cw-keying-midi-failed = Kann { $name } nicht öffnen: { $error }. Nach { $seconds } Sekunden beendet. Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+cw-keying-no-midi = Keine MIDI-Eingänge. Das Morsegeben hört zu, sobald einer angeschlossen ist.
+cw-keying-midi-not-in-build = MIDI ist in dieser Version von { -brand } nicht enthalten.
 cw-keying-no-sidetone = Kein Mithörton: { $error } Das Morsegeben geht ohne ihn weiter; nutzen Sie den Mithörton des Adapters oder Funkgeräts.
 cw-keying-unknown = Kein Morsezeichen.
 cw-keying-erased = Irrungszeichen: { $text } gelöscht.
 cw-keying-nothing-erased = Irrungszeichen: nichts Gegebenes zu löschen.
+cw-keying-nothing-to-backspace = Rücktaste: nichts Gegebenes zu löschen.
 cw-keying-rsvp-on = RSVP zeigt die gegebenen Wörter.
+
+## Beta 7: the MIDI input keying listens to, chosen in Settings or found
+## by itself. $name is an input's name (or the name saved for it), $seconds
+## the limit in seconds, $error the system's words, $count a number of
+## inputs.
+cw-midi-waiting = Nicht verbunden: { $name }. Das Morsegeben nutzt ihn, sobald er verbunden ist.
+cw-midi-left = Getrennt: { $name }. Das Morsegeben nutzt ihn wieder, sobald er zurück ist.
+cw-midi-slow = Noch keine Antwort von { $name }. Es wird bis zu { $seconds } Sekunden gewartet.
+cw-midi-retrying = Noch nicht zu öffnen: { $name }. Es wird insgesamt bis zu { $seconds } Sekunden versucht.
+cw-midi-no-answer = Warten auf { $name } beendet: keine Antwort in { $seconds } Sekunden. Prüfen Sie, ob das Gerät eingeschaltet und in Reichweite ist. Das Morsegeben hört zu, falls es antwortet.
+cw-midi-will-not-open = Kann { $name } nicht öffnen. Das Gerät ist aufgelistet, doch das System öffnet es nicht. Nach { $seconds } Sekunden beendet. Prüfen Sie, ob es eingeschaltet und in Reichweite ist, oder stecken Sie es ab und wieder an. Dann Morsegeben aus- und wieder einschalten.
+cw-midi-skipped = Nicht geöffnet: { $name }, nach { $seconds } Sekunden. Ist es Ihr Tastenadapter, wählen Sie ihn in den Einstellungen unter Morsecode.
+cw-midi-ambiguous = { $count } MIDI-Eingänge passen zu { $name }. Wählen Sie einen in den Einstellungen unter Morsecode.
+cw-midi-narrowed = Tastenadapter verbunden. Andere MIDI-Eingänge geschlossen: { $count }.
+cw-midi-list-failed = Kann die MIDI-Eingänge nicht auflisten: { $error }. Neuer Versuch, { $seconds } Sekunden lang.
+cw-midi-list-no-answer = Keine Antwort beim Auflisten der MIDI-Eingänge. Neuer Versuch, { $seconds } Sekunden lang.
+cw-midi-list-gave-up = Die MIDI-Eingänge lassen sich nicht auflisten: { $error }. Nach { $seconds } Sekunden beendet. Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+cw-midi-list-gave-up-no-answer = Die MIDI-Eingänge lassen sich nicht auflisten: keine Antwort in { $seconds } Sekunden. Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+cw-midi-no-thread = MIDI-Morsegeben konnte nicht starten: { $error }. Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+# A label in the settings list: an input saved but not connected now.
+cw-midi-choice-not-connected = nicht verbunden, { $name }
+# A label in the settings list: one of several inputs that share a name.
+cw-midi-choice-numbered = { $name }, { $n } von { $count }
+
+## Beta 7: the keying sidetone follows the sound device. $seconds is how
+## long it tries to open the device again, in all.
+cw-sidetone-restarted = Mithörton neu gestartet: Gerät gewechselt.
+cw-sidetone-silent = Mithörton stumm: Audiogerät nicht bereit. Das Morsegeben schreibt weiter. Es wird { $seconds } Sekunden lang versucht.
+cw-sidetone-back = Mithörton wieder da.
+cw-sidetone-gave-up = Mithörton aus: Audiogerät nach { $seconds } Sekunden nicht bereit. Das Morsegeben schreibt weiter. Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+
+## Beta 7: what keys Morse code (keyboard keys, mouse buttons, MIDI).
+## $error is the system's words, $seconds a time limit, $name a key name
+## such as KeyZ, $source one of the cw-source-kind-* words.
+cw-source-keying-failed = CW-Morsegeben kann nicht starten: { $error } Morsegeben aus- und wieder einschalten, um es erneut zu versuchen.
+cw-source-held = { $source } gestoppt: { $seconds } Sekunden gehalten.
+cw-source-kind-keys = Tastaturtaste
+cw-source-kind-mouse = Maustaste
+cw-source-kind-midi = MIDI-Taste
+cw-source-kind-controller = Controller-Taste
+cw-source-kind-serial = Serielle Taste
+cw-keys-unknown = Morsetaste unbekannt: { $name }. Verwenden Sie einen Namen wie KeyZ oder Space.
+cw-keys-refused = Morsetaste abgelehnt: { $name }. Diese Taste wird für etwas anderes gebraucht.
+cw-keys-shared = Morsetaste doppelt gewählt: { $name }. Sie gibt das erste von Punkt, Strich, Handtaste.
+cw-keys-terminal-unproven = Terminaltasten noch nicht geprüft. Eine Morsetaste drücken, um sie zu prüfen.
+cw-keys-terminal-all = Tastaturtasten können in diesem Terminal Morsecode geben.
+cw-keys-terminal-none = Tasten können hier nicht geben: Dieses Terminal meldet kein Loslassen von Tasten. Nutzen Sie Maustasten oder eine MIDI-Taste.
+cw-keys-terminal-control = Strg-Tasten können in einem Terminal nicht geben. Wählen Sie in den Einstellungen die Klammertasten.
+# The words of the settings row "Keying now", joined by a comma and a space.
+cw-source-now-off = aus
+cw-source-now-none = keine Taste
+cw-keys-now-control-brackets = Strg, Klammern
+cw-keys-now-control = Strg
+cw-keys-now-brackets = Klammern
+cw-keys-now-custom = eigene Tasten
+# $keys is one of the cw-keys-now-* words.
+cw-keys-now-unproven = { $keys } nicht geprüft
+cw-mouse-now = Maus
+# Mouse keying is set, but this app does not yet hand mouse buttons to keying.
+cw-mouse-now-not-routed = Maus kann hier noch nicht geben
+cw-mouse-not-routed = Die Maus kann in dieser App noch nicht geben. Geben Sie mit der Tastatur oder einer MIDI-Taste.
+cw-mouse-on = Maus-Morsegeben ein. Linke Taste Punkt, rechte Strich, mittlere Handtaste.
+cw-mouse-on-swapped = Maus-Morsegeben ein. Rechte Taste Punkt, linke Strich, mittlere Handtaste.
+cw-mouse-set = Maus-Morsegeben ist eingestellt. Es startet mit dem CW-Morsegeben.
+cw-mouse-off = Maus-Morsegeben aus. Die Maus funktioniert wie gewohnt.
+# Said in the terminal reader each time it captures the mouse for keying.
+cw-mouse-terminal-captured = Klicks und das Mausrad gehen jetzt ans Morsegeben. Auch Klicks eines Screenreaders geben, und das Mausrad scrollt nicht.
+cw-mouse-terminal-failed = Maus-Morsegeben scheitert in diesem Terminal: { $error } Geben Sie mit einer MIDI-Taste oder den Klammertasten.
+
+## Beta 7: the keyer, said when keying turns on. $keyer is a keyer's name,
+## as the settings list shows it.
+cw-keyer-status = Keyer: { $keyer }, { $wpm } Wörter pro Minute.
+cw-keyer-status-straight = Keyer: Handtaste.
+cw-decoder-spaces-off = Automatische Leerzeichen sind aus.
+
+## Beta 7: where keyed Morse code is typed, and the codes for editing.
+## $key and $palette are key names, $char a character, $name and $other
+## cw-code-name-* words, $pair a pair of Shift signs.
+cw-typing-nowhere = Hier nimmt nichts gegebenen Text an.
+cw-typing-nowhere-hint = Schalten Sie den Bearbeitungsmodus mit { $key } ein. Oder öffnen Sie die Befehlspalette mit { $palette }.
+cw-typing-secret = Gegebener Text nicht übernommen: geheimes Feld. Tippen Sie es auf der Tastatur.
+## $text is what was keyed and not typed, said at the end of the word.
+cw-typing-not-typed = { $text } nicht geschrieben.
+cw-typing-code-unused = Code für { $name } hier nicht verwendet.
+cw-typing-document-only = Das Morsegeben schreibt nur im Dokument. Die Einstellung heißt Wohin das CW-Morsegeben schreibt.
+cw-typing-enter-keyboard = Die Eingabetaste braucht hier die Tastatur.
+cw-typing-close-first = Schließen Sie dies zuerst, öffnen Sie dann die Palette.
+cw-typing-yes-keyboard = Ja braucht hier die Tastatur. Für nein N geben.
+cw-typing-text-only = Eingabe- und Escape-Code sind hier aus. Taste ruhen lassen oder die Eingabetaste drücken.
+# Not said: it ends the keyed line while Shift waits.
+cw-code-shift-mark = <umschalt>
+cw-code-no-pair = Kein Umschalt-Zeichen für { $char }
+cw-code-taken = Code für { $name } nicht verwendet: Er ist ein Morsezeichen.
+cw-code-twice = Code für { $name } nicht verwendet: { $other } hat denselben Code.
+cw-code-bad-pair = Umschalt-Paar { $pair } nicht verwendet: Ein Paar ist das gegebene Zeichen, dann das geschriebene.
+cw-code-name-shift = Umschalt
+cw-code-name-backspace = Rücktaste
+cw-code-name-enter = Eingabetaste
+cw-code-name-space = Leertaste
+cw-code-name-escape = Escape
+cw-code-name-palette = Befehlspalette
+
+## Beta 7: practice by sending, call signs, document words, and the record
+## of misses. $text is a group, $n and $groups numbers, $sent, $typed and
+## $keyed characters, $chars a list of characters, $file a file name.
+cw-practice-mode-send = Geben üben: das Gezeigte geben.
+cw-practice-mode-copy = Mitschreiben üben: das Gehörte tippen.
+cw-practice-sending = Wird gesendet.
+cw-practice-keying-on = CW-Morsegeben ist für diese Runde an.
+cw-practice-send = Geben: { $text }. Gruppe { $n } von { $groups }.
+cw-practice-send-again = Noch einmal. Geben: { $text }. Gruppe { $n } von { $groups }.
+cw-practice-send-score = { $correct } von { $total }. Fehler: { $missed }. Gegeben: { $keyed }.
+cw-practice-send-wrong = { $sent } gegeben als { $typed }
+cw-practice-send-missing = { $sent } nicht gegeben
+cw-practice-send-waiting = Noch nichts gegeben. Geben Sie die Gruppe, oder beenden Sie mit Escape.
+cw-practice-keying-lost = Übung beendet: CW-Morsegeben ging aus.
+cw-practice-no-keying = Geben üben konnte nicht starten: CW-Morsegeben ging nicht an. Starten Sie neu, wenn die Taste bereit ist.
+cw-practice-callsigns-start =
+    { $groups ->
+        [one] Rufzeichen, 1 Gruppe.
+       *[other] Rufzeichen, { $groups } Gruppen.
+    }
+cw-practice-document-start =
+    { $groups ->
+        [one] Wörter aus dem Dokument, 1 Gruppe.
+       *[other] Wörter aus dem Dokument, { $groups } Gruppen.
+    }
+cw-practice-selection-start =
+    { $groups ->
+        [one] Ausgewählte Wörter, 1 Gruppe.
+       *[other] Ausgewählte Wörter, { $groups } Gruppen.
+    }
+cw-practice-no-document = Kein Dokument geöffnet. Öffnen Sie eines und starten Sie diese Übung neu.
+cw-practice-few-words = Zu wenige Wörter zum Üben: { $count }, nötig sind { $needed }. Nur Wörter aus einfachen Buchstaben und Ziffern zählen.
+cw-practice-set-aside = Der Übungsfortschritt war beschädigt. Er beginnt neu, die alte Datei bleibt als { $file } erhalten.
+cw-practice-read-failed = Konnte den Übungsfortschritt nicht lesen: { $error } Die Übung dieser Sitzung wird nicht gespeichert.
+cw-practice-save-failed = Konnte den Übungsfortschritt nicht speichern: { $error } Beenden Sie eine weitere Runde, um es erneut zu versuchen.
+cw-practice-weak-copy = Beim Mitschreiben am häufigsten verfehlt: { $chars }.
+cw-practice-weak-send = Beim Geben am häufigsten verfehlt: { $chars }.
+cw-practice-prompt-closed = Übung beendet: Die Eingabe wurde geschlossen.
+cw-practice-idle = Übung beendet: { $minutes } Minuten nichts gegeben.
+cw-char-colon = Doppelpunkt
+cw-char-apostrophe = Apostroph
+cw-char-hyphen = Bindestrich
+cw-char-open-bracket = Klammer auf
+cw-char-close-bracket = Klammer zu
+cw-char-quote = Anführungszeichen
+cw-char-plus = Plus
+cw-char-at = At-Zeichen
+cw-char-exclamation = Ausrufezeichen
+cw-char-ampersand = Kaufmanns-Und
+cw-char-semicolon = Semikolon
+cw-char-underscore = Unterstrich
+cw-char-dollar = Dollarzeichen
+cw-char-prosign = Betriebszeichen
+
+## Beta 7: the Morse code tree. $count and $lesson are numbers, $name a
+## character's or place's name, $code a code in words (dah dit dah), $char
+## a typed character, $a and $b two names.
+cw-tree-title = Morsecode-Baum
+cw-tree-open = Morsecode-Baum, { $count } Codes.
+cw-tree-open-lesson = Morsecode-Baum, Lektion { $lesson }: { $count } gezeigt.
+cw-tree-keys-1 = Klammertasten: dit und dah. Pfeil links: zurück.
+cw-tree-keys-2 = Pos1: Start. Jedes Zeichen: finden.
+cw-tree-dit = dit
+cw-tree-dah = dah
+cw-tree-row-keying-off = Morsegeben: aus
+cw-tree-row-keying-on = Morsegeben: ein
+cw-tree-find-later = { $name } ist nicht in dieser Lektion.
+cw-tree-practice-running = Beenden Sie zuerst die Übung mit Escape.
+cw-tree-name-not-code = kein Code
+cw-tree-node = { $name }. { $code }.
+cw-tree-empty = Leer. { $code }.
+cw-tree-later = Nicht in dieser Lektion. { $code }.
+cw-tree-start = Start. Noch kein Code.
+cw-tree-start-last = Start. Zuletzt gegeben: { $name }.
+cw-tree-row-dit = Dit: { $name }
+cw-tree-row-dah = Dah: { $name }
+cw-tree-row-back = Zurück: { $name }
+cw-tree-row-no-dit = Dit: kein Zweig
+cw-tree-row-no-dah = Dah: kein Zweig
+cw-tree-row-no-back = Zurück: keiner, das ist der Start
+cw-tree-row-all = Zeigen: alle { $count } Codes
+cw-tree-row-lesson = Zeigen: Lektion { $lesson }, { $count } Zeichen
+cw-tree-name-empty = leer
+cw-tree-name-start = der Start
+cw-tree-name-later = nicht in dieser Lektion
+cw-tree-name-exclamation = Ausruf
+cw-tree-name-dollar = Dollar
+cw-tree-or = { $a } oder { $b }
+cw-tree-no-dit = Von hier kein dit.
+cw-tree-no-dah = Von hier kein dah.
+cw-tree-at-start = Schon am Start.
+cw-tree-no-code = Kein Morsecode für { $char }.
+cw-tree-not-code = Kein Code. { $code }.
+cw-tree-not-code-long = Kein Code. { $count } Elemente.
+cw-tree-all = Alle { $count } Codes gezeigt.
+cw-tree-lesson = Lektion { $lesson } von 40: { $count } Zeichen gezeigt.
+cw-tree-no-sound = Kein Ton für den Baum. Nur Wörter.
+cw-tree-legend = Gepunktete Linie: dit. Durchgezogene Linie: dah.
+cw-tree-drawing = Morsecode-Baum, Zeichnung
+cw-tree-branch-dit = Dit-Zweig von { $name }.
+cw-tree-branch-dah = Dah-Zweig von { $name }.
+
+## Beta 7: "Set up a Morse key" and "Choose a Morse key input". Each row
+## leads with what Enter does, and the device name comes last. $name is a
+## MIDI input's name, or "NAME, k of n" for inputs of one name; $what is
+## dit, dah, straight key or "note N".
+cw-setup-row-press = Morsetaste jetzt drücken
+cw-setup-row-wait = Warten: MIDI-Eingänge werden gelesen
+cw-setup-row-again = Eingabetaste: erneut zuhören
+cw-setup-row-uses = Eingabetaste nutzt: { $name }
+cw-setup-row-uses-heard = Eingabetaste nutzt, gehört { $what }: { $name }
+cw-setup-row-learns = Eingabetaste lernt { $what }: { $name }
+cw-setup-row-opening = Wird geöffnet, warten: { $name }
+cw-setup-row-tries = Eingabetaste versucht: { $name }
+cw-setup-row-tries-again = Eingabetaste versucht erneut: { $name }
+cw-setup-row-will-not = Lässt sich nicht öffnen: { $name }
+cw-setup-row-not-connected = Nicht verbunden: { $name }
+cw-setup-row-chosen = Gewählt. { $row }
+cw-setup-row-midi-none = Keine MIDI-Eingänge verbunden
+cw-setup-row-midi-unavailable = MIDI-Eingänge: hier nicht verfügbar
+cw-setup-row-midi-failed = MIDI-Eingänge nicht auflistbar
+cw-setup-row-keys = Tasten: { $keys }. Eingabetaste erklärt
+cw-setup-row-keys-unavailable = Tastaturtasten: hier nicht verfügbar
+cw-setup-row-keys-learn = Eingabetaste lernt Tasten, gehört { $key }
+cw-setup-row-keys-already = Schon eine Morsetaste: { $key }
+cw-setup-row-mouse-use = Eingabetaste nutzt die Maustasten
+cw-setup-row-mouse-on = Maustasten geben schon
+cw-setup-row-mouse-unavailable = Maustasten: hier nicht verfügbar
+cw-setup-row-automatic = Eingabetaste: automatischer MIDI-Eingang
+cw-setup-row-list = Eingabetaste: stattdessen aus Liste wählen
+cw-setup-row-close = Eingabetaste: diese Liste schließen
+cw-setup-learn-title = Punkt und Strich
+cw-setup-learn-dit-wait = Punkt: jetzt diese Seite drücken
+cw-setup-learn-dit = Punkt: { $what }
+cw-setup-learn-dah-first = Strich: erst die Punktseite drücken
+cw-setup-learn-dah-wait = Strich: drücken. Handtaste: Eingabetaste
+cw-setup-learn-dah = Strich: { $what }
+cw-setup-learn-save-none = Speichern: noch nichts gehört
+cw-setup-learn-save-straight = Eingabetaste: als Handtaste speichern
+cw-setup-learn-save-both = Eingabetaste: Punkt und Strich speichern
+# The learn step for a MIDI input: the input is saved too.
+cw-setup-learn-save-straight-input = Eingabetaste speichert Handtaste und Eingang: { $name }
+cw-setup-learn-save-both-input = Eingabetaste speichert Punkt, Strich, Eingang: { $name }
+cw-setup-learn-again = Eingabetaste: neu beginnen
+cw-setup-learn-back = Eingabetaste: zurück zu den Eingängen
+cw-setup-choose-find = Eingabetaste: meine Taste durch Drücken finden
+cw-setup-choose-off = Eingabetaste: kein MIDI-Eingang
+cw-setup-choose-input = Eingabetaste wählt: { $name }
+cw-setup-choose-chosen = Gewählt: { $what }
+cw-setup-choose-chosen-absent = Gewählt, nicht verbunden: { $name }
+cw-setup-choose-reading = MIDI-Eingänge werden gelesen
+cw-setup-choose-late = MIDI-Eingänge: noch keine Antwort
+cw-setup-choose-keys = Tasten: { $keys }. Eingabetaste ändert
+cw-setup-choose-mouse-on = Maustasten: an. Eingabetaste schaltet aus
+cw-setup-choose-mouse-off = Maustasten: aus. Eingabetaste schaltet ein
+## The chooser's "Chosen:" words for the two rows that name no input.
+cw-setup-what-automatic = automatischer MIDI-Eingang
+cw-setup-what-off = kein MIDI-Eingang
+## $ways is the ways offered here, joined with commas.
+cw-setup-intro = Morsetaste einrichten. Drücken Sie sie jetzt: { $ways }. Jeder Druck wird mit seiner Zeile genannt. Die Eingabetaste wirkt auf die fokussierte Zeile. Escape verlässt.
+cw-setup-way-midi = eine MIDI-Taste
+cw-setup-way-keys = eine Tastaturtaste
+cw-setup-way-mouse = eine Maustaste
+cw-setup-intro-none = Morsetaste einrichten. Hier ist keine Taste zu hören. Mit den Pfeiltasten zu einer Zeile, die Eingabetaste wirkt auf sie, Escape verlässt.
+cw-setup-paused = CW-Morsegeben pausiert, solange die Einrichtung offen ist.
+cw-setup-choose-intro = Morsetasten-Eingang wählen. Die Eingabetaste wirkt auf eine Zeile. Hier wird nichts geöffnet.
+cw-setup-learn-intro-midi = Punkt und Strich. Drücken Sie die Punktseite, dann die Strichseite. Nur eine Seite: Eingabetaste. Eingang: { $name }.
+cw-setup-learn-intro-keys = Punkt- und Strichtasten. Drücken Sie die Punkttaste, dann die Strichtaste. Nur eine Taste: Eingabetaste.
+cw-setup-how = Drücken Sie Ihre Morsetaste. Pfeile bewegen. Die Eingabetaste wirkt auf die fokussierte Zeile. Escape verlässt.
+cw-setup-learn-how = Drücken Sie die Punktseite, dann die Strichseite. Dann die Eingabetaste auf der Zeile Speichern.
+cw-setup-prompt-first = Schließen Sie zuerst die Eingabe.
+cw-setup-closed = Einrichtung geschlossen.
+cw-setup-choose-closed = Eingabeliste geschlossen.
+cw-setup-nothing-changed = Nichts geändert.
+cw-setup-keying-on-again = CW-Morsegeben ist wieder an.
+cw-setup-keying-off = CW-Morsegeben ist aus. { $key } schaltet es ein.
+cw-setup-keying-off-no-key = CW-Morsegeben ist aus. Der Befehl CW-Morsegeben schaltet es ein.
+cw-setup-keying-lost = CW-Morsegeben war an und konnte nicht neu starten. Es ist aus.
+cw-setup-ready = Bereit. Drücken Sie jetzt Ihre Morsetaste.
+cw-setup-not-opened-one = Ein Eingang nicht geöffnet. Die Eingabetaste auf seiner Zeile versucht es: { $name }.
+cw-setup-not-opened-many = Noch nicht geöffnet: { $count } Eingänge. Die Eingabetaste auf einer solchen Zeile versucht es.
+# $count is a number of seconds.
+cw-setup-no-list = Keine Liste der MIDI-Eingänge in { $count } Sekunden. Die anderen Zeilen funktionieren weiter.
+cw-setup-connected = Verbunden, Zeile { $row } von { $count }: { $name }.
+cw-setup-disconnected = Getrennt: { $name }.
+cw-setup-no-answer = Keine Antwort, kein Zuhören. Die Eingabetaste auf seiner Zeile versucht es erneut: { $name }.
+cw-setup-trying = Wird geöffnet, bis zu { $seconds } Sekunden: { $name }.
+cw-setup-still-opening = Wird noch geöffnet: { $name }.
+cw-setup-try-listening = Hört jetzt zu. Drücken Sie Ihre Taste: { $name }.
+cw-setup-try-no-answer = Keine Antwort in { $seconds } Sekunden. Ist es eingeschaltet? { $name }.
+cw-setup-try-busy = Ein anderer Eingang wird noch geöffnet. Warten Sie, oder drücken Sie Escape.
+cw-setup-will-not-open = Lässt sich nicht öffnen. Abziehen und wieder anstecken: { $name }.
+cw-setup-not-connected = Nicht verbunden. Schließen Sie es an, dann erscheint es hier: { $name }.
+cw-setup-gone = Nicht mehr verbunden. Nichts gespeichert: { $name }.
+cw-setup-silence = In { $seconds } Sekunden nichts gehört. Zuhören beendet. Die Eingabetaste hört wieder zu.
+cw-setup-listen-failed = MIDI-Zuhören fehlgeschlagen. Die anderen Zeilen funktionieren weiter.
+cw-setup-heard-midi = Gehört { $what }, Zeile { $row } von { $count }: { $name }.
+cw-setup-heard-key = Gehört Taste { $key }, Zeile { $row } von { $count }.
+# $button is left mouse, right mouse or middle mouse.
+cw-setup-heard-mouse = Gehört { $button }, Zeile { $row } von { $count }.
+cw-setup-button-left = linke Maustaste
+cw-setup-button-right = rechte Maustaste
+cw-setup-button-middle = mittlere Maustaste
+cw-setup-enter-uses = Die Eingabetaste nutzt sie.
+cw-setup-enter-learns = Die Eingabetaste lernt sie.
+cw-setup-what-dit = Punkt
+cw-setup-what-dah = Strich
+cw-setup-what-straight = Handtaste
+cw-setup-what-note = Note { $note }
+cw-setup-keys-cannot = Tastaturtasten können hier nicht geben. Nutzen Sie eine andere Zeile.
+# A letter while setup has stopped listening.
+cw-setup-not-listening = Hört gerade nicht zu. Die Eingabetaste auf Zeile 1 hört wieder zu.
+# Two inputs share a name and textweaver cannot tell them apart.
+cw-setup-twins = Zwei Eingänge haben diesen Namen. Nicht geöffnet: { $name }.
+cw-setup-keys-how = Drücken Sie die Taste, die Morsetaste werden soll. Dann die Eingabetaste auf dieser Zeile.
+cw-setup-keys-set = Tasten sind eingestellt: { $keys }. Nichts zu ändern.
+cw-setup-mouse-set = Maustasten geben schon. Nichts zu ändern.
+cw-setup-already-chosen = Schon gewählt. Nichts zu ändern.
+cw-setup-learn-dit-heard = Punkt: { $what }. Drücken Sie jetzt die Strichseite.
+cw-setup-learn-dah-heard = Strich: { $what }. Die Eingabetaste speichert beides.
+cw-setup-learn-same = Wie der Punkt: { $what }. Drücken Sie die andere Seite.
+cw-setup-learn-other-midi = Ignoriert: nicht von diesem Eingang.
+cw-setup-learn-other-keys = Ignoriert: keine Tastaturtaste.
+cw-setup-custom-kept = Eigene Tasten bleiben gespeichert.
+cw-setup-saved-midi = Gespeichert: Morsetasten-Eingang { $name }.
+cw-setup-saved-notes = Gespeichert: Punktnote { $dit }, Strichnote { $dah }, Eingang { $name }.
+cw-setup-saved-straight-note = Gespeichert: Handtastennote { $note }, Eingang { $name }.
+cw-setup-saved-keys = Gespeichert: Tasten. Punkt { $dit }, Strich { $dah }.
+cw-setup-saved-straight-key = Gespeichert: Handtaste { $key }.
+cw-setup-saved-mouse = Gespeichert: Maus-Morsegeben an. Linke Taste Punkt, rechte Strich, mittlere Handtaste.
+cw-setup-saved-mouse-swapped = Gespeichert: Maus-Morsegeben an. Rechte Taste Punkt, linke Strich, mittlere Handtaste.
+cw-setup-saved-automatic = Gespeichert: automatischer MIDI-Eingang. Ein bekannter Tastenadapter wird genutzt, sobald er verbunden ist.
+# Said after a save failed part way, when every setting was put back.
+cw-setup-saved-none = Nichts gespeichert. Die Einstellungen sind wie zuvor.
+# Said after a save failed part way, when some could not be put back.
+# $settings names each such setting, joined by a comma and a space.
+cw-setup-saved-stayed = Nicht alles zurückgesetzt. Noch geändert: { $settings }.
