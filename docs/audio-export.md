@@ -36,7 +36,7 @@ This lists the speech engines textweaver knows about. An engine that can write f
 sapi: Windows SAPI5 voices. Available. Priority 500. Supports word highlighting, pause, pitch, volume, audio files, and tones. Word timing from the engine.
 ```
 
-These engines can write files: ETI-Eloquence (`eci`), Windows SAPI5 voices (`sapi`), DECtalk (`dectalk`), eSpeak NG (`espeak`), the two Apple engines on macOS (`nsspeech` and `avspeech`), and CW (`cw`), which writes the document as Morse code (see [CW](cw.md)). Omnivox (`omnivox`) and Speech Dispatcher (`speechd`) can only speak aloud, so they cannot export. The silent engine (`null`) cannot export either.
+These engines can write files: ETI-Eloquence (`eci`), Windows SAPI5 voices (`sapi`), DECtalk (`dectalk`), Piper (`piper`), eSpeak NG (`espeak`), the two Apple engines on macOS (`nsspeech` and `avspeech`), and CW (`cw`), which writes the document as Morse code (see [CW](cw.md)). Omnivox (`omnivox`) and Speech Dispatcher (`speechd`) can only speak aloud, so they cannot export. The silent engine (`null`) cannot export either.
 
 ### WAV, FLAC, MP3, Opus, and Ogg Vorbis always work
 
@@ -313,6 +313,7 @@ Some engines report the exact moment each word sounds in the file, and with them
 - ETI-Eloquence through textweaver's own Eloquence support (`eci`).
 - Windows SAPI5 voices (`sapi`), except Code Factory's Eloquence voices through SAPI, which report no word times.
 - DECtalk (`dectalk`).
+- Piper (`piper`), from the voice's own timing.
 - eSpeak NG (`espeak`).
 - Apple's AVSpeechSynthesizer (`avspeech`) on macOS 14 and later, which reports where each word starts in the audio it writes.
 - CW (`cw`), Morse code. The same schedule that places each word when CW is read aloud places it in the file, so the cues are exact.
@@ -389,7 +390,7 @@ Each option is optional:
 Without `--backend`, textweaver chooses in this order:
 
 1. The engine in your `[speech] backend` setting, if it is installed and can write files.
-2. Otherwise, the best installed engine that can write files: ETI-Eloquence first, then Windows SAPI5 voices, DECtalk, the Apple engines, and eSpeak NG. Engines that can only speak aloud are passed over, and so is CW, which is used only when you name it with `--backend cw` or choose it in `[speech] backend`.
+2. Otherwise, the best installed engine that can write files: ETI-Eloquence first, then Windows SAPI5 voices, DECtalk, Piper, the Apple engines, and eSpeak NG. Engines that can only speak aloud are passed over, and so is CW, which is used only when you name it with `--backend cw` or choose it in `[speech] backend`.
 
 If the engine you name with `--backend` is not installed, textweaver chooses automatically instead. When that works, you hear, for example, "Backend eci is not available; using sapi." after the result.
 
