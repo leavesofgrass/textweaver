@@ -340,11 +340,11 @@ textweaver restarts an engine that crashes, or that plays nothing for 12 seconds
 1. Check that the sound device is connected and not in use by another program.
 2. Read the log for the reason.
 3. Try another engine with `--backend` to determine whether the engine or the device is at fault.
-4. If you chose a device in `[speech] output_device`, run `tw backends --devices`; its last line says when that device is not connected, and speech then plays on the default.
+4. If you chose a device in Settings, under Voice and speech, Output device, the list shows it as "not connected" when it is not; speech then plays on the default. `tw backends --devices` says the same in its last line.
 
 ### Speech plays on the wrong device
 
-Speech plays on the system's default sound device. When a headset or other device disappears, textweaver moves speech to the current default immediately. To keep speech on one device, select it by its id: `tw backends --devices` lists them, and the [speech guide](speech.md#choose-the-sound-device) has the steps. eSpeak NG, Speech Dispatcher, and the Apple voices always play on the default; choose the device in the system's own sound settings for them.
+Speech plays on the system's default sound device. When a headset or other device disappears, textweaver moves speech to the current default immediately. To keep speech on one device, choose it from the Output device list in Settings, under Voice and speech; `tw backends --devices` lists the same devices with their ids. The [speech guide](speech.md#choose-the-sound-device) has the steps. eSpeak NG, Speech Dispatcher, and the Apple voices always play on the default; choose the device in the system's own sound settings for them.
 
 If you hear "Speech stopped working", textweaver restarts speech once on its own. If it fails again, press **Shift+F8** (Restart speech), or restart textweaver.
 
