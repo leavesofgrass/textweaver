@@ -461,7 +461,7 @@ In edit mode, press **Alt+C**. textweaver reports the number of references, for 
 
 The citation is inserted at the cursor, for example `[@doe2020, p. 12]`, with a space before it when it follows a word, and you hear what went in: "Inserted citation of Doe and Roe, 2020, page 12." If the cursor is already inside a citation, the new reference joins it: `[@doe2020, p. 12; @roe2021]`. Each insertion is one undo step.
 
-### Add a reference by DOI or ISBN: Alt+B
+### Add a reference by DOI, ISBN or PubMed ID: Alt+B
 
 Press **Alt+B** in the terminal, or **Alt+Shift+D** in the app (Windows Terminal keeps **Alt+Shift+D** for splitting its window, so the terminal key moved; see [the screen reader guide](screen-readers.md#windows-terminal-keys-that-clash)), or run `add reference` from the command palette, and type a DOI (`10.1038/nature12373`, or its doi.org address), an ISBN, or a PubMed ID written as `PMID 12345678`. You hear "Looking up" and the identifier, and you can continue reading or writing meanwhile. When the answer arrives you hear, for example, "Added reference kucsko2013. Kucsko, Maurer, and Yao, 2013. Nanometre-scale thermometry in a living cell." The reference goes into the folder's `references.json` when the document's folder has one, and otherwise into your own library. Lookups share the cache used by `tw cite add`, so an identifier looked up before works offline.
 
