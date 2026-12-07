@@ -131,7 +131,9 @@ pub struct Item {
     /// "Dit branch from N.": the tree item's description; empty for the
     /// start.
     pub description: String,
-    /// Its depth, the start at level 1.
+    /// Its level as AccessKit takes it: its depth from 0, the start at 0.
+    /// AccessKit's level is zero-based and the Windows adapter adds one,
+    /// so UI Automation reports the start as level 1.
     pub level: usize,
     /// Its parent, by index.
     pub parent: Option<usize>,
@@ -215,7 +217,7 @@ pub fn snapshot(app: &App) -> Option<Snapshot> {
             mark,
             name: app.cw_tree_line(n.code),
             description: app.cw_tree_branch(n.code),
-            level: n.code.elements() + 1,
+            level: n.code.elements(),
             parent: n.parent,
             has_children: n.has_children(),
             position,
@@ -238,6 +240,18 @@ pub fn snapshot(app: &App) -> Option<Snapshot> {
     })
 }
 
+/// The drawing follows the tree the app shows, as the window's
+/// `sync_list` runs it after the rows. Nothing when no drawing is open.
+pub fn follow(app: &App, host: &mut impl crate::gui::Host) {
+    let Some(s) = snapshot(app) else {
+        return;
+    };
+    if host.id_of(CODE_TREE).is_none() {
+        return;
+    }
+    host.edit(CODE_TREE, |mut w| CodeTree::set_snapshot(&mut w, s));
+}
+
 /// The drawing of the code tree.
 pub struct CodeTree {
     snap: Snapshot,
@@ -253,7 +267,21 @@ pub struct CodeTree {
     col_w: f64,
     /// The rows scrolled out of view at the top, in pixels.
     top: f64,
+    /// The columns scrolled out of view at the left, in pixels.
+    left: f64,
     focused: bool,
+}
+
+/// The smallest and largest cell at the interface text scale `scale`
+/// (Windows' Text size, [`theme::text_scale`]), as every interface size
+/// is scaled ([`theme::ui_size`]).
+pub fn cells_at(scale: f64) -> (f64, f64) {
+    (MIN_CELL * scale, MAX_CELL * scale)
+}
+
+/// The cells at the interface text scale in effect.
+fn cells() -> (f64, f64) {
+    cells_at(f64::from(theme::text_scale()))
 }
 
 impl CodeTree {
@@ -266,9 +294,10 @@ impl CodeTree {
             palette,
             ids: Vec::new(),
             layouts: vec![None; n],
-            cell: MIN_CELL,
-            col_w: MIN_CELL,
+            cell: cells().0,
+            col_w: cells().0,
             top: 0.0,
+            left: 0.0,
             focused: false,
         }
     }
@@ -295,7 +324,7 @@ impl CodeTree {
     fn center(&self, i: usize) -> Point {
         let (col, row) = self.snap.nodes[i].at;
         Point::new(
-            self.col_w / 2.0 + col as f64 * self.col_w,
+            self.col_w / 2.0 + col as f64 * self.col_w - self.left,
             self.cell / 2.0 + row * self.cell - self.top,
         )
     }
@@ -369,8 +398,20 @@ impl CodeTree {
     }
 
     /// Keeps the place in view: with a cell of room around it, or, when
-    /// the dialog leaves less than two cells, centered.
-    fn scroll_to_place(&mut self, height: f64) {
+    /// the dialog leaves less than two cells, centered; and its column in
+    /// view when the drawing is wider than its room.
+    fn scroll_to_place(&mut self, size: Size) {
+        let height = size.height;
+        let max_left = (self.snap.cols as f64 * self.col_w - size.width).max(0.0);
+        if let Some(i) = self.snap.place {
+            let x = self.col_w / 2.0 + self.snap.nodes[i].at.0 as f64 * self.col_w;
+            if x - self.col_w < self.left {
+                self.left = (x - self.col_w).max(0.0);
+            } else if x + self.col_w > self.left + size.width {
+                self.left = x + self.col_w - size.width;
+            }
+        }
+        self.left = self.left.clamp(0.0, max_left);
         let max_top = (self.content_height() - height).max(0.0);
         if let Some(i) = self.snap.place {
             let y = self.cell / 2.0 + self.snap.nodes[i].at.1 * self.cell;
@@ -514,25 +555,27 @@ impl Widget for CodeTree {
         len_req: LenReq,
         _cross: Option<Length>,
     ) -> Length {
+        let (min, max) = cells();
         match axis {
             Axis::Horizontal => match len_req {
                 LenReq::FitContent(space) => space,
-                _ => Length::px(self.snap.cols as f64 * MAX_CELL),
+                _ => Length::px(self.snap.cols as f64 * max),
             },
-            Axis::Vertical => Length::px((self.snap.rows * MIN_CELL).min(MIN_CELL * 10.0)),
+            Axis::Vertical => Length::px((self.snap.rows * min).min(min * 10.0)),
         }
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, _props: &PropertiesRef<'_>, size: Size) {
         let rows = self.snap.rows.max(1.0);
-        let cell = (size.height / rows).clamp(MIN_CELL, MAX_CELL);
+        let (min, max) = cells();
+        let cell = (size.height / rows).clamp(min, max);
         let col_w = (size.width / self.snap.cols.max(1) as f64).clamp(cell, cell * 3.0);
         if (cell - self.cell).abs() > 0.5 {
             self.layouts.iter_mut().for_each(|l| *l = None);
         }
         self.cell = cell;
         self.col_w = col_w;
-        self.scroll_to_place(size.height);
+        self.scroll_to_place(size);
         let (fcx, lcx) = ctx.text_contexts();
         for (i, n) in self.snap.nodes.iter().enumerate() {
             if self.layouts[i].is_some() || n.mark.is_empty() {
@@ -770,6 +813,54 @@ mod tests {
                 assert!(!same, "{} and {}", t.nodes()[i].code, t.nodes()[j].code);
             }
         }
+    }
+
+    #[test]
+    fn the_place_column_scrolls_into_view_sideways() {
+        // Ten columns at the smallest cell need 240 pixels; at the largest
+        // text scale, more than any window. A drawing 100 pixels wide
+        // keeps the place's column in view.
+        let item = |col: usize| Item {
+            code: Code::EMPTY,
+            mark: String::new(),
+            name: String::new(),
+            description: String::new(),
+            level: col,
+            parent: None,
+            has_children: false,
+            position: 0,
+            siblings: 1,
+            at: (col, 0.0),
+        };
+        let snap = Snapshot {
+            nodes: (0..10).map(item).collect(),
+            place: Some(9),
+            last: None,
+            rows: 1.0,
+            cols: 10,
+        };
+        let mut t = CodeTree::new(snap, "tree", Palette::galaxy());
+        t.cell = MIN_CELL;
+        t.col_w = MIN_CELL;
+        let size = Size::new(100.0, 100.0);
+        t.scroll_to_place(size);
+        let x = t.center(9).x;
+        assert!(x > 0.0 && x < size.width, "deepest column at {x}");
+        // Back to the start: the first column in view again.
+        t.snap.place = Some(0);
+        t.scroll_to_place(size);
+        let x = t.center(0).x;
+        assert!(x > 0.0 && x < size.width, "first column at {x}");
+    }
+
+    #[test]
+    fn the_cells_follow_the_text_scale() {
+        // As fonts.rs tests the default size: the pure function at each
+        // scale, since the scale itself is one global for the process.
+        assert_eq!(cells_at(1.0), (MIN_CELL, MAX_CELL));
+        assert_eq!(cells_at(2.0), (MIN_CELL * 2.0, MAX_CELL * 2.0));
+        let (small, large) = cells_at(2.25);
+        assert!(small > MIN_CELL && large > MAX_CELL);
     }
 
     #[test]

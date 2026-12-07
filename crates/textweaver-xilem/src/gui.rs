@@ -5008,15 +5008,7 @@ impl Gui {
                     None => ChoiceList::sync(&mut l, &items, selected),
                 });
                 // The code tree's drawing follows its rows.
-                if let Some(s) = crate::code_tree::snapshot(&self.app)
-                    && root
-                        .get_widget_with_tag(crate::code_tree::CODE_TREE)
-                        .is_some()
-                {
-                    root.edit_widget_with_tag(crate::code_tree::CODE_TREE, |mut w| {
-                        crate::code_tree::CodeTree::set_snapshot(&mut w, s);
-                    });
-                }
+                crate::code_tree::follow(&self.app, root);
                 // The filter buttons say what the list shows now.
                 if let Some(c) = self.app.voice_controls() {
                     root.edit_widget_with_tag(crate::voices::VOICE_LANGUAGE, |mut b| {
