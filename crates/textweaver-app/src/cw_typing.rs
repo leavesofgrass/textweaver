@@ -95,7 +95,7 @@ pub const CW_QUEUE_LIMIT: Duration = Duration::from_secs(2);
 pub enum CwTyped {
     /// A letter, a figure or a sign.
     Char(char),
-    /// A prosign with no sign on its code: its text, such as "<CT>".
+    /// A prosign with no sign on its code: its text, such as `<CT>`.
     Prosign(&'static str),
     /// A code a prosign shares with a sign; `shift` asks for the other
     /// reading.

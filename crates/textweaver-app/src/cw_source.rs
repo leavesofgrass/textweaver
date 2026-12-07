@@ -3,7 +3,7 @@
 //! to hand its events to keying.
 //!
 //! **One way in.** A contact reaches the keying thread only through a
-//! [`ContactSource`]: it updates the shared merge
+//! `ContactSource`: it updates the shared merge
 //! ([`textweaver_cw::ContactMerge`]) and sends the change the keyer must
 //! see, both under one lock, so the order in the channel is the order in
 //! the merge. The keyer sees a contact closed while any source holds it.
