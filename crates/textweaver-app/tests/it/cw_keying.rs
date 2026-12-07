@@ -16,7 +16,6 @@ use textweaver_app::cw_source::{
 };
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::lexicon::i18n::Catalog;
 use textweaver_app::store::{CwKeyer, CwKeys, DocKey, Settings};
 use textweaver_app::testing::recording_service;
 use textweaver_app::{App, AppConfig, Command};
@@ -151,23 +150,25 @@ fn closed(app: &App) -> Vec<Input> {
         .collect()
 }
 
-/// The messages keying no longer says: it needs no edit mode, and leaving
-/// edit mode does not end it.
-const RETIRED: [&str; 2] = ["cw-keying-needs-edit", "cw-keying-ended"];
+/// What keying itself said, in order: every line that starts with "CW
+/// keying".
+fn keying_said(s: &Said) -> Vec<String> {
+    texts(s)
+        .into_iter()
+        .filter(|t| t.starts_with("CW keying"))
+        .collect()
+}
 
-/// No retired message was said (compared by the text before its first
-/// value).
-fn none_retired(s: &Said) {
-    let en = Catalog::english();
-    for id in RETIRED {
-        let whole = en.tr(id);
-        let start = whole.split('{').next().unwrap_or_default();
-        let start = &start[..start.len().min(30)];
-        assert!(
-            !texts(s).iter().any(|t| t.starts_with(start)),
-            "{id} was said: {:?}",
-            texts(s)
-        );
+/// Keying said only that it turned on, and then off when `off`: never that
+/// it needs edit mode first, nor that leaving edit mode turned it off.
+/// Any such line starts with "CW keying" too, so it would be counted here.
+fn keying_said_only_on_off(s: &Said, off: bool) {
+    let said = keying_said(s);
+    let want = if off { 2 } else { 1 };
+    assert_eq!(said.len(), want, "keying said: {said:?}");
+    assert!(said[0].starts_with("CW keying on."), "{said:?}");
+    if off {
+        assert_eq!(said[1], "CW keying off.", "{said:?}");
     }
 }
 
@@ -200,7 +201,7 @@ fn keying_is_a_toggle_and_needs_no_edit_mode() {
     act(&mut app, ActionId::CwKeying);
     assert!(!app.cw_keying_active());
     assert_eq!(app.status_text(), "CW keying off.");
-    none_retired(&said);
+    keying_said_only_on_off(&said, true);
 }
 
 #[test]
@@ -214,7 +215,7 @@ fn keying_turns_on_outside_edit_mode_and_stays_on() {
     assert!(!app.is_editing());
     app.tick(Instant::now());
     assert!(app.cw_keying_active(), "leaving edit mode keeps keying on");
-    none_retired(&said);
+    keying_said_only_on_off(&said, false);
 }
 
 #[test]

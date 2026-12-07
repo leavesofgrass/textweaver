@@ -138,7 +138,6 @@ cw-mouse-on-swapped
 cw-mouse-set
 cw-mouse-terminal-captured
 cw-mouse-terminal-failed
-cw-not-built-yet
 cw-practice-callsigns-start
 cw-practice-document-start
 cw-practice-few-words
