@@ -368,7 +368,7 @@ Settings (Ctrl+,) opens a dialog with the sections on the left and the chosen se
 
 ### The Reading settings dialog
 
-View, then Reading settings (or Tools, Reading settings) opens the settings you change most while reading, in one list with the same rows as the Settings dialog: the rate; the font, its size and weight; line height, paragraph spacing, word spacing and letter spacing; the line length; the theme; what the highlight covers and its word and sentence colors; the reading ruler and its mask; bionic reading; and syllables. Below the list:
+View, then Reading settings (or Reading settings in the command palette) opens the settings you change most while reading, in one list with the same rows as the Settings dialog: the rate; the font, its size and weight; line height, paragraph spacing, word spacing and letter spacing; the line length; the theme; what the highlight covers and its word and sentence colors; the reading ruler and its mask; bionic reading; and syllables. Below the list:
 
 - **Voices** closes the dialog and opens the voice manager.
 - **WCAG spacing** sets the four spacings to the values WCAG names (line height 1.5, paragraph spacing 2, letter spacing 0.12, word spacing 0.16), and **Generous spacing** to wider ones (2, 2.5, 0.15, 0.3). It says which, once, and the rows show the new values.

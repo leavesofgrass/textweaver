@@ -49,7 +49,7 @@ More editing keys:
 - **Ctrl+Delete**: delete the word after the cursor.
 - **Ctrl+C**: copy the selection. **Ctrl+X**: cut it. Both go to your computer's clipboard through the terminal; see [Copy, cut, and paste](#copy-cut-and-paste).
 - **Ctrl+V**: paste. Formatted text becomes Markdown. See [Copy, cut, and paste](#copy-cut-and-paste).
-- **Alt+Q**: paste as plain text. The graphical version uses **Ctrl+Shift+M**.
+- **Alt+Q**: paste as plain text. The graphical version uses **Ctrl+Shift+V** (**Ctrl+Shift+M** also works).
 
 The word-deletion keys announce what they removed, for example "three deleted."
 
