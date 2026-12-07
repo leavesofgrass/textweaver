@@ -1,6 +1,6 @@
 # CW: reading in Morse code
 
-textweaver can read a document in Morse code instead of speech. CW (continuous wave, the radio amateur's name for Morse code sent as a tone) is a speech engine like Eloquence or eSpeak NG: choose it, press Play, and the document is sent as a tone, character by character. The highlight and RSVP follow each word as it is sent, the rate keys change the speed, and audio export writes the Morse code to a file. This guide describes how CW reads, its settings, how it shows the characters on the status line for a Braille display, how to key Morse code into a document with a key or paddle, and the `tw cw monitor` command for recording what a Morse key adapter sends.
+textweaver can read a document in Morse code instead of speech. CW (continuous wave, the radio amateur's name for Morse code sent as a tone) is a speech engine like Eloquence or eSpeak NG: choose it, press Play, and the document is sent as a tone, character by character. The highlight and RSVP follow each word as it is sent, the rate keys change the speed, and audio export writes the Morse code to a file. This guide describes how CW reads, its settings, how it shows the characters on the status line for a Braille display, how to key Morse code into a document with a key or paddle, how to practice copying and sending Morse code, the Morse code tree for finding each code, and the `tw cw monitor` command for recording what a Morse key adapter sends.
 
 ## Choose CW
 
@@ -67,6 +67,11 @@ practice_threshold = 90
 practice_group = 5
 practice_groups = 10
 practice_delay_ms = 1000
+practice_mode = "copy"
+practice_weighting = true
+practice_send_pause_ms = 3000
+tree_sound = true
+tree_lesson_only = false
 ```
 
 - `wpm`: the character speed, 5 to 50 words per minute.
@@ -75,7 +80,8 @@ practice_delay_ms = 1000
 - `volume`: the tone level, 0 to 100 percent of full scale, before the speech volume.
 - `prosigns`: send structure as prosigns (BT, AR) and read prosigns written as `<BT>`.
 - `status_line`: show the characters being sent on the status line.
-- `practice_threshold`, `practice_group`, `practice_groups`, `practice_delay_ms`: Morse code practice (see [Practice and training](#practice-and-training)).
+- `practice_threshold`, `practice_group`, `practice_groups`, `practice_delay_ms`, `practice_mode`, `practice_weighting`, `practice_send_pause_ms`: Morse code practice (see [Practice and training](#practice-and-training)).
+- `tree_sound`, `tree_lesson_only`: the Morse code tree (see [The Morse code tree](#the-morse-code-tree)).
 
 A change applies from the next sentence; while CW is reading, the reading goes on from the last word with the new value. These settings sync between computers, except the ones that describe this computer's own keys and adapter: the key preset and keys, mouse keying, the MIDI input, notes and channel, and the low-delay sidetone (see [Settings for keying](#settings-for-keying)).
 
@@ -249,7 +255,7 @@ The codes are settings, CW Shift code, CW Backspace code, CW Enter code, CW Spac
 - **The Enter code is refused in three places**, where an answer replaces many things or sends something out: "Replace with" in find and replace, the live source form ("Live source"), and the live check-in form ("Check-in"). It says "Enter needs the keyboard here." Press Enter on the keyboard there.
 - **A secret field takes nothing from the key**: the prompts for a GitHub token and a live source's password. Not a character, not a code, not even Shift. textweaver says only "Keyed text not taken: secret field. Type it on the keyboard." at the end of the word, and never says or shows what was keyed.
 - **Erasing removes only keyed text.** The Backspace code and the error sign remove the run of characters keyed into this place that still sits, unbroken, just before the caret. Any command from the keyboard, any change of the text or the caret, or another place ends the run. Text you typed on the keyboard, pasted, completed, or that was already there is never removed. When nothing keyed can be erased, textweaver says "Backspace: nothing keyed to erase." or "Error sign: nothing keyed to erase."
-- **A practice answer takes text only.** In the "Type what you heard" prompt every code types its text, the Enter, Escape and palette codes do nothing, and BT types the equals sign: "Enter and Escape codes are off here. Rest the key, or press Enter."
+- **A practice answer takes text only.** In the "Type what you heard" and "Key what is shown" prompts every code types its text, the Enter, Escape and palette codes do nothing, and BT types the equals sign: "Enter and Escape codes are off here. Rest the key, or press Enter."
 
 ### Following along: the status line, RSVP, and the sidetone
 
@@ -313,29 +319,76 @@ A new speed, keyer, note, channel, swap, key choice, mouse choice, MIDI input, s
 
 ## Practice and training
 
-textweaver teaches Morse code by ear. It sends a group of characters, you type what you heard, and it tells you in words how you did. Nothing is shown before you answer: there are no dots and dashes on screen, and neither the status line nor RSVP shows a practice group while it is sent.
+textweaver teaches Morse code in two directions. In copying practice it sends a group of characters, you type or key what you heard, and it tells you in words how you did. In sending practice it shows a group, you key it on your Morse key, and it tells you in words how you did. Both are rounds of groups, both are scored the same way, and both can be played with any of five drills. The Koch method and the drills decide which characters a group holds; copying and sending decide which way you answer.
 
-The commands are in the **Morse code practice** submenu of the **Tools** menu, and in the command palette (F2):
+In copying practice nothing is shown before you answer: there are no dots and dashes on screen, and neither the status line nor RSVP shows a practice group while it is sent. In sending practice the group is shown, as characters in words, and nothing is sent in Morse code.
 
-- **Koch practice** (`cw_practice_koch`): groups of the characters of your Koch lesson.
-- **Random character practice** (`cw_practice_characters`): groups drawn evenly from every character the Koch course teaches.
-- **Random word practice** (`cw_practice_words`): common English words and the abbreviations of a contact (CQ, DE, RST, 73, QTH and others), at least as many letters a group as the group size.
-- **Practice progress** (`cw_practice_progress`): says your Koch lesson, its newest character, and your latest three rounds: "Koch lesson 3 of 40, newest R. Latest rounds: 92, 84, 78 percent."
+The commands are in the **Morse code practice** submenu of the **Tools** menu, and in the command palette (F2), where typing "Morse code practice" lists them:
 
-### A round
+- **Morse code practice, Koch method** (`cw_practice_koch`): groups of the characters of your Koch lesson.
+- **Morse code practice: groups of random characters** (`cw_practice_characters`): groups drawn from every character the Koch course teaches.
+- **Morse code practice: random words** (`cw_practice_words`): common English words and the abbreviations of a contact, such as CQ, DE, RST, 73 and QTH.
+- **Morse code practice: made-up call signs** (`cw_practice_callsigns`): one call sign to a group.
+- **Morse code practice: words from the open document, or from the selection** (`cw_practice_document`): the words of your own text.
+- **Morse code practice: switch between copying what is sent and sending what is shown** (`cw_practice_mode`): flips the practice mode, and says which one is now chosen: "Practice by sending: key what is shown." or "Practice by copying: type what you hear." It takes effect from the next round; a round keeps the mode it began in. The mode is the setting CW practice mode, so it is kept.
+- **Say the Morse code practice progress** (`cw_practice_progress`): says your Koch lesson, its newest character, your latest three rounds, and up to three characters you miss most, copying and sending apart: "Koch lesson 3 of 40, newest R. Latest rounds: 92, 84, 78 percent. Missed most when copying: K, M. Missed most when sending: R." With no rounds yet it says "No rounds yet.", and it names the missed characters only when some are on record.
+- **Morse code tree** (`cw_tree`): opens the code tree. It is in the same submenu, and has its own section, [The Morse code tree](#the-morse-code-tree).
 
-A round is ten groups of five characters by default. Each group opens a prompt, "Group 1 of 10", and the group is sent. Type what you heard and press Enter. Case and spacing do not matter, and you may type while the group is still being sent, as you would copy on the air.
+Starting a drill while a round is under way ends that round without a word and begins the new one.
 
-textweaver then says the score, count first, and the next group's number: "5 of 5, all correct. Group 2 of 10." When something was missed, it says what, and then what was sent: "4 of 5. Missed: K as R. Sent: K M R K M." A miss is a character copied as another ("K as R"), one not copied ("M not copied"), or one typed that was not sent ("E extra"). Your answer is lined up with the group by the fewest changes, so one missed character does not count every later one wrong. Punctuation is named in words: "period", "comma", "equals" (the BT sign), "slash", and "question mark".
+### A copying round
+
+A round is ten groups of five characters by default. Each group opens a prompt, "Type what you heard", labeled "Group 1 of 10.", and the group is sent. Type what you heard and press Enter. Case and spacing do not matter, and you may type while the group is still being sent, as you would copy on the air. If keying is on, you may key your answer instead; see [Practice and keying](#practice-and-keying).
+
+textweaver then says the score, count first, and the next group's number: "5 of 5, all correct. Group 2 of 10." When something was missed, it says what, and then what was sent: "4 of 5. Missed: K as R. Sent: K M R K M." A miss is a character copied as another ("K as R"), one not copied ("M not copied"), or one typed that was not sent ("E extra"). See [How a group is scored](#how-a-group-is-scored).
 
 - **Enter with nothing typed** sends the group again: "Again, group 2 of 10."
-- **Escape** stops the round: "Practice stopped." An unfinished round is not kept.
+- **Escape** stops the round: "Practice stopped."
 
-After the last group, textweaver says the round's score: "Round: 46 of 50, 92 percent."
+After the last group, textweaver says the round's score: "Round: 46 of 50, 92 percent." In a Koch round it adds what the score did to your lesson, as [The Koch method](#the-koch-method) says.
+
+### A sending round
+
+Switch to sending with the practice mode command, or set CW practice mode to sending in Settings, then start any drill. The same five drills work. A sending round begins with a line such as "Sending. CW keying on for this round. Koch lesson 1 of 40, 2 characters, newest M. Send: K M K K M. Group 1 of 10." The first sending round of a session also says how you key, the keyer and its speed, before the group.
+
+- **The group is shown, not sent.** The prompt is "Key what is shown", and its label is the group, one character at a time and in words where a mark has a name: "Send: K M R K M. Group 1 of 10." A call sign is shown the same way, character by character. Words are shown as words, in capitals.
+- **Key the group on your Morse key.** What you key is typed into the answer as it is decoded, the same way as in any prompt, and the prompt takes keyed text only: every code types its own text, and the codes for editing, Enter, Escape and the command palette, do nothing there. If you key one, textweaver says "Enter and Escape codes are off here. Rest the key, or press Enter." BT types the equals sign.
+- **The answer ends when the key rests.** Once something is keyed and the key has been quiet for the sending pause, the answer is judged. The sending pause is the setting CW practice sending pause: 3 seconds by default, from 1 to 10. It counts from the last tone, and also from the last change to the answer, and the answer is not judged while keyed text still waits to be typed. An answer never ends on a keyed Enter. Pressing Enter on the keyboard ends it at once, and Escape on the keyboard stops the round. While a yes-or-no question is open over the prompt, the turn waits and the rest is not counted.
+- **Enter with nothing keyed** says the group again: "Again. Send: K M R K M. Group 1 of 10."
+- **A silent key is told once.** With nothing keyed for 30 seconds, textweaver says "Nothing keyed yet. Key the group, or press Escape to stop." After 5 minutes of nothing keyed or changed it ends the round: "Practice stopped: nothing keyed for 5 minutes."
+- **If keying goes off during the round,** for example with its own key, what was keyed so far is judged, then the round stops, and textweaver says last: "Practice stopped: CW keying went off."
+- **Nothing keyed is dropped.** What reached the answer is judged. What could not reach it is spoken as the word keyed and "not typed", as everywhere else in keying; see [Where keyed text goes](#where-keyed-text-goes).
+
+After each answer textweaver says the score as in copying, with one difference in the words. A character keyed as another is "K keyed as R", one you did not key is "M not keyed", and what you keyed is read back as "You keyed", where copying reads back what was sent: "4 of 5. Missed: K keyed as R. You keyed: R M R K M." A perfect group says "5 of 5, all correct." and goes on to "Send: ... Group 2 of 10." After the last group comes "Round: 46 of 50, 92 percent."
+
+### How a group is scored
+
+The score is the count of characters right, then what was missed, in words. Your answer is lined up with the group by the fewest changes, so one missed character does not count every later one wrong. Each character the group holds that you did not match is a miss, and a character in your answer that the group does not hold is an extra. Every miss and every extra takes one point off the group's count, and the count never goes below zero. Case and spacing are not scored.
+
+- **A character copied or keyed as another:** "K as R" when copying, "K keyed as R" when sending.
+- **A character left out:** "M not copied" or "M not keyed".
+- **A character that was not in the group:** "E extra", in both. An extra costs a point.
+- **Names in words.** Punctuation is named in words: "period", "comma", "equals" (the BT sign), "slash" and "question mark", and likewise colon, apostrophe, hyphen, plus, ampersand, at, and the other marks of the code table.
+- **Shared codes are never marked wrong.** A prosign keyed in an answer counts as the sign that shares its code: AR as the plus sign, AS as the ampersand, BT as the equals sign, and KN as the left parenthesis. Keying BT when the group holds the equals sign is right. Any other prosign, such as SK or SOS, counts as one extra character, said as "prosign extra". For the shared codes themselves, see [Codes that two characters share](#codes-that-two-characters-share).
+- **Sending never changes your Koch lesson.** A well-keyed character is not shown to be known by ear, so only a copying round can add a character.
+
+### The drills
+
+Each drill is a way to fill a group. They work in both directions.
+
+- **Koch practice** draws from the characters of your Koch lesson; see [The Koch method](#the-koch-method).
+- **Random character practice** draws from every character the Koch course teaches: the letters, the figures, and the period, comma, equals sign, slash and question mark, 41 in all.
+- **Random word practice** draws words from a built-in list of common English words and the abbreviations of a contact, until the group holds at least as many letters as the group size.
+- **Call sign practice** makes up one call sign for each group: a national prefix, one figure, then one, two or three letters. The prefixes are those of countries, never a list of people. A made-up call sign may match one that someone holds; nothing is looked up. The group size setting does not apply: a call sign is the group.
+- **Document practice** draws words from your own text, from the selection when something is selected and from the whole open document otherwise. In edit mode it reads the text as it stands, unsaved changes included. A word counts when it is 2 to 12 characters of plain letters A to Z and figures; "don't", "well-known", "café" and web addresses are left out whole, and punctuation at the ends of a word is dropped. Each word counts once, in the order met, and up to 20,000 words are kept. At least 10 are needed. The round says what it practices: "Document words, 10 groups." or "Selected words, 10 groups." With no document open it says "No document is open. Open one, then start this practice again." With too few words it says "Too few words to practice: 4, and 10 are needed. Only words of plain letters and figures count." and nothing starts.
+
+Koch and random character groups favor the characters you missed lately, as the next paragraph says. The word, call sign and document drills draw evenly.
+
+CW practice favors misses (on by default) makes a character you missed lately come up more often, up to four times as often as one you never miss. Copying and sending are counted apart, so a character you copy well but key badly comes up more in sending rounds. A character with fewer than five outcomes on record is weighed as if it had five, so one miss the first time you meet a character does not weigh like a habit. With the setting off, or with nothing missed on record, groups are drawn evenly.
 
 ### The Koch method
 
-The Koch method sends characters at full character speed from the start, so you learn each one by its sound rather than by counting dots and dashes, and adds one character at a time. Lesson 1 is K and M. When a Koch round scores 90 percent or better, the next character is added and said: "Lesson 2: added U." Below that, textweaver says what is needed: "90 percent adds the next character." Lesson 40 has all 41 characters, and a round passed there says "Every character learned."
+The Koch method sends characters at full character speed from the start, so you learn each one by its sound rather than by counting dots and dashes, and adds one character at a time. Lesson 1 is K and M. When a Koch copying round scores 90 percent or better, the next character is added and said: "Lesson 2: added U." Below that, textweaver says what is needed: "90 percent adds the next character." Lesson 40 has all 41 characters, and a round passed there says "Every character learned."
 
 The order is the one Learn CW Online (LCWO) teaches, taken from its source code:
 
@@ -345,22 +398,137 @@ The newest character of a lesson comes up about one time in three, so it is hear
 
 Practice uses the CW settings. The usual Koch setup is the default: characters at 20 words per minute, with Farnsworth spacing for an effective 10. As you improve, raise the effective speed toward the character speed.
 
+### Practice and keying
+
+Sending practice needs keying, and takes care of it for you.
+
+- **A sending round turns keying on** when it is off, and says "CW keying on for this round." It then says how you key, the first time in a session, so you know which keys and which speed to use.
+- **When the round ends, keying goes back** to how it was: if practice turned it on, practice turns it off and says "CW keying off." as the last thing. Keying that was already on stays on. A sending round started over another sending round keeps the keying the first one turned on.
+- **If keying will not turn on,** no round starts: "Could not start sending practice: CW keying did not turn on. Start again when the key is ready." Fix the key with [Set up a Morse key](#set-up-a-morse-key), then start again.
+- **A copying round does not need keying.** You may type your answer, or key it if keying is already on. Turn keying on before you start a copying round. The command that turns keying on leaves the practice prompt, and practice then ends the round: "Practice stopped: its prompt closed."
+- **Anything that takes the prompt ends the round the same way:** another prompt, the command palette, or a list shown over it. Practice says "Practice stopped: its prompt closed." and gives back keying it turned on.
+
+The setting Where CW keying types does not stop practice answers: with it set to the document, keyed text still types in a practice answer.
+
 ### Practice settings
 
+- **CW practice mode** (`practice_mode`, copying by default, or sending): which way a new round is answered. The practice mode command flips it.
 - **CW practice pass mark** (`practice_threshold`, default 90, 50 to 100 percent): the round score that adds the next Koch character.
 - **CW practice group size** (`practice_group`, default 5, 2 to 10 characters).
 - **CW practice round length** (`practice_groups`, default 10, 1 to 50 groups).
-- **CW practice start delay** (`practice_delay_ms`, default 1000, 0 to 5000 milliseconds): the quiet before each group, described below.
+- **CW practice start delay** (`practice_delay_ms`, default 1000, 0 to 5000 milliseconds): the quiet before each copying group, described below. Sending groups are not sent, so it does not apply.
+- **CW practice favors misses** (`practice_weighting`, on by default): characters you missed lately come up more often in Koch and random character groups.
+- **CW practice sending pause** (`practice_send_pause_ms`, default 3000, 1000 to 10000 milliseconds): how long the key must be quiet before a sent group is judged. Enter on the keyboard judges it at once.
+
+The settings of the code tree are in the same section of Settings, and are described under [The Morse code tree](#the-morse-code-tree).
 
 ### Which engine sends the groups
 
-With CW as your speech engine and textweaver speaking its own messages, everything is in Morse code: the prompt's message is sent, and the group follows it. With a screen reader speaking the messages, the group waits for the message as described next.
+This section is about copying rounds; a sending round sends nothing. With CW as your speech engine and textweaver speaking its own messages, everything is in Morse code: the prompt's message is sent, and the group follows it. With a screen reader speaking the messages, the group waits for the message as described next.
 
 With another engine, which is the usual way to practice, textweaver's messages are spoken and the groups go to a CW engine started for practice alone. So that speech and Morse code do not overlap, each group waits for the message before it to be spoken, at your speech rate, and then for the start delay. With a screen reader speaking instead, the wait follows textweaver's speech rate setting, not the screen reader's; if a group starts before your screen reader finishes, raise the start delay.
 
 ### Progress
 
-Your Koch lesson and your latest 20 rounds are kept in `cw-practice.json` in textweaver's data folder, so each person on a computer has their own. Practice progress is not synced between computers; the practice settings are, like the other CW settings.
+Three things are kept in `cw-practice.json` in textweaver's data folder, so each person on a computer has their own: your Koch lesson, your latest 20 finished rounds with their scores, and a record of how each character went, which is what the misses weighting and the progress command read. The record holds, for each character, the last 20 outcomes, right or missed, for copying and for sending apart. Nothing in it ages by the calendar. Practice progress is not synced between computers; the practice settings are, like the other CW settings.
+
+When it is saved:
+
+- **When a round finishes,** its score, any new Koch lesson and the record are saved together.
+- **When a round ends early,** the record of every group already judged is saved, but the round's score is not kept and the Koch lesson does not move. This holds for Escape, for a round ended by its prompt closing, by keying going off, by 5 minutes of silence, and by an engine that did not start.
+- **When you quit during a round,** the record of the groups already judged is saved the same way, and nothing is said. A group not yet answered is not counted.
+- **A save is made in the background.** If it fails, textweaver says once in the session: "Could not save practice progress: the reason. Finish another round to try again." The next finished round tries again.
+
+If the file is damaged, textweaver sets it aside, starts progress again and says so: "Practice progress was damaged. It starts again, and the old file is kept as NAME." If the file exists and cannot be read at all, it says "Could not read practice progress: the reason. This session's practice is not saved." and writes nothing for the rest of the session, so a file that might be repaired is not written over.
+
+## The Morse code tree
+
+The Morse code tree is the code table laid out as a tree to walk, for learning where each code is. It starts at the empty code. From any place, one dit leads to one code and one dah to another, each a code with one more element. Walk it by keyboard, by Morse key, or by clicking, and textweaver says each place in words and, if you like, sounds its code.
+
+The tree holds every code of the table: 68 codes on 78 places below the start, nine elements deep at most. Ten of the places hold no character or prosign themselves; they are in the tree because a longer code lies beyond them, and they are read as "empty". A code that two characters or prosigns share is one place that names them all, joined with "or": "plus or AR", "ampersand or AS", "equals or BT", "open bracket or KN", "CT or KA" and "À or Å". See [Codes that two characters share](#codes-that-two-characters-share).
+
+### Open the tree
+
+Open the **Morse code tree** command (`cw_tree`) from the **Morse code practice** submenu of the **Tools** menu, or from the command palette (F2). It has no shortcut key. textweaver says "Morse code tree, 68 codes. Bracket keys: dit and dah. Left: back. Home: start. Any character: find it." and the tree opens at the start.
+
+- **It does not open over a practice round.** textweaver says "Stop practice first, with Escape."
+- **If keying was on, what was waiting to be typed is said first,** then the tree opens. Keying stays on, and in the tree everything keyed moves the tree and nothing is typed.
+- **Escape closes it.** The place is forgotten; the tree opens at the start next time.
+
+### The six rows
+
+The tree is a list of six rows, the same in the terminal app and in the graphical app. The focus starts on row 1. Each row begins with the word that says what it is, so a 40-cell Braille line shows the meaning first.
+
+1. **The place.** At the start: "Start. No code yet.", or "Start. Last keyed: K." once you have keyed a character. At a code: its name, then its code in words: "K. dah dit dah." At a shared code: "plus or AR. dit dah dit dah dit." At an empty place: "Empty. dah dah dah dah." While you key a path that is no code: "Not a code. dit dit dah dit dah." and, past seven elements, "Not a code. 12 elements."
+2. **Dit.** The place a dit leads to: "Dit: C", or "Dit: no branch".
+3. **Dah.** The place a dah leads to: "Dah: Y", or "Dah: no branch".
+4. **Back.** The place one element shorter: "Back: N", "Back: the start", or "Back: none, this is the start".
+5. **Show.** Which codes the tree holds: "Show: all 68 codes", or "Show: lesson 3, 4 characters". Enter switches between the two; see [The lesson view](#the-lesson-view).
+6. **Keying.** Whether keying is on: "Keying: on" or "Keying: off". Enter turns it on or off, as the keying command does, and says what that command says.
+
+Up and Down move among the rows. Every change of place shows the six rows again with the focus on row 1, and is said once: by textweaver, or, in the graphical app when a screen reader reads the rows, by the screen reader reading row 1 as it changes. A place with no child says "No dit from here." or "No dah from here." and stays; back at the start says "Already at the start."
+
+### Walk by keyboard
+
+- **The left bracket key (`[`)** goes to the dit side, and **the right bracket key (`]`)** to the dah side.
+- **Left or Backspace** goes back one element.
+- **Home** goes to the start, and says "1 of 6, Start. No code yet."
+- **Space** says the place again, and so does Enter on row 1. Neither changes anything.
+- **Any other character** finds its place: type K and the tree goes to K. A character with no Morse code says "No Morse code for #." Capital and small letters are the same, and a curly quotation mark and a dash find the plain apostrophe and hyphen.
+- **Enter on a row** does what the row says: rows 2 to 4 move, row 5 switches the view, row 6 turns keying on or off.
+- **Escape** closes the tree.
+
+When keying is on and the keyboard keys for Morse keying include the bracket keys, which is the default, the bracket keys are paddles and key a path rather than walk the tree. Turn keying off on row 6 to walk with them.
+
+### Walk by Morse key
+
+With keying on, the tree takes everything you key, before anything else can: nothing keyed is typed and nothing keyed acts as a command, and the codes for editing do nothing here. Key a dit to go the dit way and a dah to go the dah way, as in the table.
+
+- **While you key,** the place follows the path element by element, and row 1 shows it. With no sidetone, textweaver says each step as "dit" or "dah".
+- **At the end of a character,** when the key rests, textweaver says where you came out, the name and the code: "K. dah dit dah." The tree then goes back to the start, and row 1 reads "Start. Last keyed: K." so you can key the next one. A word gap does nothing.
+- **Past the tree's depth,** the tree has nowhere further to go. Eight dits or more are shown at the error sign, HH. Every step you key is still said, up to the 32 elements a code can hold; elements after the 32nd change nothing and are not said.
+- **At a code that is no code,** row 1 shows the path in words ("Not a code. dit dit dah dit dah.") and, at the rest, textweaver says it.
+- **One of the codes for editing** keyed here, such as the Shift code, is read as that code and not used: "Shift code not used here." Last keyed names it.
+- **If keying goes off while a character is under way,** textweaver says that character, then "CW keying off." If you close the tree in the middle of a character, that character is said once and goes nowhere: it is never typed.
+
+### Walk by clicking
+
+In the graphical app the tree is a dialog with the six rows, a line saying what the drawing shows ("Dotted line: dit. Solid line: dah."), the drawing, and Close. The terminal app shows the rows only.
+
+- **In the rows,** a single click puts the focus on a row, and a double click acts like Enter.
+- **In the drawing,** a single click on a place moves the tree there. The drawing shows the start at the left and each place one column to the right of its parent, a dit child above a dah child. Dit lines are dotted and thin, dah lines solid and half again as wide, both in the text color: no meaning is carried by a color. A place with a character draws it in a circle, an empty place is a small circle, and the start is a square. The current place is filled solid, with one ring around it; the place last keyed has two rings. The mouse wheel scrolls the drawing up and down.
+- **Keys in the drawing** are Up or the left bracket for dit, Down or the right bracket for dah, Left or Backspace for back, Home for the start, Enter or Space to say the place, any other character to find it, and Escape to close.
+
+The rows do everything the drawing does, so the drawing is for sighted use and for pointing; you need neither the drawing nor the mouse.
+
+### What a screen reader hears in the graphical app
+
+The drawing is a tree named "Morse code tree, drawing". Each place in it is a tree item:
+
+- **Its name** is the line of the place, as row 1 says it: "K. dah dit dah."
+- **Its description** says how you reach it: "Dit branch from N.", or "Dah branch from N."
+- **Its level** is its depth: the number of elements in its code. The graphical app gives the start level 0 and the Windows adapter adds one, so on Windows a screen reader reports the start as level 1 and a code of three elements as level 4.
+- **Its state** is expanded when the place has a child. Nothing in the tree collapses.
+- **Its position** is its place among the children of its parent.
+- **The current place** is the selected item. A screen reader's Click on an item moves the tree there, as a click does, and its Focus does too, except on the place already current, which moves nothing.
+
+Nothing in the tree is told by position, shape, color or a symbol alone: every place has its name in words.
+
+### Tones
+
+With **Sound the code in the code tree** (`tree_sound`, on by default), a move made by a key, a click or a typed character sounds the code of the new place in Morse code, after textweaver has said the place. A shared code sounds once, as its first name; an empty place sounds nothing and stops the tone before it. Moves you make with the Morse key are not sounded again, since your sidetone already sounded them.
+
+The tones need a CW engine. With CW as your speech engine, it sends them. With another engine, the tree starts the same CW engine practice uses and waits up to 5 seconds for it. When there is none, or it does not start, textweaver says "No tone for the tree. Words only." once and goes on in words. The tree's sound follows the CW settings: character speed, tone and level. See [Speed and timing](#speed-and-timing) and [The tone](#the-tone).
+
+### The lesson view
+
+With **Code tree shows the lesson only** (`tree_lesson_only`, off by default), or when you press Enter on row 5, the tree walks and draws only the characters of your Koch lesson, and the places on the way to them. Opening says "Morse code tree, lesson 3: 4 shown."; switching says "Lesson 3 of 40: 4 characters shown." or "All 68 codes shown." and goes to the start. Switching on row 5 sets the setting.
+
+In the lesson view a place that lies on the way to a lesson character, but holds a character that is not in the lesson, says "Not in this lesson." with its code, and a character typed to find that is not in the lesson says "X is not in this lesson." What you key is always taken from the whole tree, so a character outside the lesson is still reached and said.
+
+### The extended codes and shared codes in the tree
+
+The six codes of textweaver's own for editing are not Morse characters. While CW codes for editing is on, one of them keyed in the tree is read as that code and not as a place: "Shift code not used here." The codes that two characters share are one place each, named with all of their meanings. Reading the tree this way, a code tells you what it can mean; where keyed text goes decides which of them it types, as [Codes that two characters share](#codes-that-two-characters-share) says.
 
 ## Record what a key adapter sends: tw cw monitor
 
@@ -414,3 +582,5 @@ The VBand and Vail adapters are keyboards: dit is Left Control and dah Right Con
 - [Reading aids: RSVP](reading-aids.md)
 - [Settings](settings.md)
 - [The command line](command-line.md)
+- [Known limits](known-limits.md#morse-code-keying)
+- [Troubleshooting](troubleshooting.md#morse-code-keying-or-practice-does-not-work)
