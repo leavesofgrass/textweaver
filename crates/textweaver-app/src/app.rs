@@ -1640,6 +1640,7 @@ impl App {
         self.sync_leave_document();
         self.stop_speech();
         self.close_preview();
+        self.cw_practice_shutdown();
         self.finish_writes();
         self.finish_update_on_close();
     }
@@ -1832,7 +1833,12 @@ impl App {
                 if self.prompt_is_checkin() {
                     return self.cancel_live_checkin();
                 }
-                if self.mode.is_prompt() && self.prompt_purpose == PromptPurpose::CwCopy {
+                if self.mode.is_prompt()
+                    && matches!(
+                        self.prompt_purpose,
+                        PromptPurpose::CwCopy | PromptPurpose::CwSend
+                    )
+                {
                     self.leave_prompt();
                     return self.cw_practice_stop();
                 }
@@ -2092,6 +2098,7 @@ impl App {
             PromptPurpose::CommentText => return self.answer_new_comment(text),
             PromptPurpose::ImportCards => return self.answer_import_cards(text),
             PromptPurpose::CwCopy => return self.answer_cw_copy(text),
+            PromptPurpose::CwSend => return self.answer_cw_send(text),
             PromptPurpose::GitHubToken => return self.answer_github_token(text),
             PromptPurpose::LivePassword => return self.answer_live_password_then_open(text),
             PromptPurpose::LiveSetup => return self.answer_live_form(text),
@@ -2572,11 +2579,12 @@ impl App {
             A::CwPracticeKoch
             | A::CwPracticeCharacters
             | A::CwPracticeWords
+            | A::CwPracticeCallsigns
+            | A::CwPracticeDocument
+            | A::CwPracticeMode
             | A::CwPracticeProgress => return self.cw_practice_action(a),
-            // Beta 7: named and in the menus; their builders replace this.
-            A::CwPracticeCallsigns | A::CwPracticeDocument | A::CwPracticeMode | A::CwTree => {
-                return self.cw_not_built_yet(a);
-            }
+            // Beta 7: named and in the menus; its builder replaces this.
+            A::CwTree => return self.cw_not_built_yet(a),
             A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
             A::CwSetupKey => return self.cw_setup_key_command(),
             A::CwChooseInput => return self.cw_choose_input_command(),

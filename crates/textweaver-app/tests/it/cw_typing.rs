@@ -275,6 +275,25 @@ fn a_practice_answer_takes_keyed_text_and_bt_types_equals() {
 }
 
 #[test]
+fn a_sending_answer_takes_keyed_text_and_bt_types_equals() {
+    let (mut app, said) = rig(Settings::default(), false);
+    app.cw_open_prompt(PromptPurpose::CwSend);
+    assert_eq!(app.cw_target(), CwTarget::TextOnly);
+    app.cw_feed(&[ch("k"), BT, ch("m")]);
+    assert_eq!(prompt_text(&app), "k=m");
+    app.cw_feed(&[ch("<AR>"), shift(), BT]);
+    assert_eq!(prompt_text(&app), "k=m+<BT>");
+    // No code ends a sending turn or acts as a command.
+    app.cw_feed(&[enter(), escape(), palette()]);
+    assert_eq!(
+        app.prompt_model().map(|p| p.purpose),
+        Some(PromptPurpose::CwSend)
+    );
+    assert_eq!(prompt_text(&app), "k=m+<BT>");
+    assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
+}
+
+#[test]
 fn a_practice_answer_takes_keyed_text_with_document_only_set() {
     let mut s = Settings::default();
     s.speech.cw.typing_in = CwTypingIn::Document;
@@ -736,27 +755,31 @@ fn a_field_edit_splices_at_the_caret() {
 
 #[test]
 fn a_field_keeps_a_practice_answer_open() {
-    let (mut app, said) = rig(Settings::default(), false);
-    app.set_cw_frontend_fields(true);
-    app.cw_open_prompt(PromptPurpose::CwCopy);
-    for t in [CwTyped::Enter, CwTyped::Escape, CwTyped::Palette] {
+    // Both practice answers, copying and sending, on the field path.
+    for purpose in [PromptPurpose::CwCopy, PromptPurpose::CwSend] {
+        let (mut app, said) = rig(Settings::default(), false);
+        app.set_cw_frontend_fields(true);
+        app.cw_open_prompt(purpose);
+        for t in [CwTyped::Enter, CwTyped::Escape, CwTyped::Palette] {
+            assert_eq!(
+                app.cw_type_into_field(&t, "k", 1..1, false),
+                FieldEdit::Nothing,
+                "{purpose:?}"
+            );
+        }
+        assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
+        let bt = CwTyped::Shared {
+            code: SharedCode::Bt,
+            shift: false,
+        };
         assert_eq!(
-            app.cw_type_into_field(&t, "k", 1..1, false),
-            FieldEdit::Nothing
+            app.cw_type_into_field(&bt, "k", 1..1, false),
+            FieldEdit::Replace {
+                text: "k=".into(),
+                caret: 2
+            }
         );
     }
-    assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
-    let bt = CwTyped::Shared {
-        code: SharedCode::Bt,
-        shift: false,
-    };
-    assert_eq!(
-        app.cw_type_into_field(&bt, "k", 1..1, false),
-        FieldEdit::Replace {
-            text: "k=".into(),
-            caret: 2
-        }
-    );
 }
 
 #[test]

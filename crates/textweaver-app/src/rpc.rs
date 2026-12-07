@@ -244,6 +244,7 @@ fn purpose_name(p: PromptPurpose) -> &'static str {
         PromptPurpose::LiveCheckIn => "live_check_in",
         PromptPurpose::ImportCards => "import_cards",
         PromptPurpose::CwCopy => "cw_copy",
+        PromptPurpose::CwSend => "cw_send",
         PromptPurpose::SaveJoinQr => "save_join_qr",
         PromptPurpose::JoinQrImage => "join_qr_image",
     }
@@ -1199,7 +1200,7 @@ mod tests {
 
     /// Every prompt purpose and its protocol name: a change here is a
     /// protocol change, so clients are told (see the protocol version rule).
-    const PURPOSES: [(PromptPurpose, &str); 38] = [
+    const PURPOSES: [(PromptPurpose, &str); 39] = [
         (PromptPurpose::Find, "find"),
         (PromptPurpose::GoTo, "go_to"),
         (PromptPurpose::Open, "open"),
@@ -1236,6 +1237,7 @@ mod tests {
         (PromptPurpose::LiveCheckIn, "live_check_in"),
         (PromptPurpose::ImportCards, "import_cards"),
         (PromptPurpose::CwCopy, "cw_copy"),
+        (PromptPurpose::CwSend, "cw_send"),
         (PromptPurpose::SaveJoinQr, "save_join_qr"),
         (PromptPurpose::JoinQrImage, "join_qr_image"),
     ];
@@ -1284,6 +1286,7 @@ mod tests {
                 | PromptPurpose::LiveCheckIn
                 | PromptPurpose::ImportCards
                 | PromptPurpose::CwCopy
+                | PromptPurpose::CwSend
                 | PromptPurpose::SaveJoinQr
                 | PromptPurpose::JoinQrImage => name,
             };

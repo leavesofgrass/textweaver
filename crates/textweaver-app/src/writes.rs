@@ -264,6 +264,10 @@ impl App {
                 self.error(&m);
                 Vec::new()
             }
+            Report::CwPracticeFailed(e) => {
+                self.cw_practice_save_failed(&e);
+                Vec::new()
+            }
             Report::ProfilesFailed(e) => {
                 let m = self.msg_args(
                     "profiles-save-failed",
