@@ -695,6 +695,24 @@ impl App {
         msg
     }
 
+    /// What "CW keying on" says after its first line: the keyer and speed,
+    /// the terminal's keys, the mouse. For a quiet start that must still
+    /// tell the learner how to key (the practice spec's R55). Leaves out
+    /// where keyed text can go.
+    pub(crate) fn cw_keying_how(&mut self) -> String {
+        let keys = self.cw_key_choice();
+        let mut parts = self.keyer_parts();
+        if let Some(line) = self.terminal_keys_line(&keys) {
+            parts.push(line);
+        }
+        if self.cw_input.mouse.live() {
+            parts.push(self.mouse_on_message());
+        } else if self.cw_mouse_unrouted() {
+            parts.push(self.msg("cw-mouse-not-routed"));
+        }
+        parts.join(" ")
+    }
+
     /// The keyer's lines when keying turns on: its type and the keying
     /// speed, and that automatic spaces are off when they are.
     fn keyer_parts(&self) -> Vec<String> {

@@ -225,6 +225,8 @@ pub(crate) enum Report {
     ProfilesFailed(String),
     /// Saving the study cards failed.
     CardsFailed(String),
+    /// Saving the CW practice progress failed.
+    CwPracticeFailed(String),
     /// A settings save finished; `Ok(true)` when settings another
     /// program wrote were kept.
     Settings { result: Result<bool, String> },
@@ -644,12 +646,10 @@ fn do_job(job: Job, reports: &Sender<Report>, state: &mut WriterState, supersede
             .save(&key, &deck)
             .err()
             .map(|e| Report::CardsFailed(e.to_string())),
-        Job::CwPractice { paths, progress } => {
-            if let Err(e) = progress.save(&paths) {
-                log::warn!("cannot save CW practice progress: {e}");
-            }
-            None
-        }
+        Job::CwPractice { paths, progress } => progress.save(&paths).err().map(|e| {
+            log::warn!("cannot save CW practice progress: {e}");
+            Report::CwPracticeFailed(e.to_string())
+        }),
         Job::Profiles { paths, profiles } => profiles
             .save(&paths)
             .err()

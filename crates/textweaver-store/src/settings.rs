@@ -763,19 +763,6 @@ mod empty_is_none {
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
 pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
-    // Practice (task 3.1).
-    (
-        "cw.practice_mode",
-        "not wired yet, beta 7 task 3.1: copying or sending",
-    ),
-    (
-        "cw.practice_weighting",
-        "not wired yet, beta 7 task 3.1: favoring misses",
-    ),
-    (
-        "cw.practice_send_pause_ms",
-        "not wired yet, beta 7 task 3.1: the sending pause",
-    ),
     // The code tree (task 3.6).
     (
         "cw.tree_sound",

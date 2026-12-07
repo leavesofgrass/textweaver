@@ -323,7 +323,7 @@ The notes commands return `status` and `effects` but no `pending`.
 
 #### Prompt purposes
 
-A prompt's `purpose` is one of these 38 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
+A prompt's `purpose` is one of these 39 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
 
 - `find`: the text to find.
 - `go_to`: a line, a percentage, `start`, or `end`.
@@ -356,6 +356,7 @@ A prompt's `purpose` is one of these 38 purposes. The names are fixed: within pr
 - `comment_text`: the text of a new comment on the selection or the sentence at the cursor.
 - `import_cards`: an Anki package (`.apkg`) whose cards to add to the open document's cards.
 - `cw_copy`: what the learner copied of the Morse code practice group just sent; empty sends the group again.
+- `cw_send`: what the learner keyed of the Morse code practice group shown; empty says the group again.
 - `github_token`: a GitHub token for a private components source; empty skips. It is secret: `text` in the prompt state is one star per character, and a client should mask what it shows and never log it.
 - `live_password`: the password of a live source, kept in the system credential store; empty cancels. The `label` names the source. It is secret, like `github_token`. Answered while Open a live source waits for it, the source connects at once.
 - `live_setup`: one field of the live source form (Set up or Edit a live source, or a `.twlive` file opened): its name, broker host, encryption, certificate authority file (only with that encryption), pin (only with a pinned key), join code (only when joining by code), port, topic, user name (not when joining by code), or view. The `label` names the field and its place ("Broker host, 2 of 7"). `prompt_key` with `tab` and `shift_tab` moves between the fields, keeping each value; `up` and `down` change the encryption or the view in place; `answer` checks and saves them all, and a wrong field opens the prompt again on it.

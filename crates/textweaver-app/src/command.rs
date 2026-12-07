@@ -388,6 +388,9 @@ pub enum PromptPurpose {
     /// Answer is what the learner copied of the CW practice group just
     /// sent; empty sends it again (crate::cw_practice).
     CwCopy,
+    /// Answer is what the learner keyed of the CW practice group shown;
+    /// empty says the group again (crate::cw_practice).
+    CwSend,
     /// Answer is the file to save the join QR code to: a PNG, or an SVG
     /// when the name ends in `.svg` (crate::live::qr). Empty cancels.
     SaveJoinQr,
@@ -446,6 +449,7 @@ impl PromptPurpose {
             PromptPurpose::ImportCards => "Import study cards from Anki package",
             // The app labels each group from the message catalog.
             PromptPurpose::CwCopy => "Type what you heard",
+            PromptPurpose::CwSend => "Key what is shown",
             PromptPurpose::SaveJoinQr => "Save the QR code to file (.png or .svg)",
             PromptPurpose::JoinQrImage => "Image file with the QR code",
         }

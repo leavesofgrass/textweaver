@@ -209,11 +209,10 @@ pub enum FieldEdit {
 }
 
 /// True for a prompt that takes keyed text only: every Morse code types
-/// its text, and no code answers, cancels or opens anything. Today the
-/// practice answer, `CwCopy`.
-// Task 3.1 adds the sending answer (`CwSend`) here when it adds the purpose.
+/// its text, and no code answers, cancels or opens anything. The two
+/// practice answers, `CwCopy` and `CwSend`.
 pub(crate) fn cw_text_only(purpose: PromptPurpose) -> bool {
-    matches!(purpose, PromptPurpose::CwCopy)
+    matches!(purpose, PromptPurpose::CwCopy | PromptPurpose::CwSend)
 }
 
 /// True for a prompt whose answer replaces many things or sends something
@@ -630,6 +629,12 @@ impl App {
     /// True while keyed things wait to be routed by the app core.
     pub(crate) fn cw_typing_waits(&self) -> bool {
         !self.cw_typing.frontend_fields && !self.cw_typing.waiting.is_empty()
+    }
+
+    /// True while any keyed thing waits in the queue, whichever frontend
+    /// is to take it (the practice spec's R11).
+    pub(crate) fn cw_typed_waiting(&self) -> bool {
+        !self.cw_typing.waiting.is_empty()
     }
 
     /// Shift waits for the next character: the keyed line shows it.
@@ -1603,6 +1608,7 @@ mod tests {
     #[test]
     fn only_the_practice_answer_is_text_only() {
         assert!(cw_text_only(PromptPurpose::CwCopy));
+        assert!(cw_text_only(PromptPurpose::CwSend));
         assert!(!cw_text_only(PromptPurpose::Find));
         assert!(!cw_text_only(PromptPurpose::CommandPalette));
         assert!(cw_enter_needs_keyboard(PromptPurpose::ReplaceWith));
