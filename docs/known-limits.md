@@ -85,6 +85,17 @@ These limits apply to the textweaver app (`textweaver`). The terminal reader doe
 - **The sidetone needs a speech engine that plays its own audio.** There is none with the silent engine or when a screen reader speaks for textweaver.
 - **The adapters were tested from their manuals, not with the hardware** ([Adapters](cw.md#adapters)).
 
+## Morse code practice and the code tree
+
+- **Turning keying on during a copying round ends the round.** The command that turns keying on leaves the practice prompt, and practice then says "Practice stopped: its prompt closed." Turn keying on first, then start the round. A sending round turns keying on by itself ([Practice and keying](cw.md#practice-and-keying)).
+- **In the code tree's rows, a single click only focuses a row, and a double click acts like Enter.** In the drawing in the graphical app, a single click on a place, or a screen reader's Click on its item, moves the place ([Walk by clicking](cw.md#walk-by-clicking)).
+- **In a graphical app window about 480 pixels tall, the drawing shows only the current place.** Its parent, its children and the lines between them are off the drawing. The six rows and the items a screen reader reads do not depend on what is drawn, so nothing is lost to the keyboard or a screen reader.
+- **On Windows, the code tree's items report a position but not a set size.** The drawing sets the size of each set on each item, and the Windows adapter reads the size from the container, so a screen reader may say a position without "of 2". This comes from reading the adapter, not from a trial with a screen reader.
+- **The tree's levels and set sizes have not been checked on Linux.** The levels are counted from zero in the accessibility tree, and the Windows adapter adds one; how the Linux adapter reports them has not been looked at.
+- **Three places say "from empty" without saying which empty place.** The description of the error sign's place (eight dits), of the empty place of eight elements that leads to SOS, and of the place for SOS says "Dit branch from empty.", because the code of the parent does not fit 40 cells. The item's own name carries its whole code, so nothing is lost.
+- **Keyed steps past 32 elements cannot be shown.** A code holds 32 elements. Elements keyed after the 32nd change nothing in the tree and are not said.
+- **What only a listening test settles is not claimed.** How the tones sound, whether NVDA and JAWS read each changed row once and in time with the keys, and how the sending pause feels on a real key have been tried only in tests with stand-ins, not by ear.
+
 ## Documents
 
 - **Translating a document** is not offered.

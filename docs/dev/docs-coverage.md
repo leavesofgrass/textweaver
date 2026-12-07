@@ -107,6 +107,8 @@ Every guide was read again against the beta 4 entries of the changelog. The feat
 - CW as a speech engine, its settings, and audio export in Morse code: cw.md, speech.md, audio-export.md, settings.md. Pass, after fix.
 - CW keying, key adapters, and `tw cw monitor` and `tw cw ports`: cw.md, editing.md, gui.md, command-line.md, troubleshooting.md. Pass, after fix.
 - Morse code practice (Koch lessons and drills), `cw_copy` in JSON-RPC: cw.md, json-rpc.md. Pass.
+- Sending practice, the call sign and document drills, the practice mode command (`cw_practice_mode`), the misses weighting, the sending pause, how progress is saved, and `cw_send` in JSON-RPC: cw.md, settings.md, json-rpc.md, keyboard.md, known-limits.md, troubleshooting.md, whats-new.md. Pass.
+- The Morse code tree (`cw_tree`), its six rows, its keys, the Morse key walk, the drawing and its accessibility tree, the tones and the lesson view, with `tree_sound` and `tree_lesson_only`: cw.md, settings.md, keyboard.md, known-limits.md, troubleshooting.md, whats-new.md. Pass.
 - The `textweaver-cw` crate, the vault resolver and index, canvases in formats, and the tree dump retries: dev/architecture.md, dev/testing.md, site/architecture.html. Pass, after fix.
 
 ## Beta 5, written on Monday, October 26, 2026 and extended for the release on Thursday, October 29, 2026
