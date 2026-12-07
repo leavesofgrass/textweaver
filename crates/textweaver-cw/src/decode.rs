@@ -464,6 +464,25 @@ impl Decoder {
         self.in_word = false;
     }
 
+    /// The character under way, as it would be sorted now, by the same
+    /// rule as [`Decoder::finish`]: the tones heard so far, each a dit or
+    /// a dah by the boundary learned so far (a tone still on is not
+    /// counted). `None` when no tone of a character has ended. At most the
+    /// first 32 elements.
+    pub fn pending_code(&self) -> Option<Code> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        let mut code = Code::EMPTY;
+        for &len in &self.pending {
+            match code.with(len >= self.boundary_ms) {
+                Some(next) => code = next,
+                None => break,
+            }
+        }
+        Some(code)
+    }
+
     /// Forgets the character under way (keying stopped); the speed
     /// learned stays.
     pub fn clear(&mut self) {
@@ -879,6 +898,53 @@ mod tests {
         });
         assert!((d.wpm() - 30.0).abs() < 0.01);
         assert_eq!(d.options().word_gap_units, 9.0);
+    }
+
+    /// The code tree follows the hand: the path so far, then none once the
+    /// character has ended.
+    #[test]
+    fn pending_code_is_the_path_so_far() {
+        let mut d = Decoder::new(20);
+        assert_eq!(d.pending_code(), None);
+        let t = key(&mut d, 0.0, &[3.0, 1.0]);
+        assert_eq!(d.pending_code(), Code::parse("-."));
+        let t = key(&mut d, t + 60.0, &[3.0]);
+        assert_eq!(d.pending_code(), Code::parse("-.-"));
+        d.advance(t + 3.0 * 60.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("k"))]);
+        assert_eq!(d.pending_code(), None);
+    }
+
+    /// The whole path is sorted again as the boundary is learned: a first
+    /// tone heard as a dah becomes a dit once a much longer tone follows.
+    #[test]
+    fn pending_code_follows_a_changed_boundary() {
+        let mut d = Decoder::new(20);
+        let t = key(&mut d, 0.0, &[130.0 / 60.0]);
+        assert_eq!(d.pending_code(), Code::parse("-"), "130 ms is past 120");
+        key(&mut d, t + 60.0, &[390.0 / 60.0]);
+        assert_eq!(d.pending_code(), Code::parse(".-"), "now a dit, then a dah");
+    }
+
+    /// For the same tones, the path and the character `finish` gives agree.
+    #[test]
+    fn pending_code_sorts_as_finish_does() {
+        for lens in [
+            &[1.0, 3.0, 1.0, 1.0][..],
+            &[3.0, 3.0, 1.0][..],
+            &[1.2, 0.8, 3.4, 2.9, 1.1][..],
+            &[1.0; 9][..],
+        ] {
+            let mut d = Decoder::new(20);
+            key(&mut d, 0.0, lens);
+            let path = d.pending_code().expect("tones were heard");
+            d.finish();
+            assert_eq!(
+                d.take(),
+                [Decoded::Char(decode(&path.to_string()))],
+                "{lens:?}"
+            );
+        }
     }
 
     #[test]
