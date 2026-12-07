@@ -367,12 +367,17 @@ Keyed text never answers a yes-or-no question with yes, and a secret field takes
 
 ### Morse practice
 
-Koch method practice rounds. See [Practice and training](cw.md#practice-and-training). The [settings reference](settings-reference.md#morse-practice) lists every setting of this section; those below are the ones the practice guide describes.
+Morse code practice, copying and sending, with the Koch method and the other drills, and the Morse code tree. See [Practice and training](cw.md#practice-and-training) and [The Morse code tree](cw.md#the-morse-code-tree). The [settings reference](settings-reference.md#morse-practice) lists every setting of this section; those below are the ones the guide describes.
 
-- `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch round, in percent (50 to 100), that adds the next character.
+- `speech.cw.practice_mode`, default `"copy"`: how a new practice round is answered, `"copy"` (textweaver sends a group and you type or key it) or `"send"` (textweaver shows a group and you key it). The command that switches between them changes this setting. A round keeps the mode it began in.
+- `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch copying round, in percent (50 to 100), that adds the next character.
 - `speech.cw.practice_group`, default `5`: the characters in each practice group, 2 to 10.
 - `speech.cw.practice_groups`, default `10`: the groups in a practice round, 1 to 50.
-- `speech.cw.practice_delay_ms`, default `1000`: the quiet before each practice group is sent, 0 to 5000 milliseconds, after the time textweaver's spoken message is expected to take. See [Practice and training](cw.md#practice-and-training).
+- `speech.cw.practice_delay_ms`, default `1000`: the quiet before each copying group is sent, 0 to 5000 milliseconds, after the time textweaver's spoken message is expected to take. A sending round sends nothing, so it does not use it. See [Practice and training](cw.md#practice-and-training).
+- `speech.cw.practice_weighting`, default `true`: characters missed lately come up more often in Koch and random character groups, up to four times as often as a character never missed.
+- `speech.cw.practice_send_pause_ms`, default `3000`: in sending practice, how long the key must be quiet before the group is judged, 1000 to 10000 milliseconds. Enter on the keyboard judges it at once.
+- `speech.cw.tree_sound`, default `true`: the Morse code tree sounds the code of each new place, after it says the place, when the move was made by a key, a click or a typed character. Moves made with the Morse key are not sounded again.
+- `speech.cw.tree_lesson_only`, default `false`: the Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this setting too.
 
 ### Display
 
