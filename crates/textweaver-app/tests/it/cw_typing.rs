@@ -755,27 +755,31 @@ fn a_field_edit_splices_at_the_caret() {
 
 #[test]
 fn a_field_keeps_a_practice_answer_open() {
-    let (mut app, said) = rig(Settings::default(), false);
-    app.set_cw_frontend_fields(true);
-    app.cw_open_prompt(PromptPurpose::CwCopy);
-    for t in [CwTyped::Enter, CwTyped::Escape, CwTyped::Palette] {
+    // Both practice answers, copying and sending, on the field path.
+    for purpose in [PromptPurpose::CwCopy, PromptPurpose::CwSend] {
+        let (mut app, said) = rig(Settings::default(), false);
+        app.set_cw_frontend_fields(true);
+        app.cw_open_prompt(purpose);
+        for t in [CwTyped::Enter, CwTyped::Escape, CwTyped::Palette] {
+            assert_eq!(
+                app.cw_type_into_field(&t, "k", 1..1, false),
+                FieldEdit::Nothing,
+                "{purpose:?}"
+            );
+        }
+        assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
+        let bt = CwTyped::Shared {
+            code: SharedCode::Bt,
+            shift: false,
+        };
         assert_eq!(
-            app.cw_type_into_field(&t, "k", 1..1, false),
-            FieldEdit::Nothing
+            app.cw_type_into_field(&bt, "k", 1..1, false),
+            FieldEdit::Replace {
+                text: "k=".into(),
+                caret: 2
+            }
         );
     }
-    assert_eq!(count(&said, "Enter and Escape codes are off here."), 3);
-    let bt = CwTyped::Shared {
-        code: SharedCode::Bt,
-        shift: false,
-    };
-    assert_eq!(
-        app.cw_type_into_field(&bt, "k", 1..1, false),
-        FieldEdit::Replace {
-            text: "k=".into(),
-            caret: 2
-        }
-    );
 }
 
 #[test]

@@ -1640,6 +1640,7 @@ impl App {
         self.sync_leave_document();
         self.stop_speech();
         self.close_preview();
+        self.cw_practice_shutdown();
         self.finish_writes();
         self.finish_update_on_close();
     }

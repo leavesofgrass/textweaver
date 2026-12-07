@@ -375,6 +375,15 @@ impl App {
         self.cw_practice.speech = Some(speech);
     }
 
+    /// Tests: practice waits on `rx` for its engine, as it waits on the
+    /// helper thread that runs the frontend's speech starter. The test
+    /// answers, or drops the sender to end the wait without a word.
+    #[doc(hidden)]
+    pub fn set_cw_practice_starting(&mut self, rx: Receiver<Option<SpeechService>>) {
+        self.cw_practice.starting = Some(rx);
+        self.cw_practice.engine_wait_from = None;
+    }
+
     /// Tests: while set, practice calls none of the three keying entry
     /// points (the quiet start, the quiet stop, the key's state) and reads
     /// this value in their place. Everything else is real.
@@ -668,6 +677,7 @@ impl App {
                             if !parts.is_empty() {
                                 self.tell(&parts.join(" "));
                             }
+                            self.close_orphan_practice_prompt();
                             let msg = self.msg("cw-practice-no-keying");
                             self.error(&msg);
                             return vec![Effect::Redraw];
@@ -683,6 +693,7 @@ impl App {
                         if !parts.is_empty() {
                             self.tell(&parts.join(" "));
                         }
+                        self.close_orphan_practice_prompt();
                         let msg = self.msg("cw-practice-unavailable");
                         self.error(&msg);
                         return vec![Effect::Redraw];
@@ -715,6 +726,21 @@ impl App {
         match mode {
             CwPracticeMode::Copy => self.open_copy_prompt(&before, false),
             CwPracticeMode::Send => self.open_send_prompt(&before, false),
+        }
+    }
+
+    /// A start failed after the old round was replaced, and that round
+    /// left its prompt open (a replaced round does not close it): closes
+    /// a practice prompt no round owns, so no keyed text goes into a
+    /// prompt no one shows or judges.
+    fn close_orphan_practice_prompt(&mut self) {
+        let practice =
+            |p: PromptPurpose| matches!(p, PromptPurpose::CwCopy | PromptPurpose::CwSend);
+        if self.mode.is_prompt() && practice(self.prompt_purpose) {
+            self.leave_prompt();
+        }
+        if self.prompt_model().is_some_and(|p| practice(p.purpose)) {
+            self.prompt_model = None;
         }
     }
 
@@ -910,10 +936,15 @@ impl App {
             } else {
                 self.cw_practice.speech.as_ref()
             };
-            if let Some(s) = s
-                && let Some((text, _)) = self.cw_practice.sending.take()
-            {
-                s.say(text, SayMode::Interrupt);
+            if let Some(s) = s {
+                if let Some((text, _)) = self.cw_practice.sending.take() {
+                    s.say(text, SayMode::Interrupt);
+                }
+            } else if self.cw_practice.starting.is_none() {
+                // No engine is left and none is coming: the text goes, so
+                // the tick falls back to its idle rate.
+                log::warn!("no CW engine for the practice text; it was dropped");
+                self.cw_practice.sending = None;
             }
         }
         let Some(round) = self.cw_practice.round.as_ref() else {
@@ -968,6 +999,10 @@ impl App {
         };
         self.cw_practice.starting = None;
         self.cw_practice.engine_wait_from = None;
+        if failed && self.speech.backend_id() != CW {
+            // Nothing is left to send a waiting text on.
+            self.cw_practice.sending = None;
+        }
         let copying = self
             .cw_practice
             .round
@@ -1326,6 +1361,15 @@ impl App {
             paths,
             progress: Box::new(progress),
         });
+    }
+
+    /// Quitting (from [`App::shutdown`]): a round under way keeps what its
+    /// checked groups earned. Says nothing; writes nothing when the file
+    /// could not be read this session.
+    pub(crate) fn cw_practice_shutdown(&mut self) {
+        if self.cw_practice.round.as_ref().is_some_and(|r| r.checked) {
+            self.save_practice_progress();
+        }
     }
 
     /// The writer could not save the practice file: said once in a
@@ -1772,5 +1816,40 @@ mod tests {
             ..crate::AppConfig::for_tests()
         });
         assert!(!app.cw_sound("K", "Kilo"));
+    }
+
+    /// Review, Should fix 2: text waiting to be sent never waits for ever
+    /// once no engine is left, so the tick falls back to its idle rate.
+    #[test]
+    fn a_waiting_text_with_no_engine_left_is_dropped() {
+        let not_cw = || {
+            let (speech, _log) = crate::testing::recording_service().unwrap();
+            App::new(crate::AppConfig {
+                speech,
+                ..crate::AppConfig::for_tests()
+            })
+        };
+
+        // Practice's engine fails while the text waits: the text goes at
+        // once, before its time to be sent has come.
+        let mut app = not_cw();
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.set_cw_practice_starting(rx);
+        assert!(app.cw_sound("K", "Kilo"));
+        assert!(app.cw_practice_pending());
+        let now = Instant::now();
+        drop(tx);
+        app.cw_practice_tick(now);
+        assert!(!app.cw_practice_pending());
+
+        // Practice's engine is let go while the text waits: when its time
+        // comes, nothing can take it, and it goes.
+        let mut app = not_cw();
+        let (engine, _log) = crate::testing::recording_service_as(CW).unwrap();
+        app.set_cw_practice_speech(engine);
+        assert!(app.cw_sound("K", "Kilo"));
+        app.release_practice_engine();
+        app.cw_practice_tick(Instant::now() + Duration::from_secs(3600));
+        assert!(!app.cw_practice_pending());
     }
 }

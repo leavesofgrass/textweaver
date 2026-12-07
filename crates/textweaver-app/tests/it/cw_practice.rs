@@ -1428,11 +1428,14 @@ fn starter_app(starter: SpeechStarter) -> App {
 }
 
 /// Ticks until the round's prompt has gone, for at most 10 seconds of
-/// waiting for the starter's thread.
+/// waiting for the starter's thread. Every tick is at one frozen instant,
+/// so practice's own time limit can never be what closes the round: only
+/// the engine's answer, or its silence, can.
 fn tick_until_closed(app: &mut App) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let frozen = Instant::now();
+    let deadline = frozen + Duration::from_secs(10);
     while app.mode() == Mode::Prompt && Instant::now() < deadline {
-        app.tick(Instant::now());
+        app.tick(frozen);
         std::thread::yield_now();
     }
 }
@@ -1471,12 +1474,28 @@ fn a_practice_engine_that_never_starts_is_given_up_on() {
     assert_eq!(app.status_text(), UNAVAILABLE);
     assert!(app.prompt_model().is_none());
 
-    // Its thread ends without a word.
-    let mut app = starter_app(Arc::new(|_| {
-        panic!("this starter ends without a word, as the test wants")
-    }));
+    // The wait ends without a word: the sender is dropped. No thread and
+    // no clock: one tick at a fixed instant must close the round.
+    let (speech, _main) = recording_service_as("test-recording").unwrap();
+    let mut app = App::new(AppConfig {
+        speech,
+        self_voicing: true,
+        settings: practice_settings(),
+        ..AppConfig::for_tests()
+    });
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.set_cw_practice_starting(rx);
     app.dispatch(Command::Action(ActionId::CwPracticeKoch));
-    tick_until_closed(&mut app);
+    assert_eq!(app.mode(), Mode::Prompt);
+    let t0 = Instant::now();
+    app.tick(t0);
+    assert_eq!(
+        app.mode(),
+        Mode::Prompt,
+        "still waiting while the sender lives"
+    );
+    drop(tx);
+    app.tick(t0);
     assert_eq!(app.status_text(), UNAVAILABLE);
     assert!(app.prompt_model().is_none());
 }
@@ -1571,4 +1590,47 @@ fn an_unreadable_file_is_said_once_and_a_failed_save_is_said_once() {
         app.tick(Instant::now());
     }
     assert_eq!(count_said(&said, "Could not save practice progress: "), 1);
+}
+
+#[test]
+fn quitting_during_a_round_keeps_what_its_checked_groups_earned() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let (mut app, log) = cw_app(Some(paths.clone()));
+    app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    let first = group(&log, 2);
+    app.dispatch(Command::Answer(first));
+    assert_eq!(app.mode(), Mode::Prompt, "the round is still under way");
+    app.shutdown();
+    let kept = CwPractice::load(&paths).unwrap();
+    assert!(!kept.characters.is_empty(), "{kept:?}");
+    let (asked, _) = kept.character_counts('K', CwPracticeMode::Copy);
+    let (asked_m, _) = kept.character_counts('M', CwPracticeMode::Copy);
+    assert_eq!(asked + asked_m, 5);
+    // The round's score is not kept: it did not finish.
+    assert!(kept.recent.is_empty());
+
+    // A round with nothing checked writes nothing.
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let (mut app, _log) = cw_app(Some(paths.clone()));
+    app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    app.shutdown();
+    assert!(!paths.cw_practice_file().exists());
+}
+
+#[test]
+fn a_failed_start_over_a_replaced_round_leaves_no_practice_prompt() {
+    // An old sending round over keying the learner turned on; then a
+    // copy round that has no CW engine and no way to start one.
+    let (mut app, _said) = send_rig_at(QuietStart::AlreadyOn, None);
+    koch(&mut app);
+    assert_eq!(
+        app.prompt_model().map(|p| p.purpose),
+        Some(PromptPurpose::CwSend)
+    );
+    let _ = app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeMode::Copy);
+    koch(&mut app);
+    assert!(app.prompt_model().is_none(), "no prompt no one shows");
+    assert_ne!(app.mode(), Mode::Prompt);
 }
