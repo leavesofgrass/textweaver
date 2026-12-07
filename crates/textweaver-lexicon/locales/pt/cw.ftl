@@ -42,7 +42,8 @@ cw-keying-off = Manipulação CW desligada.
 cw-keying-listening = Manipulação CW: a ouvir { $name }.
 cw-keying-midi-failed = Não foi possível abrir { $name }: { $error }. Parou após { $seconds } segundos. Desligue e ligue a manipulação para tentar de novo.
 cw-keying-no-midi = Nenhuma entrada MIDI. A manipulação escutará quando uma for conectada.
-cw-keying-midi-not-in-build = O MIDI não está nesta versão de { -brand }.cw-keying-no-sidetone = Sem tom local: { $error } A manipulação continua sem ele; use o tom local do adaptador ou do rádio.
+cw-keying-midi-not-in-build = O MIDI não está nesta versão de { -brand }.
+cw-keying-no-sidetone = Sem tom local: { $error } A manipulação continua sem ele; use o tom local do adaptador ou do rádio.
 cw-keying-unknown = Não é um caractere Morse.
 cw-keying-erased = Sinal de erro: { $text } apagado.
 cw-keying-nothing-erased = Sinal de erro: nada manipulado para apagar.
