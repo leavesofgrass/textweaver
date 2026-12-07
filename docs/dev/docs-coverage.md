@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This page lists each feature, the user guide that covers it, and whether the guide passes. It was written in a documentation sweep on Sunday, October 4, 2026, extended on Saturday, October 10, 2026, again for beta 4 on Friday, October 23, 2026, for beta 5 on Thursday, October 29, 2026, for wave 1 of beta 6 on Thursday, November 12, 2026, for wave 2 and wave 3 on Friday, November 13, 2026, and for the release the same day, when every guide was read line by line against the code, from the changelog, the keymap, the settings reference, `tw --help`, and the window's dialogs. "Pass" means the guide explains the feature and matches the code. "Pass, after fix" means the sweep added or corrected the text. "Fix" means a gap is still open.
+This page lists each feature, the user guide that covers it, and whether the guide passes. It was written in a documentation sweep on Sunday, October 4, 2026, extended on Saturday, October 10, 2026, again for beta 4 on Friday, October 23, 2026, for beta 5 on Thursday, October 29, 2026, for wave 1 of beta 6 on Thursday, November 12, 2026, for wave 2 and wave 3 on Friday, November 13, 2026, and for the release the same day, when every guide was read line by line against the code, from the changelog, the keymap, the settings reference, `tw --help`, and the window's dialogs, and again for beta 7 on Sunday, December 6, 2026. "Pass" means the guide explains the feature and matches the code. "Pass, after fix" means the sweep added or corrected the text. "Fix" means a gap is still open.
 
 The generated pages (`keyboard.md` and `settings-reference.md`) list every key and setting, so this page tracks the guides that explain them.
 
@@ -198,6 +198,22 @@ The changelog's Unreleased section was read again line by line after the three w
 - The message count in English only (140, the length of `locales/untranslated.txt`): known-limits.md. Pass. README.md and the accessibility statement name no number.
 - Typed live errors (`DisconnectReason` and `JoinLinkError` in `textweaver-mqtt`): dev/architecture.md, dev/testing.md. Pass.
 - The dev-check script's steps, its fast mode, `cargo xtask tools --check`, the workflows' triggers, and the `docs --check` rules (US English, no internal waves in the user guides, the "Not yet released" check): CONTRIBUTING.md, dev/testing.md, dev/releasing.md, dev/docker.md, dev/building.md. Pass, after fix.
+
+## Beta 7, the release sweep, checked on Sunday, December 6, 2026
+
+The sweep listed every Markdown file, searched them all for the Morse code, MIDI, keyer, sidetone, output device and settings-section statements that beta 7 changed, and read in full the guides that carry them (cw.md, whats-new.md, the Morse parts of settings.md, troubleshooting.md, known-limits.md, editing.md, gui.md, accessibility.md, screen-readers.md, quickstart.md, roadmap.md and the README), against the code and the English message catalog. Quoted messages were matched to the catalog.
+
+- Setting up a key (`cw_setup_key`, `cw_choose_input`), the three sources of keying, the chosen MIDI input and its "off" choice, and keying with no edit mode: cw.md, editing.md, gui.md, quickstart.md, settings.md, troubleshooting.md, known-limits.md, whats-new.md. Pass.
+- Six keyer types, weighting, a keying speed of its own, dot and dash memory, and the decoder options: cw.md, settings.md, whats-new.md. Pass.
+- Where keyed text goes, the six codes for editing, the safety rules, accented letters and prosigns: cw.md, editing.md, settings.md, troubleshooting.md, known-limits.md. Pass.
+- The sidetone that follows the sound output device, and the output device as a list: cw.md, speech.md, settings.md, troubleshooting.md. Pass, after fix: troubleshooting.md still told the reader to copy a device's id from `tw backends --devices`.
+- Sending practice, the call sign and document drills, the record of misses, and the Morse code tree: cw.md, settings.md, keyboard.md, known-limits.md, troubleshooting.md, accessibility.md, gui.md. Pass, after fix: the accessibility statement and the app guide did not mention the tree.
+- The four Morse sections of the settings screens (27 sections in all) and the "Keying now" row: settings.md, cw.md. Pass.
+- `tw cw ports` and `tw cw monitor`, with `--home` and `--stamps`: cw.md, command-line.md. Pass.
+- The README, the index of the guides, the roadmap and the quick start named only keying from a key or paddle and practice by copying. Pass, after fix.
+- The `textweaver-cw` crate's keyer types, sources and codes, the app's `cw_source`, `cw_typing`, `cw_setup`, `cw_tree` and `device_lists` modules, and the device-free tests of keying: dev/architecture.md, dev/testing.md. Pass, after fix.
+- The 427 English messages new or reworded in beta 7, all translated: known-limits.md, accessibility.md, whats-new.md. Pass, after fix.
+- The changelog had no beta 7 entry under Unreleased; it has one now. The RSVP rate fragment in `changelog.d` is folded in by `cargo xtask changelog`.
 
 ## Still open
 
