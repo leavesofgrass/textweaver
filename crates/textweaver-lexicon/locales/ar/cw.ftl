@@ -37,12 +37,356 @@ cw-char-question = علامة استفهام
 
 ## Beta 4: CW keying, Morse code typed with a key or paddle. $key is a
 ## key name, $name a MIDI input's name.
-cw-keying-on = الإبراق بـCW يعمل. أبرق بشفرة مورس لتُكتب عند المؤشر.
+cw-keying-on = الإبراق بـCW يعمل. أبرق بشفرة مورس لتكتب.
 cw-keying-off = الإبراق بـCW متوقف.
 cw-keying-listening = الإبراق بـCW: يستمع إلى { $name }.
-cw-keying-midi-not-in-build = MIDI غير متوفر في نسخة { -brand } هذه. محوّلات لوحة المفاتيح تعمل في تطبيق { -brand }.
+cw-keying-midi-failed = تعذر فتح { $name }: { $error }. توقف بعد { $seconds } ثانية. أوقف الإبراق وشغّله لتجرب من جديد.
+cw-keying-no-midi = لا مداخل MIDI. سيستمع الإبراق حين يتصل أحدها.
+cw-keying-midi-not-in-build = MIDI غير موجود في هذه النسخة من { -brand }.
 cw-keying-no-sidetone = لا نغمة مراقبة: { $error } يستمر الإبراق من دونها؛ استخدم نغمة المراقبة في المحوّل أو جهاز الراديو.
 cw-keying-unknown = ليس حرفًا من شفرة مورس.
 cw-keying-erased = إشارة الخطأ: مُحي { $text }.
 cw-keying-nothing-erased = إشارة الخطأ: لا شيء مُبرَق لمحوه.
+cw-keying-nothing-to-backspace = Backspace: لا شيء مُبرَق لمحوه.
 cw-keying-rsvp-on = العرض السريع يُظهر الكلمات التي تبرقها.
+
+## Beta 7: the MIDI input keying listens to, chosen in Settings or found
+## by itself. $name is an input's name (or the name saved for it), $seconds
+## the limit in seconds, $error the system's words, $count a number of
+## inputs.
+cw-midi-waiting = غير متصل: { $name }. سيستخدمه الإبراق حين يتصل.
+cw-midi-left = انقطع اتصال { $name }. سيستخدمه الإبراق ثانية حين يعود.
+cw-midi-slow = لا رد بعد من { $name }. الانتظار حتى { $seconds } ثانية.
+cw-midi-retrying = لم يُفتح { $name } بعد. المحاولة مستمرة حتى { $seconds } ثانية في المجموع.
+cw-midi-no-answer = توقف انتظار { $name }: لا رد خلال { $seconds } ثانية. تأكد من أنه يعمل وفي النطاق. سيستمع الإبراق إن ردّ.
+cw-midi-will-not-open = تعذر فتح { $name }. هو في القائمة لكن النظام لا يفتحه. توقف بعد { $seconds } ثانية. تأكد من أنه يعمل وفي النطاق، أو افصله ثم صِله من جديد. ثم أوقف الإبراق وشغّله.
+cw-midi-skipped = لم يُفتح { $name } بعد { $seconds } ثانية. إن كان محوّل مفتاحك، فاختره في الإعدادات تحت شفرة مورس.
+cw-midi-ambiguous = { $count } من مداخل MIDI تطابق { $name }. اختر أحدها في الإعدادات تحت شفرة مورس.
+cw-midi-narrowed = اتصل محوّل المفتاح. أُغلق من مداخل MIDI الأخرى: { $count }.
+cw-midi-list-failed = تعذر سرد مداخل MIDI: { $error }. المحاولة من جديد لمدة { $seconds } ثانية.
+cw-midi-list-no-answer = لا رد عند سرد مداخل MIDI. المحاولة من جديد لمدة { $seconds } ثانية.
+cw-midi-list-gave-up = تعذر سرد مداخل MIDI: { $error }. توقف بعد { $seconds } ثانية. أوقف الإبراق وشغّله لتجرب من جديد.
+cw-midi-list-gave-up-no-answer = تعذر سرد مداخل MIDI: لا رد خلال { $seconds } ثانية. أوقف الإبراق وشغّله لتجرب من جديد.
+cw-midi-no-thread = تعذر بدء الإبراق عبر MIDI: { $error }. أوقف الإبراق وشغّله لتجرب من جديد.
+# A label in the settings list: an input saved but not connected now.
+cw-midi-choice-not-connected = غير متصل، { $name }
+# A label in the settings list: one of several inputs that share a name.
+cw-midi-choice-numbered = { $name }، { $n } من { $count }
+## Beta 7: the keying sidetone follows the sound device. $seconds is how
+## long it tries to open the device again, in all.
+cw-sidetone-restarted = أُعيد تشغيل نغمة المراقبة: تغير الجهاز.
+cw-sidetone-silent = نغمة المراقبة صامتة: جهاز الصوت غير جاهز. يستمر الإبراق في الكتابة. المحاولة مستمرة { $seconds } ثانية.
+cw-sidetone-back = عادت نغمة المراقبة.
+cw-sidetone-gave-up = نغمة المراقبة متوقفة: جهاز الصوت لم يجهز خلال { $seconds } ثانية. يستمر الإبراق في الكتابة. أوقف الإبراق وشغّله لتجرب من جديد.
+## Beta 7: what keys Morse code (keyboard keys, mouse buttons, MIDI).
+## $error is the system's words, $seconds a time limit, $name a key name
+## such as KeyZ, $source one of the cw-source-kind-* words.
+cw-source-keying-failed = تعذر بدء الإبراق بـCW: { $error } أوقف الإبراق وشغّله لتجرب من جديد.
+cw-source-held = توقف { $source }: بقي مضغوطًا { $seconds } ثانية.
+cw-source-kind-keys = مفتاح لوحة المفاتيح
+cw-source-kind-mouse = زر الفأرة
+cw-source-kind-midi = مفتاح MIDI
+cw-source-kind-controller = مفتاح وحدة التحكم
+cw-source-kind-serial = مفتاح تسلسلي
+cw-keys-unknown = مفتاح مورس غير معروف: { $name }. استخدم اسمًا مثل KeyZ أو Space.
+cw-keys-refused = رُفض مفتاح مورس: { $name }. هذا المفتاح مطلوب لشيء آخر.
+cw-keys-shared = اختير مفتاح مورس مرتين: { $name }. يبرق أول ما يُذكر من النقطة والشرطة والمفتاح المستقيم.
+cw-keys-terminal-unproven = لم تثبت مفاتيح الطرفية بعد. اضغط مفتاح مورس لتجربها.
+cw-keys-terminal-all = تستطيع مفاتيح لوحة المفاتيح الإبراق في هذه الطرفية.
+cw-keys-terminal-none = لا يمكن الإبراق بالمفاتيح هنا: هذه الطرفية لا ترسل تحرير المفاتيح الفعلي. استخدم أزرار الفأرة أو مفتاح MIDI.
+cw-keys-terminal-control = لا يمكن الإبراق بمفتاحي Control في الطرفية. اختر مفتاحي القوسين في الإعدادات.
+# The words of the settings row "Keying now", joined by a comma and a space.
+cw-source-now-off = متوقف
+cw-source-now-none = لا مفتاح
+cw-keys-now-control-brackets = Control، القوسان
+cw-keys-now-control = Control
+cw-keys-now-brackets = القوسان
+cw-keys-now-custom = مفاتيح خاصة
+# $keys is one of the cw-keys-now-* words.
+cw-keys-now-unproven = { $keys } لم تثبت
+cw-mouse-now = الفأرة
+# Mouse keying is set, but this app does not yet hand mouse buttons to keying.
+cw-mouse-now-not-routed = الفأرة لا تبرق هنا بعد
+cw-mouse-not-routed = لا تستطيع الفأرة الإبراق في هذا التطبيق بعد. أبرق بلوحة المفاتيح أو بمفتاح MIDI.
+cw-mouse-on = الإبراق بالفأرة يعمل. الزر الأيسر نقطة، والأيمن شرطة، والأوسط مفتاح مستقيم.
+cw-mouse-on-swapped = الإبراق بالفأرة يعمل. الزر الأيمن نقطة، والأيسر شرطة، والأوسط مفتاح مستقيم.
+cw-mouse-set = الإبراق بالفأرة مضبوط. يبدأ مع الإبراق بـCW.
+cw-mouse-off = الإبراق بالفأرة متوقف. تعمل الفأرة كالمعتاد.
+# Said in the terminal reader each time it captures the mouse for keying.
+cw-mouse-terminal-captured = النقرات والعجلة تذهب إلى الإبراق الآن. ونقرات قارئ الشاشة تبرق أيضًا، ولا تتحرك العجلة للتمرير.
+cw-mouse-terminal-failed = يفشل الإبراق بالفأرة في هذه الطرفية: { $error } أبرق بمفتاح MIDI أو بمفتاحي القوسين.
+## Beta 7: the keyer, said when keying turns on. $keyer is a keyer's name,
+## as the settings list shows it.
+cw-keyer-status = المُبرِق: { $keyer }، { $wpm } كلمة في الدقيقة.
+cw-keyer-status-straight = المُبرِق: مفتاح مستقيم.
+cw-decoder-spaces-off = المسافات التلقائية متوقفة.
+## Beta 7: where keyed Morse code is typed, and the codes for editing.
+## $key and $palette are key names, $char a character, $name and $other
+## cw-code-name-* words, $pair a pair of Shift signs.
+cw-typing-nowhere = لا شيء هنا يقبل النص المُبرَق.
+cw-typing-nowhere-hint = شغّل وضع التحرير بـ{ $key }. أو افتح لوحة الأوامر بـ{ $palette }.
+cw-typing-secret = لم يُقبل النص المُبرَق: حقل سري. اكتبه بلوحة المفاتيح.
+## $text is what was keyed and not typed, said at the end of the word.
+cw-typing-not-typed = { $text } لم يُكتب.
+cw-typing-code-unused = شفرة { $name } غير مستخدمة هنا.
+cw-typing-document-only = يكتب الإبراق في المستند فقط. الإعداد هو أين يكتب الإبراق بـCW.
+cw-typing-enter-keyboard = يحتاج Enter إلى لوحة المفاتيح هنا.
+cw-typing-close-first = أغلق هذا أولًا، ثم افتح اللوحة.
+cw-typing-yes-keyboard = تحتاج الموافقة إلى لوحة المفاتيح هنا. أبرق N للرفض.
+cw-typing-text-only = شفرتا Enter وEscape متوقفتان هنا. أرح المفتاح، أو اضغط Enter.
+# Not said: it ends the keyed line while Shift waits.
+cw-code-shift-mark = <shift>
+cw-code-no-pair = لا إشارة Shift لـ{ $char }
+cw-code-taken = لم تُستخدم شفرة { $name }: هي حرف من مورس.
+cw-code-twice = لم تُستخدم شفرة { $name }: لـ{ $other } الشفرة نفسها.
+cw-code-bad-pair = لم يُستخدم زوج Shift { $pair }: الزوج هو الإشارة المُبرَقة ثم الإشارة المكتوبة.
+cw-code-name-shift = Shift
+cw-code-name-backspace = Backspace
+cw-code-name-enter = Enter
+cw-code-name-space = المسافة
+cw-code-name-escape = Escape
+cw-code-name-palette = لوحة الأوامر
+## Beta 7: practice by sending, call signs, document words, and the record
+## of misses. $text is a group, $n and $groups numbers, $sent, $typed and
+## $keyed characters, $chars a list of characters, $file a file name.
+cw-practice-mode-send = التمرين بالإرسال: أبرق ما يظهر.
+cw-practice-mode-copy = التمرين بالنسخ: اكتب ما تسمع.
+cw-practice-sending = الإرسال.
+cw-practice-keying-on = الإبراق بـCW يعمل في هذه الجولة.
+cw-practice-send = أرسل: { $text }. المجموعة { $n } من { $groups }.
+cw-practice-send-again = مرة أخرى. أرسل: { $text }. المجموعة { $n } من { $groups }.
+cw-practice-send-score = { $correct } من { $total }. الأخطاء: { $missed }. أبرقتَ: { $keyed }.
+cw-practice-send-wrong = { $sent } أُبرق { $typed }
+cw-practice-send-missing = { $sent } لم يُبرق
+cw-practice-send-waiting = لم يُبرق شيء بعد. أبرق المجموعة، أو اضغط Escape للإيقاف.
+cw-practice-keying-lost = توقف التمرين: توقف الإبراق بـCW.
+cw-practice-no-keying = تعذر بدء تمرين الإرسال: لم يعمل الإبراق بـCW. ابدأ من جديد حين يكون المفتاح جاهزًا.
+cw-practice-callsigns-start =
+    { $groups ->
+        [one] إشارات النداء، مجموعة واحدة.
+        [two] إشارات النداء، مجموعتان.
+        [few] إشارات النداء، { $groups } مجموعات.
+        [many] إشارات النداء، { $groups } مجموعة.
+       *[other] إشارات النداء، { $groups } مجموعة.
+    }
+cw-practice-document-start =
+    { $groups ->
+        [one] كلمات المستند، مجموعة واحدة.
+        [two] كلمات المستند، مجموعتان.
+        [few] كلمات المستند، { $groups } مجموعات.
+        [many] كلمات المستند، { $groups } مجموعة.
+       *[other] كلمات المستند، { $groups } مجموعة.
+    }
+cw-practice-selection-start =
+    { $groups ->
+        [one] الكلمات المحددة، مجموعة واحدة.
+        [two] الكلمات المحددة، مجموعتان.
+        [few] الكلمات المحددة، { $groups } مجموعات.
+        [many] الكلمات المحددة، { $groups } مجموعة.
+       *[other] الكلمات المحددة، { $groups } مجموعة.
+    }
+cw-practice-no-document = لا مستند مفتوح. افتح مستندًا، ثم ابدأ هذا التمرين من جديد.
+cw-practice-few-words = كلمات التمرين قليلة: { $count }، والمطلوب { $needed }. لا تُحسب إلا الكلمات من حروف وأرقام عادية.
+cw-practice-set-aside = تضرر تقدم التمرين. سيبدأ من جديد، ويبقى الملف القديم باسم { $file }.
+cw-practice-read-failed = تعذرت قراءة تقدم التمرين: { $error } لن يُحفظ تمرين هذه الجلسة.
+cw-practice-save-failed = تعذر حفظ تقدم التمرين: { $error } أكمل جولة أخرى لتجرب من جديد.
+cw-practice-weak-copy = أكثر الأخطاء عند النسخ: { $chars }.
+cw-practice-weak-send = أكثر الأخطاء عند الإرسال: { $chars }.
+cw-practice-prompt-closed = توقف التمرين: أُغلق طلب الإدخال.
+cw-practice-idle = توقف التمرين: لم يُبرق شيء منذ { $minutes } دقيقة.
+cw-char-colon = نقطتان رأسيتان
+cw-char-apostrophe = فاصلة عليا
+cw-char-hyphen = واصلة
+cw-char-open-bracket = فتح قوس
+cw-char-close-bracket = إغلاق قوس
+cw-char-quote = علامة تنصيص
+cw-char-plus = زائد
+cw-char-at = علامة آت
+cw-char-exclamation = علامة تعجب
+cw-char-ampersand = علامة و
+cw-char-semicolon = فاصلة منقوطة
+cw-char-underscore = شرطة سفلية
+cw-char-dollar = علامة دولار
+cw-char-prosign = إشارة إجرائية
+## Beta 7: the Morse code tree. $count and $lesson are numbers, $name a
+## character's or place's name, $code a code in words (dah dit dah), $char
+## a typed character, $a and $b two names.
+cw-tree-title = شجرة شفرة مورس
+cw-tree-open = شجرة شفرة مورس، { $count } شفرة.
+cw-tree-open-lesson = شجرة شفرة مورس، الدرس { $lesson }: المعروض { $count }.
+cw-tree-keys-1 = مفتاحا القوسين: نقطة وشرطة. اليسار: رجوع.
+cw-tree-keys-2 = Home: البداية. أي حرف: ابحث عنه.
+cw-tree-dit = نقطة
+cw-tree-dah = شرطة
+cw-tree-row-keying-off = الإبراق: متوقف
+cw-tree-row-keying-on = الإبراق: يعمل
+cw-tree-find-later = { $name } ليس في هذا الدرس.
+cw-tree-practice-running = أوقف التمرين أولًا بـEscape.
+cw-tree-name-not-code = ليس شفرة
+cw-tree-node = { $name }. { $code }.
+cw-tree-empty = فارغ. { $code }.
+cw-tree-later = ليس في هذا الدرس. { $code }.
+cw-tree-start = البداية. لا شفرة بعد.
+cw-tree-start-last = البداية. آخر ما أُبرق: { $name }.
+cw-tree-row-dit = نقطة: { $name }
+cw-tree-row-dah = شرطة: { $name }
+cw-tree-row-back = رجوع: { $name }
+cw-tree-row-no-dit = نقطة: لا فرع
+cw-tree-row-no-dah = شرطة: لا فرع
+cw-tree-row-no-back = رجوع: لا شيء، هذه البداية
+cw-tree-row-all = العرض: كل الشفرات، { $count }
+cw-tree-row-lesson = العرض: الدرس { $lesson }، { $count } حرفًا
+cw-tree-name-empty = فارغ
+cw-tree-name-start = البداية
+cw-tree-name-later = ليس في هذا الدرس
+cw-tree-name-exclamation = تعجب
+cw-tree-name-dollar = دولار
+cw-tree-or = { $a } أو { $b }
+cw-tree-no-dit = لا نقطة من هنا.
+cw-tree-no-dah = لا شرطة من هنا.
+cw-tree-at-start = أنت في البداية بالفعل.
+cw-tree-no-code = لا شفرة مورس لـ{ $char }.
+cw-tree-not-code = ليس شفرة. { $code }.
+cw-tree-not-code-long = ليس شفرة. { $count } عنصرًا.
+cw-tree-all = عُرضت كل الشفرات، { $count }.
+cw-tree-lesson = الدرس { $lesson } من 40: عُرض { $count } حرفًا.
+cw-tree-no-sound = لا نغمة للشجرة. كلمات فقط.
+cw-tree-legend = الخط المنقط: نقطة. الخط المتصل: شرطة.
+cw-tree-drawing = شجرة شفرة مورس، رسم
+cw-tree-branch-dit = فرع النقطة من { $name }.
+cw-tree-branch-dah = فرع الشرطة من { $name }.
+## Beta 7: "Set up a Morse key" and "Choose a Morse key input". Each row
+## leads with what Enter does, and the device name comes last. $name is a
+## MIDI input's name, or "NAME, k of n" for inputs of one name; $what is
+## dit, dah, straight key or "note N".
+cw-setup-row-press = اضغط مفتاح مورس الآن
+cw-setup-row-wait = انتظر: قراءة مداخل MIDI
+cw-setup-row-again = Enter: استمع من جديد
+cw-setup-row-uses = Enter يستخدم: { $name }
+cw-setup-row-uses-heard = Enter يستخدم، سُمعت { $what }: { $name }
+cw-setup-row-learns = Enter يتعلم { $what }: { $name }
+cw-setup-row-opening = جارٍ الفتح، انتظر: { $name }
+cw-setup-row-tries = Enter يجرب: { $name }
+cw-setup-row-tries-again = Enter يجرب من جديد: { $name }
+cw-setup-row-will-not = لا يُفتح: { $name }
+cw-setup-row-not-connected = غير متصل: { $name }
+cw-setup-row-chosen = اختير. { $row }
+cw-setup-row-midi-none = لا مداخل MIDI متصلة
+cw-setup-row-midi-unavailable = مداخل MIDI: غير متاحة هنا
+cw-setup-row-midi-failed = تعذر سرد مداخل MIDI
+cw-setup-row-keys = المفاتيح: { $keys }. Enter يشرح
+cw-setup-row-keys-unavailable = مفاتيح لوحة المفاتيح: غير متاحة هنا
+cw-setup-row-keys-learn = Enter يتعلم المفاتيح، سُمع { $key }
+cw-setup-row-keys-already = مفتاح مورس بالفعل: { $key }
+cw-setup-row-mouse-use = Enter يستخدم أزرار الفأرة
+cw-setup-row-mouse-on = أزرار الفأرة تبرق بالفعل
+cw-setup-row-mouse-unavailable = أزرار الفأرة: غير متاحة هنا
+cw-setup-row-automatic = Enter: مدخل MIDI تلقائي
+cw-setup-row-list = Enter: اختر من قائمة بدلًا من ذلك
+cw-setup-row-close = Enter: أغلق هذه القائمة
+cw-setup-learn-title = النقطة والشرطة
+cw-setup-learn-dit-wait = النقطة: اضغط ذلك الجانب الآن
+cw-setup-learn-dit = النقطة: { $what }
+cw-setup-learn-dah-first = الشرطة: اضغط جانب النقطة أولًا
+cw-setup-learn-dah-wait = الشرطة: اضغطها. مفتاح مستقيم: Enter
+cw-setup-learn-dah = الشرطة: { $what }
+cw-setup-learn-save-none = حفظ: لم يُسمع شيء بعد
+cw-setup-learn-save-straight = Enter: احفظ كمفتاح مستقيم
+cw-setup-learn-save-both = Enter: احفظ النقطة والشرطة
+# The learn step for a MIDI input: the input is saved too.
+cw-setup-learn-save-straight-input = Enter: احفظ المفتاح المستقيم والمدخل: { $name }
+cw-setup-learn-save-both-input = Enter: احفظ النقطة والشرطة والمدخل: { $name }
+cw-setup-learn-again = Enter: ابدأ من جديد
+cw-setup-learn-back = Enter: ارجع إلى المداخل
+cw-setup-choose-find = Enter: اعثر على مفتاحي بالضغط عليه
+cw-setup-choose-off = Enter: لا مدخل MIDI
+cw-setup-choose-input = Enter يختار: { $name }
+cw-setup-choose-chosen = اختير: { $what }
+cw-setup-choose-chosen-absent = اختير، غير متصل: { $name }
+cw-setup-choose-reading = قراءة مداخل MIDI
+cw-setup-choose-late = مداخل MIDI: لا رد بعد
+cw-setup-choose-keys = المفاتيح: { $keys }. Enter يغيّر
+cw-setup-choose-mouse-on = أزرار الفأرة: تعمل. Enter يوقف
+cw-setup-choose-mouse-off = أزرار الفأرة: متوقفة. Enter يشغّل
+## The chooser's "Chosen:" words for the two rows that name no input.
+cw-setup-what-automatic = مدخل MIDI تلقائي
+cw-setup-what-off = لا مدخل MIDI
+## $ways is the ways offered here, joined with commas.
+cw-setup-intro = إعداد مفتاح مورس. اضغطه الآن: { $ways }. يُسمّى كل ضغط مع صفه. Enter يعمل على الصف المحدد. Escape يغادر.
+cw-setup-way-midi = مفتاح MIDI
+cw-setup-way-keys = مفتاح لوحة مفاتيح
+cw-setup-way-mouse = زر فأرة
+cw-setup-intro-none = إعداد مفتاح مورس. لا يُسمع أي مفتاح هنا. تنقل بالأسهم إلى صف. Enter يعمل عليه. Escape يغادر.
+cw-setup-paused = الإبراق بـCW متوقف مؤقتًا ما دام الإعداد مفتوحًا.
+cw-setup-choose-intro = اختيار مدخل مفتاح مورس. Enter يعمل على صف. لا شيء يُفتح هنا.
+cw-setup-learn-intro-midi = النقطة والشرطة. اضغط جانب النقطة، ثم جانب الشرطة. جانب واحد فقط: Enter. المدخل: { $name }.
+cw-setup-learn-intro-keys = مفتاحا النقطة والشرطة. اضغط مفتاح النقطة، ثم مفتاح الشرطة. مفتاح واحد فقط: Enter.
+cw-setup-how = اضغط مفتاح مورس. الأسهم تتنقل. Enter يعمل على الصف المحدد. Escape يغادر.
+cw-setup-learn-how = اضغط جانب النقطة، ثم جانب الشرطة. ثم Enter على صف الحفظ.
+cw-setup-prompt-first = أغلق طلب الإدخال أولًا.
+cw-setup-closed = أُغلق الإعداد.
+cw-setup-choose-closed = أُغلقت قائمة المداخل.
+cw-setup-nothing-changed = لم يتغير شيء.
+cw-setup-keying-on-again = الإبراق بـCW يعمل من جديد.
+cw-setup-keying-off = الإبراق بـCW متوقف. { $key } يشغّله.
+cw-setup-keying-off-no-key = الإبراق بـCW متوقف. أمر الإبراق بـCW يشغّله.
+cw-setup-keying-lost = كان الإبراق بـCW يعمل وتعذرت إعادة تشغيله. هو متوقف.
+cw-setup-ready = جاهز. اضغط مفتاح مورس الآن.
+cw-setup-not-opened-one = لم يُفتح مدخل واحد. Enter على صفه يجربه: { $name }.
+cw-setup-not-opened-many = لم تُفتح بعد { $count } من المداخل. Enter على صف منها يجربه.
+# $count is a number of seconds.
+cw-setup-no-list = لا قائمة بمداخل MIDI خلال { $count } ثانية. تعمل الصفوف الأخرى.
+cw-setup-connected = اتصل، الصف { $row } من { $count }: { $name }.
+cw-setup-disconnected = انقطع الاتصال: { $name }.
+cw-setup-no-answer = لا رد، ولا استماع. Enter على صفه يجرب من جديد: { $name }.
+cw-setup-trying = جارٍ الفتح، حتى { $seconds } ثانية: { $name }.
+cw-setup-still-opening = ما زال يُفتح: { $name }.
+cw-setup-try-listening = الاستماع جارٍ الآن. اضغط مفتاحك: { $name }.
+cw-setup-try-no-answer = لا رد خلال { $seconds } ثانية. هل هو يعمل؟ { $name }.
+cw-setup-try-busy = ما زال مدخل آخر يُفتح. انتظر، أو اضغط Escape.
+cw-setup-will-not-open = لا يُفتح. افصله ثم صِله من جديد: { $name }.
+cw-setup-not-connected = غير متصل. صِله فيظهر هنا: { $name }.
+cw-setup-gone = لم يعد متصلًا. لم يُحفظ شيء: { $name }.
+cw-setup-silence = لم يُسمع شيء خلال { $seconds } ثانية. توقف الاستماع. Enter يستمع من جديد.
+cw-setup-listen-failed = فشل الاستماع إلى MIDI. تعمل الصفوف الأخرى.
+cw-setup-heard-midi = سُمعت { $what }، الصف { $row } من { $count }: { $name }.
+cw-setup-heard-key = سُمع المفتاح { $key }، الصف { $row } من { $count }.
+# $button is left mouse, right mouse or middle mouse.
+cw-setup-heard-mouse = سُمع { $button }، الصف { $row } من { $count }.
+cw-setup-button-left = الزر الأيسر للفأرة
+cw-setup-button-right = الزر الأيمن للفأرة
+cw-setup-button-middle = الزر الأوسط للفأرة
+cw-setup-enter-uses = Enter يستخدمه.
+cw-setup-enter-learns = Enter يتعلمه.
+cw-setup-what-dit = نقطة
+cw-setup-what-dah = شرطة
+cw-setup-what-straight = مفتاح مستقيم
+cw-setup-what-note = النوتة { $note }
+cw-setup-keys-cannot = لا يمكن الإبراق بمفاتيح لوحة المفاتيح هنا. استخدم صفًا آخر.
+# A letter while setup has stopped listening.
+cw-setup-not-listening = لا استماع الآن. Enter على الصف 1 يستمع من جديد.
+# Two inputs share a name and textweaver cannot tell them apart.
+cw-setup-twins = مدخلان يحملان هذا الاسم. لم يُفتح: { $name }.
+cw-setup-keys-how = اضغط المفتاح الذي تريده مفتاح مورس. ثم Enter على هذا الصف.
+cw-setup-keys-set = ضُبطت المفاتيح: { $keys }. لا شيء يتغير.
+cw-setup-mouse-set = أزرار الفأرة تبرق بالفعل. لا شيء يتغير.
+cw-setup-already-chosen = اختير بالفعل. لا شيء يتغير.
+cw-setup-learn-dit-heard = النقطة: { $what }. اضغط الآن جانب الشرطة.
+cw-setup-learn-dah-heard = الشرطة: { $what }. Enter يحفظ الاثنين.
+cw-setup-learn-same = مثل النقطة: { $what }. اضغط الجانب الآخر.
+cw-setup-learn-other-midi = تُجوهل: ليس من هذا المدخل.
+cw-setup-learn-other-keys = تُجوهل: ليس مفتاح لوحة مفاتيح.
+cw-setup-custom-kept = تبقى المفاتيح الخاصة محفوظة.
+cw-setup-saved-midi = حُفظ: مدخل مفتاح مورس { $name }.
+cw-setup-saved-notes = حُفظ: نوتة النقطة { $dit }، والشرطة { $dah }، والمدخل { $name }.
+cw-setup-saved-straight-note = حُفظ: نوتة المفتاح المستقيم { $note }، والمدخل { $name }.
+cw-setup-saved-keys = حُفظت المفاتيح. النقطة { $dit }، والشرطة { $dah }.
+cw-setup-saved-straight-key = حُفظ: المفتاح المستقيم { $key }.
+cw-setup-saved-mouse = حُفظ: الإبراق بالفأرة يعمل. الزر الأيسر نقطة، والأيمن شرطة، والأوسط مستقيم.
+cw-setup-saved-mouse-swapped = حُفظ: الإبراق بالفأرة يعمل. الزر الأيمن نقطة، والأيسر شرطة، والأوسط مستقيم.
+cw-setup-saved-automatic = حُفظ: مدخل MIDI تلقائي. يُستخدم محوّل مفتاح معروف حين يتصل.
+# Said after a save failed part way, when every setting was put back.
+cw-setup-saved-none = لم يُحفظ شيء. الإعدادات كما كانت.
+# Said after a save failed part way, when some could not be put back.
+# $settings names each such setting, joined by a comma and a space.
+cw-setup-saved-stayed = لم يُعَد كل شيء. ما زال متغيرًا: { $settings }.
