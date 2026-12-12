@@ -307,7 +307,7 @@ phonemizer = "auto"
 
 ### [speech.cw]: Morse code
 
-The character speed, the effective (Farnsworth) speed, the tone, its level, prosigns for structure, and the characters on the status line, as well as the settings for keying with a key or paddle: the keyer, the sidetone, the keys and MIDI input, and the codes for typing. See [CW: reading in Morse code](cw.md#the-settings) and [Settings](settings.md#morse-code).
+The character speed, the effective (Farnsworth) speed, the tone, its level, prosigns for structure, and the characters on the status line, as well as the settings for keying with a key or paddle: the keyer, the sidetone, the keys and MIDI input, and the codes for typing, and the switch and settings of the Morse code learning tools (off for a new user; see [Learning Morse code](cw.md#learning-morse-code)). See [CW: reading in Morse code](cw.md#the-settings) and [Settings](settings.md#morse-code).
 
 ### [speech.espeak]: eSpeak NG
 
@@ -540,7 +540,7 @@ setx TEXTWEAVER_ECI_CODE_FACTORY 1
 
 - [Getting ETI-Eloquence](eloquence.md): Eloquence on Windows, macOS, and Linux.
 - [DECtalk](dectalk.md): using an installed DECtalk.
-- [CW: reading in Morse code](cw.md): sending a document as Morse code, keying it, and practicing.
+- [CW: reading in Morse code](cw.md): sending a document as Morse code, keying it, and learning Morse code with its practice tools.
 - [Settings](settings.md): `[interface] language`, the six built-in interface languages, and `[speech.voices_by_language]`.
 - [Troubleshooting](troubleshooting.md): no speech, wrong voice, and other problems.
 - [ADR-0003: Speech threading and event timing](adr/0003-speech-threading-and-event-timing.md): how the highlight follows speech.

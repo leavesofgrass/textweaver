@@ -76,7 +76,19 @@ Beta 6 was about trust and about the reading core. It repaired three security pr
 
 ## Beta 7
 
-Beta 7 is about Morse code. It adds keying from a MIDI input, from keyboard keys and from the mouse buttons, with a guided command to find your key by pressing it, and one to choose it from a list; six keyer types, weighting, a keying speed of its own, and decoder options; accented letters and more prosigns; keyed text that lands in the document, in prompts, in find and replace, in the command palette and in list filters, with what lands nowhere spoken, and with no edit mode needed to turn keying on; six codes for editing (Shift, Backspace, Enter, Space, Escape and the command palette), so the key alone can edit; a sidetone that follows the sound output device, which is now chosen from a list in Settings; sending practice beside copying, with call sign and document drills, a record of the characters you miss, and a progress command that names them; the Morse code tree, the code table to walk by keyboard, Morse key or mouse; and Morse settings in four sections of the settings screen ([CW](cw.md)).
+Beta 7 is about Morse code. It adds keying from a MIDI input, from keyboard keys and from the mouse buttons, with a guided command to find your key by pressing it, and one to choose it from a list; six keyer types, weighting, a keying speed of its own, and decoder options; accented letters and more prosigns; keyed text that lands in the document, in prompts, in find and replace, in the command palette and in list filters, with what lands nowhere spoken, and with no edit mode needed to turn keying on; six codes for editing (Shift, Backspace, Enter, Space, Escape and the command palette), so the key alone can edit; a sidetone that follows the sound output device, which is now chosen from a list in Settings; learning tools in one menu, Tools, Morse code, behind a switch that is off until you turn it on; practice by copying, sending, listening and echo, with call sign and document drills, a choice of character orders, choosing the Koch lesson, a session reminder, a record of the characters you miss and confuse, and a progress list that names them; the Morse code tree, the code table to walk by keyboard, Morse key or mouse; and Morse settings in four sections of the settings screen ([CW](cw.md)).
+
+## Morse learning, not yet built
+
+Beta 7 puts the learning tools in one menu behind a switch, and adds listening and echo practice, a choice of character orders, choosing the Koch lesson, a session reminder and a progress list ([Learning Morse code](cw.md#learning-morse-code)). These ideas came out of the same research and are not built. None is promised.
+
+- **Word-gap timing for practice.** Stretching only the gaps between words, instead of every gap. It needs a timing that can differ for one utterance, since the CW timing is one setting for the whole program and practice must never change reading.
+- **Response time as a second weighting.** Characters you are slow to answer come up more often, beside the characters you miss. It needs a timing of each single answer.
+- **Timing feedback on sending.** Words on how even your dits, dahs and gaps were: weight, ratio and the length of the gaps.
+- **A call sign speed ladder.** Call sign practice that speeds up after each right answer and slows after a miss.
+- **Contact scripts.** Practice that follows the lines of a typical contact, and a pile-up drill.
+- **SK and the other prosigns in an order of your own.** Only AR, AS, BT and KN can be judged today, because a practice answer folds the others to one stand-in.
+- **A Morse category of its own in the keyboard reference.** The Morse commands are listed with others by what they do, and could be listed together.
 
 ## Being built next
 

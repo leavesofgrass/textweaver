@@ -54,7 +54,7 @@ There are also [interactive pages](#interactive-pages) that explain textweaver w
 ### Speech
 
 - [Speech engines and voices](speech.md): the engines, choosing a voice, rate, pitch, and volume.
-- [CW: reading in Morse code](cw.md): Morse code as a speech engine, Farnsworth speeds, prosigns, the characters on a Braille display, setting up a Morse key and keying Morse code into a document from a MIDI input, keyboard keys or the mouse, the sidetone, practice by copying and by sending, the Morse code tree, and `tw cw monitor` and `tw cw ports` for key adapters.
+- [CW: reading in Morse code](cw.md): Morse code as a speech engine, Farnsworth speeds, prosigns, the characters on a Braille display, setting up a Morse key and keying Morse code into a document from a MIDI input, keyboard keys or the mouse, the sidetone, learning Morse code (the switch for the learning tools, how Morse code is learned, practice by copying, sending, listening and echo, the character orders, the Koch lesson, practice progress), the Morse code tree, and `tw cw monitor` and `tw cw ports` for key adapters.
 - [Getting ETI-Eloquence](eloquence.md): Eloquence on macOS, Linux, and Windows.
 - [Using DECtalk](dectalk.md): a DECtalk you have installed and licensed.
 - [Audio export](audio-export.md): `tw export-audio`, audiobooks with chapters, and subtitles.

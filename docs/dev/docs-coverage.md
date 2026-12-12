@@ -215,6 +215,18 @@ The sweep listed every Markdown file, searched them all for the Morse code, MIDI
 - The 427 English messages new or reworded in beta 7, all translated: known-limits.md, accessibility.md, whats-new.md. Pass, after fix.
 - The changelog had no beta 7 entry under Unreleased; it has one now. The RSVP rate fragment in `changelog.d` is folded in by `cargo xtask changelog`.
 
+## Beta 7, the Morse learning tools, checked on Saturday, December 12, 2026
+
+The guides were brought up to date with the learning tools' new arrangement: one Morse code menu in Tools, a switch that hides the learning tools, four practice modes, a choice of character orders, choosing the Koch lesson, a session reminder, practice progress as a list and the code tree as a map. The statements were read against the code and the English message catalog, and every menu place, command name, setting label and spoken line in them was matched to the catalog. The older Beta 4 and Beta 7 entries above stay as they were written; they say which guides covered practice and the tree then, and the entries below say which cover them now.
+
+- The Morse code menu and the switch for the learning tools (`cw_learning`, `speech.cw.learning`): what it hides, how to turn it on by menu, palette and setting, what it does not touch, and what syncs: cw.md, settings.md, quickstart.md, gui.md, troubleshooting.md, known-limits.md, sync.md, accessibility.md, speech.md, whats-new.md. Pass.
+- Four practice modes, with listening and echo and their prompts (`cw_listen`, `cw_echo`), the listening pause, and group size 1: cw.md, settings.md, json-rpc.md, known-limits.md, troubleshooting.md, screen-readers.md, accessibility.md, whats-new.md. Pass.
+- The character orders, an order of your own with its four prosigns, `cw_practice_lesson`, and the session reminder: cw.md, settings.md, json-rpc.md, known-limits.md, whats-new.md. Pass.
+- Practice progress as a list, with confusions and today's time, and the record format: cw.md, whats-new.md. Pass.
+- The code tree as a map, its sentence once a run, and its lesson view following the order in use: cw.md, whats-new.md. Pass.
+- How Morse code is learned, with each point's standing: cw.md. Pass.
+- Not built, and on the roadmap: word-gap timing for practice, response time as a second weighting, timing feedback on sending, a call sign speed ladder, contact scripts, SK and the other prosigns in an order of your own, and a Morse category of its own in the keyboard reference: roadmap.md, known-limits.md. Pass.
+
 ## Still open
 
 - The 293 keyboard actions were checked key by key against the guides by the owner, Sunday, October 4, 2026. The generated keyboard page is the key list. Pass.
