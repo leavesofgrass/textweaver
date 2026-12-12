@@ -142,7 +142,7 @@ With a Morse key or paddle, Morse code you key can be typed where the keyboard w
 
 Keyed text lands in the document at the cursor while edit mode is on. It also lands in prompts, in both fields of find and replace, in the command palette and in lists that filter as you type; the setting "Where CW keying types" can limit it to the document. In reading mode, and wherever nothing takes text, nothing is typed: textweaver says "Nothing here takes keyed text. Turn on edit mode with Ctrl+E. Or open the command palette with F2." once, and then speaks what you keyed. Every keyed character either lands or is spoken. None is dropped in silence.
 
-The first time, and whenever you change keys, run the guided command **Set up a Morse key** (Tools menu and command palette), which finds your key by listening to it. Codes of textweaver's own, such as Backspace, Enter, Escape, Shift and the command palette, edit with the key alone. A keyed character never answers yes to a question; answer from the keyboard. The adapters, the keyer, the keys and the mouse buttons that can key, the codes, and what each prosign types are in [Key Morse code into a document](cw.md#key-morse-code-into-a-document).
+The first time, and whenever you change keys, run the guided command **Set up a Morse key** (Tools, Morse code, and the command palette), which finds your key by listening to it. Codes of textweaver's own, such as Backspace, Enter, Escape, Shift and the command palette, edit with the key alone. A keyed character never answers yes to a question; answer from the keyboard. The adapters, the keyer, the keys and the mouse buttons that can key, the codes, and what each prosign types are in [Key Morse code into a document](cw.md#key-morse-code-into-a-document).
 
 ## Undo and redo
 

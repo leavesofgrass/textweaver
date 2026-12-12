@@ -24,7 +24,7 @@ Settings are grouped by task, in short sections, in the same order in the termin
 10. Morse code: the sound of Morse code, the keyer, the decoder, and the sidetone.
 11. Morse code: keys: every way to key, and "Keying now", which says what keys at this moment.
 12. Morse code: typing: where keyed text goes, and the codes for editing.
-13. Morse practice.
+13. Morse code: learning: the switch for the Morse code learning tools, and the practice and tree settings, which apply while it is on.
 14. Display.
 15. Colors.
 16. Spacing, font and ruler.
@@ -323,7 +323,7 @@ Braille output and input: BRF files written and read, math braille on the displa
 
 ### Morse code
 
-The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has four sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), and [Morse practice](#morse-practice). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
+The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has four sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), and [Morse code: learning](#morse-code-learning). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
 
 - `speech.cw.wpm`, default `20`: the character speed, 5 to 50 words per minute. While CW is the engine, the rate keys change it by one, and `effective_wpm` with it in proportion.
 - `speech.cw.effective_wpm`, default `10`: the effective (Farnsworth) speed, 5 to 50 words per minute. The gaps between characters and words stretch so the text goes at this speed; at or above `wpm`, the spacing is standard.
@@ -343,7 +343,7 @@ A change to `[speech.cw]` applies from the next sentence; a reading in progress 
 
 ### Morse code: keys
 
-Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in the Tools menu and the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
+Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in Tools, Morse code, and in the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
 
 - `speech.cw.keys_preset`, default `"control_and_brackets"`: the keyboard keys that act as a Morse key while keying is on. The values are `"control_and_brackets"`, `"control"`, `"brackets"`, `"custom"` and `"off"`. See [Keyboard keys](cw.md#keyboard-keys).
 - `speech.cw.keys_dit`, `speech.cw.keys_dah` and `speech.cw.keys_straight`: with `"custom"`, the one physical key that keys each contact, by its standard name, such as `KeyZ` or `Space`. The name follows the key's place on a United States keyboard. The defaults are the left bracket, the right bracket and none.
@@ -365,17 +365,24 @@ Where keyed text goes, and the codes of textweaver's own that edit with the key 
 
 Keyed text never answers a yes-or-no question with yes, and a secret field takes nothing from the key; see [The safety rules](cw.md#the-safety-rules).
 
-### Morse practice
+### Morse code: learning
 
-Morse code practice, copying and sending, with the Koch method and the other drills, and the Morse code tree. See [Practice and training](cw.md#practice-and-training) and [The Morse code tree](cw.md#the-morse-code-tree). The [settings reference](settings-reference.md#morse-code-learning) lists every setting of this section; those below are the ones the guide describes.
+The Morse code learning tools: practice by copying, sending, listening and echo, with the Koch method and the other drills, and the Morse code tree. See [Learning Morse code](cw.md#learning-morse-code) and [The Morse code tree](cw.md#the-morse-code-tree). The [settings reference](settings-reference.md#morse-code-learning) lists every setting of this section; those below are the ones the guide describes.
 
-- `speech.cw.practice_mode`, default `"copy"`: how a new practice round is answered, `"copy"` (textweaver sends a group and you type or key it) or `"send"` (textweaver shows a group and you key it). The command that switches between them changes this setting. A round keeps the mode it began in.
+The section's first row is the switch, **Morse learning tools**. While it is off, which is how a new user starts, the section shows that one row and nothing else, and the learning commands are in no menu and no command palette list. A search of all settings still finds a hidden row, and says "Applies when learning tools are on." Keying with a Morse key never needs the switch. See [Turn the learning tools on](cw.md#turn-the-learning-tools-on).
+
+- `speech.cw.learning`, default `false`: the switch. On, the learning tools are in Tools, Morse code, and in the command palette. It syncs between computers. Only your own choice is saved and synced: a switch that is on only because a practice record exists is decided again at each start and never written to the settings file or sent. The marker `speech.cw.learning_explicit` records that you set the switch yourself. It is kept by textweaver, is not on the settings screen, and syncs with the switch.
+- `speech.cw.practice_mode`, default `"copy"`: how a new practice round is answered: `"copy"` (textweaver sends a group and you type or key it), `"send"` (textweaver shows a group and you key it), `"listen"` (textweaver sends a group, waits, then says the answer) or `"echo"` (textweaver sends a group and you key it back). The command Practice mode steps through them in that order and changes this setting. A round keeps the mode it began in.
 - `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch copying round, in percent (50 to 100), that adds the next character.
-- `speech.cw.practice_group`, default `5`: the characters in each practice group, 2 to 10.
+- `speech.cw.practice_group`, default `5`: the characters in each practice group, 1 to 10. A group of 1 drills single characters.
 - `speech.cw.practice_groups`, default `10`: the groups in a practice round, 1 to 50.
 - `speech.cw.practice_delay_ms`, default `1000`: the quiet before each copying group is sent, 0 to 5000 milliseconds, after the time textweaver's spoken message is expected to take. A sending round sends nothing, so it does not use it. See [Practice and training](cw.md#practice-and-training).
 - `speech.cw.practice_weighting`, default `true`: characters missed lately come up more often in Koch and random character groups, up to four times as often as a character never missed.
-- `speech.cw.practice_send_pause_ms`, default `3000`: in sending practice, how long the key must be quiet before the group is judged, 1000 to 10000 milliseconds. Enter on the keyboard judges it at once.
+- `speech.cw.practice_send_pause_ms`, default `3000`: in sending and echo practice, how long the key must be quiet before the group is judged, 1000 to 10000 milliseconds. Enter on the keyboard judges it at once.
+- `speech.cw.practice_listen_pause_ms`, default `1300`: in listening practice, the pause between a group sounded and its spoken answer, 200 to 5000 milliseconds in steps of 100.
+- `speech.cw.practice_order`, default `"lcwo"`: the order in which Koch practice adds characters: `"lcwo"` (Learn CW Online's), `"cwa"` (CW Academy's beginner order) or `"custom"` (your own). Each order keeps its own lesson. See [The character orders](cw.md#the-character-orders).
+- `speech.cw.practice_order_custom`, default empty: your own order, the characters in the order to learn them. It is used when `practice_order` is `"custom"`. See [An order of your own](cw.md#an-order-of-your-own).
+- `speech.cw.practice_session_minutes`, default `15`: after this many minutes of practice, a spoken reminder suggests stopping, 0 to 60 in steps of 5. 0 turns it off. The reminder never stops a round. See [The session reminder](cw.md#the-session-reminder).
 - `speech.cw.tree_sound`, default `true`: the Morse code tree sounds the code of each new place, after it says the place, when the move was made by a key, a click or a typed character. Moves made with the Morse key are not sounded again.
 - `speech.cw.tree_lesson_only`, default `false`: the Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this setting too.
 

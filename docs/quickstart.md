@@ -39,7 +39,7 @@ textweaver records your place in each document and returns to it the next time y
 ## More to try
 
 - **Alt+Shift+F2** shows or hides the Braille view in the textweaver app: the line you are reading as braille dots, for learning and teaching braille ([The Braille view](reading-aids.md#the-braille-view)).
-- **CW** is a speech engine that reads a document in Morse code, and Tools, Morse code practice teaches copying and sending it ([CW: reading in Morse code](cw.md)). With a Morse key or paddle, a keyboard key or a mouse button, the Tools command Set up a Morse key finds your key by listening to it, and **Alt+Shift+F11** turns keying on, so that what you key is typed where the keyboard would type ([Key Morse code into a document](cw.md#key-morse-code-into-a-document)).
+- **CW** is a speech engine that reads a document in Morse code, and the Morse code learning tools teach it: turn them on with Tools, Morse code, Morse learning tools, and they offer practice by copying, sending, listening and echo ([Learning Morse code](cw.md#learning-morse-code)). With a Morse key or paddle, a keyboard key or a mouse button, the command Set up a Morse key, in Tools, Morse code, finds your key by listening to it, and **Alt+Shift+F11** turns keying on, so that what you key is typed where the keyboard would type ([Key Morse code into a document](cw.md#key-morse-code-into-a-document)).
 - Obsidian notes, links between notes in a vault, and canvases open as documents ([Obsidian vaults](vault.md)).
 
 ## Who speaks
