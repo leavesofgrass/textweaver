@@ -8,7 +8,10 @@
 //!   teaches, taken from its source code: the `$kochchar` array in
 //!   `inc/functions.php` of <https://github.com/dj1yfk/lcwo>, checked on
 //!   Friday, October 23, 2026. Lesson 1 is K and M; each later lesson adds
-//!   the next character, to lesson 40 with all 41.
+//!   the next character, to lesson 40 with all 41. Other orders work the
+//!   same way ([`CWA_ORDER`], [`parse_order`] for a learner's own, and the
+//!   `order_*` functions): lesson 1 is an order's first two characters
+//!   and its last lesson holds all of it.
 //! - **Drills** ([`koch_group`], [`character_group`], [`word_group`]) draw
 //!   from a small seeded generator ([`Rng`]), so a drill is the same on
 //!   every platform for the same seed, and tests can name it.
@@ -41,11 +44,39 @@ pub const KOCH_ORDER: [char; 41] = [
 /// The last Koch lesson: every character of [`KOCH_ORDER`].
 pub const KOCH_LESSONS: u8 = 40;
 
+/// CW Academy's beginner order: letters, figures and four signs, without
+/// prosigns (a learner adds those with an order of their own).
+pub const CWA_ORDER: [char; 40] = [
+    'A', 'E', 'N', 'T', 'S', 'I', 'O', '1', '4', 'D', 'H', 'L', 'R', '2', '5', 'C', 'U', 'M', 'W',
+    '3', '6', '?', 'F', 'Y', ',', 'G', 'P', 'Q', '7', '9', '/', 'B', 'V', 'J', 'K', '0', '8', 'X',
+    'Z', '.',
+];
+
+/// The lessons of an order of `len` characters: lesson 1 is the first two
+/// and each later lesson adds one, so the last holds all of it. At least 1.
+pub fn order_lessons(len: usize) -> u8 {
+    u8::try_from(len.saturating_sub(1)).unwrap_or(u8::MAX).max(1)
+}
+
+/// The characters of lesson `lesson` of `order`, the lesson clamped to 1
+/// to [`order_lessons`]. An order of fewer than two characters gives what
+/// it has.
+pub fn order_characters(order: &[char], lesson: u8) -> &[char] {
+    let top = order_lessons(order.len());
+    let n = usize::from(lesson.clamp(1, top)) + 1;
+    &order[..n.min(order.len())]
+}
+
+/// The character lesson `lesson` of `order` adds (lesson 1 gives the
+/// second); `None` for an empty order.
+pub fn order_new_character(order: &[char], lesson: u8) -> Option<char> {
+    order_characters(order, lesson).last().copied()
+}
+
 /// The characters of Koch lesson `lesson` (1 is K and M; each later lesson
 /// adds one), clamped to 1 to [`KOCH_LESSONS`].
 pub fn koch_characters(lesson: u8) -> &'static [char] {
-    let lesson = lesson.clamp(1, KOCH_LESSONS);
-    &KOCH_ORDER[..usize::from(lesson) + 1]
+    order_characters(&KOCH_ORDER, lesson)
 }
 
 /// The character lesson `lesson` adds (K and M together for lesson 1 are
@@ -53,6 +84,35 @@ pub fn koch_characters(lesson: u8) -> &'static [char] {
 pub fn koch_new_character(lesson: u8) -> char {
     let chars = koch_characters(lesson);
     chars[chars.len() - 1]
+}
+
+/// An order of the learner's own, read from `text`: each character with a
+/// Morse code, upper case, once, in the order written, and how many were
+/// left out (no code, or a repeat). White space separates nothing and is
+/// skipped. `<AR>`, `<AS>`, `<BT>` and `<KN>` (either case) count as the
+/// one character that shares their code (`+`, `&`, `=`, `(`), as a keyed
+/// answer folds them ([`keyed_answer`]); any other prosign in angle
+/// brackets is left out, since an answer cannot tell it apart.
+pub fn parse_order(text: &str) -> (Vec<char>, usize) {
+    let mut kept: Vec<char> = Vec::new();
+    let mut left_out = 0usize;
+    let mut add = |c: Option<char>, kept: &mut Vec<char>| match c {
+        Some(c) if !kept.contains(&c) => kept.push(c),
+        _ => left_out += 1,
+    };
+    let folded = keyed_answer(text);
+    for c in folded.chars() {
+        if c.is_whitespace() {
+            continue;
+        }
+        let mut upper = c.to_uppercase();
+        let one = match (upper.next(), upper.next()) {
+            (Some(u), None) => Some(u),
+            _ => None,
+        };
+        add(one.filter(|&u| crate::table::code(u).is_some()), &mut kept);
+    }
+    (kept, left_out)
 }
 
 /// True when `correct` of `total` reaches `threshold_percent`: the Koch
@@ -164,8 +224,23 @@ pub fn koch_group_weighted(
     weight: &dyn Fn(char) -> u32,
     rng: &mut Rng,
 ) -> String {
-    let chars = koch_characters(lesson);
-    let newest = chars[chars.len() - 1];
+    order_group_weighted(&KOCH_ORDER, lesson, size, weight, rng)
+}
+
+/// [`koch_group_weighted`] over the lessons of any order: the same draws,
+/// so the Learn CW Online order gives the same groups for the same seed.
+/// An empty order gives an empty group.
+pub fn order_group_weighted(
+    order: &[char],
+    lesson: u8,
+    size: usize,
+    weight: &dyn Fn(char) -> u32,
+    rng: &mut Rng,
+) -> String {
+    let chars = order_characters(order, lesson);
+    let Some(&newest) = chars.last() else {
+        return String::new();
+    };
     let weights: Vec<u32> = chars.iter().map(|&c| weight(c)).collect();
     (0..size.max(1))
         .map(|_| {
@@ -190,9 +265,23 @@ pub fn character_group_weighted(
     weight: &dyn Fn(char) -> u32,
     rng: &mut Rng,
 ) -> String {
-    let weights: Vec<u32> = KOCH_ORDER.iter().map(|&c| weight(c)).collect();
+    character_group_weighted_from(&KOCH_ORDER, size, weight, rng)
+}
+
+/// [`character_group_weighted`] drawn from every character of `order`;
+/// an empty order gives an empty group.
+pub fn character_group_weighted_from(
+    order: &[char],
+    size: usize,
+    weight: &dyn Fn(char) -> u32,
+    rng: &mut Rng,
+) -> String {
+    if order.is_empty() {
+        return String::new();
+    }
+    let weights: Vec<u32> = order.iter().map(|&c| weight(c)).collect();
     (0..size.max(1))
-        .map(|_| KOCH_ORDER[weighted_index(&weights, rng)])
+        .map(|_| order[weighted_index(&weights, rng)])
         .collect()
 }
 
@@ -486,6 +575,69 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), 41);
+    }
+
+    #[test]
+    fn the_cw_academy_order_has_forty_characters_each_with_a_code() {
+        let s: String = CWA_ORDER.iter().collect();
+        assert_eq!(s, "AENTSIO14DHLR25CUMW36?FY,GPQ79/BVJK08XZ.");
+        let mut sorted = CWA_ORDER.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), 40);
+        for c in CWA_ORDER {
+            assert!(code(c).is_some(), "{c} has no code");
+        }
+        assert_eq!(order_lessons(CWA_ORDER.len()), 39);
+        assert_eq!(order_characters(&CWA_ORDER, 3), ['A', 'E', 'N', 'T']);
+        assert_eq!(order_new_character(&CWA_ORDER, 3), Some('T'));
+        assert_eq!(order_characters(&CWA_ORDER, 99).len(), 40);
+        assert_eq!(order_new_character(&[], 1), None);
+    }
+
+    /// The Learn CW Online order gives the same groups through the general
+    /// functions as before them, for the same seed.
+    #[test]
+    fn the_general_draws_match_the_koch_draws() {
+        let w = |_| WEIGHT_BASE;
+        for lesson in [1, 5, 40] {
+            assert_eq!(
+                order_group_weighted(&KOCH_ORDER, lesson, 7, &w, &mut Rng::new(3)),
+                koch_group(lesson, 7, &mut Rng::new(3))
+            );
+        }
+        assert_eq!(
+            character_group_weighted_from(&KOCH_ORDER, 7, &w, &mut Rng::new(3)),
+            character_group(7, &mut Rng::new(3))
+        );
+        assert_eq!(
+            character_group_weighted_from(&[], 3, &w, &mut Rng::new(3)),
+            ""
+        );
+        // A random character group of another order draws from it only.
+        let g = character_group_weighted_from(&CWA_ORDER[..3], 20, &w, &mut Rng::new(9));
+        assert!(g.chars().all(|c| "AEN".contains(c)), "{g}");
+        // Size 1 is one character.
+        assert_eq!(koch_group(5, 1, &mut Rng::new(2)).chars().count(), 1);
+    }
+
+    /// The learner's own order, a case each (the beta 7 learning spec's
+    /// ruling R25).
+    #[test]
+    fn an_own_order_is_read_case_by_case() {
+        // Lower case folds to upper; white space separates nothing.
+        assert_eq!(parse_order("k m r"), (vec!['K', 'M', 'R'], 0));
+        // A repeat and a character with no code are left out.
+        assert_eq!(parse_order("KMk#"), (vec!['K', 'M'], 2));
+        // `<AR>` is one character, the one that shares its code.
+        assert_eq!(parse_order("K<AR>M<bt>"), (vec!['K', '+', 'M', '='], 0));
+        // A prosign with no character of its own is left out.
+        assert_eq!(parse_order("KM<SK>"), (vec!['K', 'M'], 1));
+        // A character with a code outside the default order is accepted.
+        assert_eq!(parse_order("@!KM"), (vec!['@', '!', 'K', 'M'], 0));
+        // Empty is no characters, so too few.
+        assert_eq!(parse_order(""), (vec![], 0));
+        assert_eq!(parse_order("  "), (vec![], 0));
     }
 
     #[test]
