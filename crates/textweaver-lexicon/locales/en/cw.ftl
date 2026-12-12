@@ -400,7 +400,7 @@ cw-practice-listen-done =
         [one] Listening round done: { $groups } group.
        *[other] Listening round done: { $groups } groups.
     }
-cw-practice-listen-refused = Listening practice needs a speaking voice. CW is the speech engine.
+cw-practice-listen-refused = Listening needs a speaking voice. CW is the speech engine.
 cw-practice-echo = Echo practice.
 cw-practice-echo-keying-on = Echo practice: CW keying on for this round.
 cw-practice-echo-group = Key what you heard. Group { $n } of { $groups }.

@@ -138,7 +138,7 @@ fn listening_is_refused_while_cw_is_the_speech_engine() {
     koch(&mut app);
     assert_eq!(
         app.status_text(),
-        "Error: Listening practice needs a speaking voice. CW is the speech engine."
+        "Error: Listening needs a speaking voice. CW is the speech engine."
     );
     assert!(app.prompt_model().is_none());
     assert_ne!(app.mode(), Mode::Prompt);
