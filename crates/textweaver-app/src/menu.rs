@@ -1844,10 +1844,10 @@ mod tests {
         assert_eq!(keys, vec![Some('p'), Some('e'), Some('x'), Some('i')]);
     }
 
-    /// Commands declared before they work, registered as not available:
-    /// the Koch lesson, until the learning spec's second builder (B3)
-    /// registers its handler and empties this list.
-    const NOT_YET_AVAILABLE: &[ActionId] = &[A::CwPracticeLesson];
+    /// Commands declared before they work, registered as not available.
+    /// None now: the Koch lesson's handler is registered (beta 7 learning
+    /// spec, B3).
+    const NOT_YET_AVAILABLE: &[ActionId] = &[];
 
     /// An app as `for_tests` makes it, with the Morse learning tools on
     /// or off.
@@ -1973,6 +1973,7 @@ mod tests {
                 "Practice from this document",
                 "",
                 "Practice mode",
+                "Choose the Koch lesson",
                 "Practice progress",
                 "",
                 "Morse code tree",

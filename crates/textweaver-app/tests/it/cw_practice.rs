@@ -329,25 +329,57 @@ fn assumed_5_the_prompt_model_holds_what_a_field_typed() {
     assert_eq!(app.prompt_model().unwrap().text(), "k");
 }
 
+/// The rows of the list shown.
+fn list_rows(app: &App) -> Vec<String> {
+    app.list_model().expect("a list").items.clone()
+}
+
+/// Progress is a list, one fact a row (B6, R32): with no record one row;
+/// after a round, the lesson, the mode and the latest scores, newest
+/// last, and today's time.
 #[test]
 fn progress_names_the_lesson_and_the_latest_rounds() {
     let (mut app, log) = cw_app(None);
+    app.set_cw_practice_date(Some("2026-12-11"));
     app.dispatch(Command::Action(ActionId::CwPracticeProgress));
     assert_eq!(
-        app.status_text(),
-        "Koch lesson 1 of 40, newest M. No rounds yet."
+        app.list_model().map(|l| l.title.clone()).as_deref(),
+        Some("Practice progress")
     );
-    let n = texts_after(&log, 1).len() + 2;
+    assert_eq!(list_rows(&app), ["No practice yet. Try Koch practice."]);
+    app.dispatch(Command::Cancel);
+    assert!(app.list_model().is_none(), "Escape closes it");
     app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    // The group follows the round's opening on the engine.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let n = loop {
+        let texts = log.texts();
+        if let Some(i) = texts
+            .iter()
+            .position(|t| t.starts_with("Koch lesson 1 of 40"))
+        {
+            break i + 2;
+        }
+        assert!(Instant::now() < deadline, "{texts:?}");
+        std::thread::sleep(Duration::from_millis(2));
+    };
     let first = group(&log, n);
     app.dispatch(Command::Answer(first));
     let second = group(&log, n + 2);
+    app.advance_cw_practice_clock(Duration::from_secs(90));
     app.dispatch(Command::Answer(second));
     app.dispatch(Command::Action(ActionId::CwPracticeProgress));
     assert_eq!(
-        app.status_text(),
-        "Koch lesson 2 of 40, newest U. Latest rounds: 100 percent."
+        list_rows(&app),
+        [
+            "Lesson: 2 of 40.",
+            "Newest: U.",
+            "Mode: copying.",
+            "Copying: 100 percent.",
+            "Today: 2 minutes.",
+        ]
     );
+    assert_eq!(app.list_model().unwrap().selected, 0, "row 1 first");
 }
 
 // Sending practice, the record of misses, the new drills and the waits
@@ -1135,6 +1167,8 @@ fn a_sending_round_never_changes_the_koch_lesson() {
     assert_eq!(kept.recent[0].mode, CwPracticeMode::Send);
 }
 
+/// The command steps through the four ways in the order copy, send,
+/// listen, echo, says each, and marks the setting to be saved (R14).
 #[test]
 fn the_switch_command_flips_the_mode_and_says_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -1151,14 +1185,30 @@ fn the_switch_command_flips_the_mode_and_says_it() {
     app.wait_for_writes();
     let file = std::fs::read_to_string(paths.settings_file()).unwrap();
     assert!(file.contains("practice_mode"), "{file}");
-    app.dispatch(Command::Action(ActionId::CwPracticeMode));
-    assert_eq!(
-        app.status_text(),
-        "Practice by copying: type what you hear."
-    );
-    assert_eq!(
-        app.settings().speech.cw.practice_mode,
-        CwPracticeModeChoice::Copy
+    for (said, mode) in [
+        (
+            "Practice by listening: hear it, then hear the answer.",
+            CwPracticeModeChoice::Listen,
+        ),
+        (
+            "Practice by echo: hear it, then key it back.",
+            CwPracticeModeChoice::Echo,
+        ),
+        (
+            "Practice by copying: type what you hear.",
+            CwPracticeModeChoice::Copy,
+        ),
+    ] {
+        app.dispatch(Command::Action(ActionId::CwPracticeMode));
+        assert_eq!(app.status_text(), said);
+        assert_eq!(app.settings().speech.cw.practice_mode, mode);
+    }
+    app.save_settings().unwrap();
+    app.wait_for_writes();
+    let file = std::fs::read_to_string(paths.settings_file()).unwrap();
+    assert!(
+        !file.contains("practice_mode = \"echo\""),
+        "back to copying: {file}"
     );
 }
 
@@ -1414,12 +1464,15 @@ fn progress_names_the_characters_missed_most() {
     p.save(&paths).unwrap();
     let (mut app, _log) = cw_app(Some(paths));
     app.dispatch(Command::Action(ActionId::CwPracticeProgress));
-    let status = app.status_text();
-    assert!(
-        status.ends_with(
-            "No rounds yet. Missed most when copying: K, R. Missed most when sending: R."
-        ),
-        "{status}"
+    assert_eq!(
+        list_rows(&app),
+        [
+            "Lesson: 1 of 40.",
+            "Newest: M.",
+            "Mode: copying.",
+            "Missed copying: K, R.",
+            "Missed sending: R.",
+        ]
     );
 }
 
@@ -1549,16 +1602,33 @@ fn an_unreadable_file_is_said_once_and_a_failed_save_is_said_once() {
         assert_eq!(app.cw_koch_lesson(), 1);
         assert!(said_texts(&said).is_empty(), "{:?}", said_texts(&said));
         app.dispatch(Command::Action(first));
-        let status = app.status_text();
-        assert!(
-            status.starts_with(
-                "Practice progress was damaged. It starts again, and the old file is kept as cw-practice.corrupt-"
-            ),
-            "{status}"
-        );
+        const DAMAGED: &str = "Practice progress was damaged. It starts again, and the old file is kept as cw-practice.corrupt-";
+        if first == ActionId::CwPracticeProgress {
+            // Progress shows it as its first row, so the list opening
+            // cannot cut it off (review finding 7).
+            let rows = list_rows(&app);
+            assert!(rows[0].starts_with(DAMAGED), "{rows:?}");
+            assert_eq!(rows[1], "No practice yet. Try Koch practice.");
+            assert_eq!(app.list_model().unwrap().selected, 0);
+        } else {
+            let status = app.status_text();
+            assert!(status.starts_with(DAMAGED), "{status}");
+        }
         app.dispatch(Command::Cancel);
         app.dispatch(Command::Action(ActionId::CwPracticeProgress));
-        assert_eq!(count_said(&said, "was damaged"), 1);
+        // Never again: not said, not a row.
+        assert!(
+            list_rows(&app).iter().all(|r| !r.contains("was damaged")),
+            "{:?}",
+            list_rows(&app)
+        );
+        // Said once: by the round, or as the list's first row.
+        assert_eq!(
+            count_said(&said, "was damaged"),
+            1,
+            "{:?}",
+            said_texts(&said)
+        );
         let kept = std::fs::read_dir(&paths.data_dir)
             .unwrap()
             .filter_map(Result::ok)
@@ -1574,11 +1644,11 @@ fn an_unreadable_file_is_said_once_and_a_failed_save_is_said_once() {
     let (mut app, log, said) = cw_app_said(paths.clone());
     app.dispatch(Command::Action(ActionId::CwPracticeProgress));
     assert!(
-        app.status_text()
-            .starts_with("Could not read practice progress: "),
-        "{}",
-        app.status_text()
+        list_rows(&app)[0].starts_with("Could not read practice progress: "),
+        "{:?}",
+        list_rows(&app)
     );
+    app.dispatch(Command::Cancel);
     copy_a_perfect_round(&mut app, &log);
     app.wait_for_writes();
     app.tick(Instant::now());

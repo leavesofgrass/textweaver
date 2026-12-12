@@ -82,6 +82,9 @@ These limits apply to the textweaver app (`textweaver`). The terminal reader doe
 - **A Control key alone gives a terminal no event.** The Control keys as paddles (the VBand and Vail adapters) work in the terminal reader only where the terminal reports Control pressed and released on its own. The graphical app reports them.
 - **Two MIDI inputs with the same name are opened together or not at all.** When the system gives them no identity of their own, textweaver cannot tell them apart. If the saved name fits several such inputs it opens none and says so.
 - **Beta 6 replaces a keyer type it does not know with iambic B.** A keyer type that a newer version of textweaver wrote, and that reaches beta 6 through sync, is read by beta 6 as iambic B.
+- **Beta 6 practices only by copying.** Beta 6 has no practice mode setting. A practice mode of listening or echo that reaches beta 6 through sync does nothing there: every round on beta 6 is copied.
+- **Beta 6 makes a practice group of 1 into 2.** Beta 6 corrects a group size of 1, reaching it through sync, to 2. If beta 6 then saves its settings, the 2 can sync back, and the newer version practices in groups of 2 until the size is set to 1 again.
+- **Beta 6 uses only Learn CW Online's character order.** Beta 6 has no choice of order. CW Academy's order or your own, reaching beta 6 through sync, does nothing there: its Koch rounds use Learn CW Online's order and that order's lesson.
 - **The sidetone needs a speech engine that plays its own audio.** There is none with the silent engine or when a screen reader speaks for textweaver.
 - **The adapters were tested from their manuals, not with the hardware** ([Adapters](cw.md#adapters)).
 

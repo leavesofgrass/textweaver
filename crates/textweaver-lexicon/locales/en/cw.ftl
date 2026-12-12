@@ -10,7 +10,7 @@ cw-skipped =
     }
 
 ## Beta 4: CW practice (Koch method, random drills, copy checking).
-cw-practice-koch-start = Koch lesson { $lesson } of 40, { $count } characters, newest { $new }.
+cw-practice-koch-start = Koch lesson { $lesson } of { $total }, { $count } characters, newest { $new }.
 cw-practice-characters-start = Random characters, { $groups } groups.
 cw-practice-words-start = Random words, { $groups } groups.
 cw-practice-group = Group { $n } of { $groups }.
@@ -25,9 +25,6 @@ cw-practice-added = Lesson { $lesson }: added { $new }.
 cw-practice-not-yet = { $threshold } percent adds the next character.
 cw-practice-all-learned = Every character learned.
 cw-practice-stopped = Practice stopped.
-cw-practice-progress = Koch lesson { $lesson } of 40, newest { $new }. { $recent }
-cw-practice-recent = Latest rounds: { $scores } percent.
-cw-practice-no-rounds = No rounds yet.
 cw-practice-unavailable = The CW engine did not start, so practice cannot send.
 cw-char-period = period
 cw-char-comma = comma
@@ -186,8 +183,6 @@ cw-practice-few-words = Too few words to practice: { $count }, and { $needed } a
 cw-practice-set-aside = Practice progress was damaged. It starts again, and the old file is kept as { $file }.
 cw-practice-read-failed = Could not read practice progress: { $error } This session's practice is not saved.
 cw-practice-save-failed = Could not save practice progress: { $error } Finish another round to try again.
-cw-practice-weak-copy = Missed most when copying: { $chars }.
-cw-practice-weak-send = Missed most when sending: { $chars }.
 cw-practice-prompt-closed = Practice stopped: its prompt closed.
 cw-practice-idle = Practice stopped: nothing keyed for { $minutes } minutes.
 cw-char-colon = colon
@@ -246,7 +241,7 @@ cw-tree-no-code = No Morse code for { $char }.
 cw-tree-not-code = Not a code. { $code }.
 cw-tree-not-code-long = Not a code. { $count } elements.
 cw-tree-all = All { $count } codes shown.
-cw-tree-lesson = Lesson { $lesson } of 40: { $count } characters shown.
+cw-tree-lesson = Lesson { $lesson } of { $total }: { $count } characters shown.
 cw-tree-no-sound = No tone for the tree. Words only.
 cw-tree-legend = Dotted line: dit. Solid line: dah.
 cw-tree-drawing = Morse code tree, drawing
@@ -388,3 +383,88 @@ cw-setup-saved-none = Nothing was saved. Settings are as before.
 # Said after a save failed part way, when some could not be put back.
 # $settings names each such setting, joined by a comma and a space.
 cw-setup-saved-stayed = Not all was put back. Still changed: { $settings }.
+
+# Practice by listening and by echo (beta 7).
+cw-practice-mode-listen = Practice by listening: hear it, then hear the answer.
+cw-practice-mode-echo = Practice by echo: hear it, then key it back.
+cw-practice-listen-start = Listening. Each group, a pause, then the answer.
+cw-practice-listen-again = Again. Listening, group { $n } of { $groups }.
+# $answer is the group, its characters named and spaced.
+cw-practice-listen-answer = Answer: { $answer }.
+# A long answer, cut to fit one line.
+cw-practice-listen-more = Answer: { $answer } and more.
+cw-practice-listen-hint = Listening. Enter repeats. Escape stops.
+cw-practice-listen-done =
+    { $groups ->
+        [one] Listening round done: { $groups } group.
+       *[other] Listening round done: { $groups } groups.
+    }
+cw-practice-listen-refused = Listening needs a speaking voice. CW is the speech engine.
+cw-practice-echo = Echo practice.
+cw-practice-echo-keying-on = Echo practice: CW keying on for this round.
+cw-practice-echo-group = Key what you heard. Group { $n } of { $groups }.
+cw-practice-echo-again = Again. Key it. Group { $n } of { $groups }.
+cw-practice-echo-refused = Echo practice needs a speaking voice. CW is the speech engine.
+# The character order, said when a round starts and as a progress row.
+cw-practice-order-cwa = Order: CW Academy.
+cw-practice-order-custom = Order: your own.
+cw-practice-order-dropped =
+    { $count ->
+        [one] Own order: { $count } character left out.
+       *[other] Own order: { $count } characters left out.
+    }
+cw-practice-order-fallback = Own order too short. Learn CW Online's order is used.
+# $names: the prosigns left out, as written (<SK>), joined by a comma.
+cw-practice-order-prosigns =
+    { $count ->
+        [one] Own order: { $names } left out. It cannot be judged yet.
+       *[other] Own order: { $names } left out. They cannot be judged yet.
+    }
+# Choose the Koch lesson.
+cw-practice-lesson-ask = Koch lesson, 1 to { $total }:
+cw-practice-lesson-set =
+    { $count ->
+        [one] Koch lesson { $lesson } of { $total }: { $count } character, newest { $new }.
+       *[other] Koch lesson { $lesson } of { $total }: { $count } characters, newest { $new }.
+    }
+cw-practice-lesson-invalid = Not a lesson: type a number from 1 to { $total }.
+# The session reminder.
+cw-practice-reminder =
+    { $minutes ->
+        [one] { $minutes } minute of practice. A good place to stop.
+       *[other] { $minutes } minutes of practice. A good place to stop.
+    }
+# Practice progress, one row each.
+cw-progress-none = No practice yet. Try Koch practice.
+cw-progress-lesson = Lesson: { $lesson } of { $total }.
+# The newest character of the lesson, on a row of its own.
+cw-progress-newest = Newest: { $new }.
+cw-progress-mode-copy = Mode: copying.
+cw-progress-mode-send = Mode: sending.
+cw-progress-mode-listen = Mode: listening.
+cw-progress-mode-echo = Mode: echo.
+# $scores: up to three percentages, newest last, joined by a comma.
+cw-progress-copy = Copying: { $scores } percent.
+cw-progress-send = Sending: { $scores } percent.
+cw-progress-missed-copy = Missed copying: { $chars }.
+cw-progress-missed-send = Missed sending: { $chars }.
+cw-progress-confused-copy =
+    { $count ->
+        [one] Confused: { $sent } as { $answered }, { $count } time, copying.
+       *[other] Confused: { $sent } as { $answered }, { $count } times, copying.
+    }
+cw-progress-confused-send =
+    { $count ->
+        [one] Confused: { $sent } as { $answered }, { $count } time, sending.
+       *[other] Confused: { $sent } as { $answered }, { $count } times, sending.
+    }
+# The same, without the count, when the row would pass 40 characters.
+cw-progress-confused-copy-short = Confused: { $sent } as { $answered }, copying.
+cw-progress-confused-send-short = Confused: { $sent } as { $answered }, sending.
+cw-progress-today =
+    { $minutes ->
+        [one] Today: { $minutes } minute.
+       *[other] Today: { $minutes } minutes.
+    }
+# Said once a run, when the code tree first opens.
+cw-tree-map = A map to explore. Learn by sound with the drills.

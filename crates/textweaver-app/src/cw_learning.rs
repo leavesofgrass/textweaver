@@ -28,7 +28,7 @@ use textweaver_store::{CwPractice, Paths, Settings};
 
 use crate::app::{App, ListKind};
 use crate::command::{Effect, PromptPurpose};
-use crate::menu::{Availability, LEARNING};
+use crate::menu::LEARNING;
 
 /// The setting the switch changes.
 pub(crate) const LEARNING_PATH: &str = "speech.cw.learning";
@@ -50,19 +50,12 @@ pub(crate) fn learning_on_load(settings: &mut Settings, paths: Option<&Paths>) -
     false
 }
 
-/// Registers the switch, and the Koch lesson command as not yet available.
+/// Registers the switch and the Koch lesson command.
 pub(crate) fn register(app: &mut App) {
     app.register_handler(ActionId::CwLearning, App::cw_learning_command);
-    // Declared by the learning spec's first builder; the second builder's
-    // work (B3, the lesson prompt) registers its handler with
-    // `register_handler` in its place. Until then it is hidden from the
-    // menus and the palette, and run some other way it says it is not
-    // available in this version.
-    app.register_command(
-        ActionId::CwPracticeLesson,
-        Availability::NotInThisBuild,
-        |app| app.say_not_available(ActionId::CwPracticeLesson),
-    );
+    app.register_handler(ActionId::CwPracticeLesson, |app| {
+        app.cw_practice_action(ActionId::CwPracticeLesson)
+    });
 }
 
 impl App {
@@ -151,7 +144,8 @@ impl App {
         }
     }
 
-    /// Stops a practice round, leaving its prompt, and closes the tree.
+    /// Stops a practice round, leaving its prompt, and closes the tree and
+    /// the progress list.
     /// Keying is left as it was, except that a sending round gives back
     /// keying it turned on, as it always does.
     fn cw_learning_put_away(&mut self) {
@@ -159,21 +153,42 @@ impl App {
             // The round's prompt goes with it. A command run over the
             // prompt has already left it (run_action), so its purpose is
             // what tells, not the mode.
-            if matches!(
-                self.prompt_purpose,
-                PromptPurpose::CwCopy | PromptPurpose::CwSend
-            ) {
+            if crate::cw_practice::practice_purpose(self.prompt_purpose) {
                 self.leave_prompt();
-                if self.prompt_model.as_ref().is_some_and(|p| {
-                    matches!(p.purpose, PromptPurpose::CwCopy | PromptPurpose::CwSend)
-                }) {
+                if self
+                    .prompt_model
+                    .as_ref()
+                    .is_some_and(|p| crate::cw_practice::practice_purpose(p.purpose))
+                {
                     self.prompt_model = None;
                 }
             }
             let _ = self.cw_practice_stop();
         }
+        // The Koch lesson prompt goes too, changing nothing.
+        if self.mode.is_prompt() && self.prompt_purpose == PromptPurpose::CwLesson {
+            self.leave_prompt();
+        }
+        if self
+            .prompt_model
+            .as_ref()
+            .is_some_and(|p| p.purpose == PromptPurpose::CwLesson)
+        {
+            self.prompt_model = None;
+        }
         if self.list == Some(ListKind::CwTree) {
             // The tree's tick lets its state go once its list is gone.
+            self.list = None;
+            self.list_model = None;
+        }
+        // The progress list closes too, as the tree does.
+        let progress = self.msg("name-cw-practice-progress");
+        if self.list == Some(ListKind::Info)
+            && self
+                .list_model
+                .as_ref()
+                .is_some_and(|l| l.title == progress)
+        {
             self.list = None;
             self.list_model = None;
         }

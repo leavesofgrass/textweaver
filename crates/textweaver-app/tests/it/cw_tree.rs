@@ -22,6 +22,9 @@ type Said = Shared<LogAnnouncer>;
 
 const TITLE: &str = "Morse code tree";
 
+/// What the first opening of a run adds: what the tree is for (B7).
+const MAP: &str = "A map to explore. Learn by sound with the drills.";
+
 /// One unit at 20 words per minute, in milliseconds.
 const U: u64 = 60;
 
@@ -192,15 +195,26 @@ fn the_opening_is_one_message_with_the_views_count() {
     open(&mut app);
     let opening = "Morse code tree, 68 codes. Bracket keys: dit and dah. Left: back. \
                    Home: start. Any character: find it.";
-    // One message, then the focused row, as every list says it.
-    assert_eq!(texts(&said), [opening, "1 of 6, Start. No code yet."]);
+    // One message, then the focused row, as every list says it. The first
+    // opening of a run ends with what the tree is for (B7).
+    let first = format!("{opening} {MAP}");
+    assert_eq!(
+        texts(&said),
+        [first.as_str(), "1 of 6, Start. No code yet."]
+    );
     clear(&said);
-    // The Help key repeats all of it, after a move too.
+    // The Help key repeats all of the opening, after a move too, and not
+    // the once-a-run sentence.
     key(&mut app, ListKey::Char(']'));
     clear(&said);
     key(&mut app, ListKey::Introduce);
     assert!(
         texts(&said).iter().any(|t| t.contains(opening)),
+        "{:?}",
+        texts(&said)
+    );
+    assert!(
+        texts(&said).iter().all(|t| !t.contains(MAP)),
         "{:?}",
         texts(&said)
     );
@@ -216,6 +230,41 @@ fn the_opening_is_one_message_with_the_views_count() {
         texts(&said)
     );
     assert_eq!(rows(&app)[4], "Show: lesson 1, 2 characters");
+}
+
+/// The tree's honest sentence is said at the first opening of a run only,
+/// never by a later opening, and never kept in the opening Help repeats
+/// (beta 7 learning spec, B7, finding 21).
+#[test]
+fn the_map_sentence_is_said_once_a_run_and_never_by_help() {
+    let (mut app, said) = rig();
+    clear(&said);
+    open(&mut app);
+    assert!(texts(&said)[0].ends_with(MAP), "{:?}", texts(&said));
+    key(&mut app, ListKey::Escape);
+    clear(&said);
+    open(&mut app);
+    assert!(
+        texts(&said).iter().all(|t| !t.contains(MAP)),
+        "{:?}",
+        texts(&said)
+    );
+    clear(&said);
+    key(&mut app, ListKey::Introduce);
+    assert!(
+        texts(&said).iter().all(|t| !t.contains(MAP)),
+        "{:?}",
+        texts(&said)
+    );
+    // A new run says it again.
+    let (mut app, said) = rig();
+    clear(&said);
+    open(&mut app);
+    assert_eq!(count_map(&said), 1);
+}
+
+fn count_map(said: &Said) -> usize {
+    texts(said).iter().filter(|t| t.contains(MAP)).count()
 }
 
 #[test]

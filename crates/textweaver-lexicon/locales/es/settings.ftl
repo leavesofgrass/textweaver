@@ -430,7 +430,6 @@ setting-speech-cw-code-shift-figures-help = Lo que escribe Mayús antes de una c
 setting-speech-cw-code-shift-signs = Mayús CW para signos
 setting-speech-cw-code-shift-signs-help = Lo que escribe Mayús antes de un signo, en pares. Cada par es el carácter manipulado y luego el signo escrito, con un espacio entre pares. Una letra tras Mayús es siempre su mayúscula.
 setting-speech-cw-practice-mode = Modo de práctica CW
-setting-speech-cw-practice-mode-help = Si copia lo que se envía o envía lo que se muestra. Copiar: { -brand } envía un grupo y usted escribe o manipula lo que oyó. Enviar: { -brand } muestra un grupo y usted lo manipula, lo que necesita la manipulación CW.
 setting-speech-cw-practice-weighting = La práctica CW favorece los fallos
 setting-speech-cw-practice-weighting-help = Los caracteres que falló hace poco salen más a menudo en la práctica. Esto vale para los grupos Koch y de caracteres al azar, hasta cuatro veces más a menudo que un carácter que nunca falla.
 setting-speech-cw-practice-send-pause-ms = Pausa de envío en la práctica CW

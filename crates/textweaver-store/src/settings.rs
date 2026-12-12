@@ -849,24 +849,7 @@ mod empty_is_none {
 /// Beta 7: the Morse settings land before the code that reads them. Each
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
-pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
-    (
-        "cw.practice_listen_pause_ms",
-        "beta 7 learning spec, builder B: listening practice (B1) reads it",
-    ),
-    (
-        "cw.practice_order",
-        "beta 7 learning spec, builder B: the Koch order as a choice (B2) reads it",
-    ),
-    (
-        "cw.practice_order_custom",
-        "beta 7 learning spec, builder B: the learner's own Koch order (B2) reads it",
-    ),
-    (
-        "cw.practice_session_minutes",
-        "beta 7 learning spec, builder B: the session reminder (B5) reads it",
-    ),
-];
+pub const RESERVED_SETTINGS: &[(&str, &str)] = &[];
 
 /// Settings that were removed, as `(section.key, reason)`. Loading drops
 /// them from `settings.toml` (they are never kept as unknown keys), and the

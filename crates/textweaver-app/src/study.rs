@@ -224,6 +224,9 @@ pub(crate) fn prompt_label(c: &Catalog, purpose: PromptPurpose) -> String {
         P::ImportCards => "prompt-import-cards",
         P::CwCopy => "prompt-cw-copy",
         P::CwSend => "prompt-cw-send",
+        P::CwLesson => "prompt-cw-lesson",
+        P::CwListen => "prompt-cw-listen",
+        P::CwEcho => "prompt-cw-echo",
         P::SaveJoinQr => "prompt-save-join-qr",
         P::JoinQrImage => "prompt-join-qr-image",
     })

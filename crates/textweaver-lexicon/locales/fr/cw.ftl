@@ -10,7 +10,7 @@ cw-skipped =
     }
 
 ## Beta 4: CW practice (Koch method, random drills, copy checking).
-cw-practice-koch-start = Leçon Koch { $lesson } sur 40, { $count } caractères, nouveau : { $new }.
+cw-practice-koch-start = Leçon Koch { $lesson } sur { $total }, { $count } caractères, nouveau : { $new }.
 cw-practice-characters-start = Caractères au hasard, { $groups } groupes.
 cw-practice-words-start = Mots au hasard, { $groups } groupes.
 cw-practice-group = Groupe { $n } sur { $groups }.
@@ -25,9 +25,6 @@ cw-practice-added = Leçon { $lesson } : { $new } ajouté.
 cw-practice-not-yet = { $threshold } pour cent ajoute le caractère suivant.
 cw-practice-all-learned = Tous les caractères sont appris.
 cw-practice-stopped = Entraînement arrêté.
-cw-practice-progress = Leçon Koch { $lesson } sur 40, nouveau : { $new }. { $recent }
-cw-practice-recent = Dernières séries : { $scores } pour cent.
-cw-practice-no-rounds = Aucune série pour l’instant.
 cw-practice-unavailable = Le moteur CW n’a pas démarré, l’entraînement ne peut donc pas envoyer.
 cw-char-period = point
 cw-char-comma = virgule
@@ -186,8 +183,6 @@ cw-practice-few-words = Trop peu de mots pour s’entraîner : { $count }, et { 
 cw-practice-set-aside = La progression de l’entraînement était endommagée. Elle repart de zéro, et l’ancien fichier est gardé sous le nom { $file }.
 cw-practice-read-failed = Impossible de lire la progression de l’entraînement : { $error } L’entraînement de cette session n’est pas enregistré.
 cw-practice-save-failed = Impossible d’enregistrer la progression de l’entraînement : { $error } Terminez une autre série pour réessayer.
-cw-practice-weak-copy = Le plus d’erreurs à la copie : { $chars }.
-cw-practice-weak-send = Le plus d’erreurs à l’envoi : { $chars }.
 cw-practice-prompt-closed = Entraînement arrêté : son invite s’est fermée.
 cw-practice-idle = Entraînement arrêté : rien de manipulé depuis { $minutes } minutes.
 cw-char-colon = deux-points
@@ -246,7 +241,7 @@ cw-tree-no-code = Pas de code Morse pour { $char }.
 cw-tree-not-code = Pas un code. { $code }.
 cw-tree-not-code-long = Pas un code. { $count } éléments.
 cw-tree-all = Les { $count } codes sont affichés.
-cw-tree-lesson = Leçon { $lesson } sur 40 : { $count } caractères affichés.
+cw-tree-lesson = Leçon { $lesson } sur { $total } : { $count } caractères affichés.
 cw-tree-no-sound = Pas de tonalité pour l’arbre. Des mots seulement.
 cw-tree-legend = Ligne pointillée : dit. Ligne pleine : dah.
 cw-tree-drawing = Arbre du code Morse, dessin

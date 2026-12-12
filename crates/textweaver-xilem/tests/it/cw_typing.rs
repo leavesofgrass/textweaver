@@ -760,3 +760,33 @@ fn a_keyboard_edit_back_to_the_same_text_ends_the_keyed_run() {
     r.open(modal, field);
     keyboard_edit_ends_the_run(&mut r, field, Open::Field);
 }
+
+/// A listening round's prompt takes no typing in the graphical app
+/// either (review finding 1): a key typed in its field reaches the app as
+/// the field's whole text, the app gives the hint and keeps nothing, and
+/// the window is told to draw the field empty again. Other prompts keep
+/// what is typed.
+#[test]
+fn a_listening_prompts_field_takes_no_typing() {
+    let mut r = rig(false);
+    let field = r.prompt(PromptPurpose::CwListen);
+    r.type_key("k");
+    assert_eq!(r.field(field).0, "k", "the field took the key");
+    assert_eq!(r.keyboard_actions(true), 1);
+    assert_eq!(
+        r.app.status_text(),
+        "Listening. Enter repeats. Escape stops."
+    );
+    assert_eq!(r.prompt_text(), "", "the app keeps nothing");
+    // What the window does after the change: draws the field again.
+    assert_eq!(gui::held_field_text(&r.app, "k").as_deref(), Some(""));
+    assert_eq!(gui::held_field_text(&r.app, ""), None, "already empty");
+    // Another prompt keeps its typing, and the window leaves it alone.
+    let mut r = rig(false);
+    let field = r.prompt(PromptPurpose::Find);
+    r.type_key("k");
+    assert_eq!(r.keyboard_actions(true), 1);
+    assert_eq!(r.prompt_text(), "k");
+    assert_eq!(r.field(field).0, "k");
+    assert_eq!(gui::held_field_text(&r.app, "k"), None);
+}

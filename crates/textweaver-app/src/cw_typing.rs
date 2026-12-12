@@ -209,10 +209,13 @@ pub enum FieldEdit {
 }
 
 /// True for a prompt that takes keyed text only: every Morse code types
-/// its text, and no code answers, cancels or opens anything. The two
-/// practice answers, `CwCopy` and `CwSend`.
+/// its text, and no code answers, cancels or opens anything. The three
+/// practice answers, `CwCopy`, `CwSend` and `CwEcho`.
 pub(crate) fn cw_text_only(purpose: PromptPurpose) -> bool {
-    matches!(purpose, PromptPurpose::CwCopy | PromptPurpose::CwSend)
+    matches!(
+        purpose,
+        PromptPurpose::CwCopy | PromptPurpose::CwSend | PromptPurpose::CwEcho
+    )
 }
 
 /// True for a prompt whose answer replaces many things or sends something
@@ -644,6 +647,16 @@ impl App {
     /// is to take it (the practice spec's R11).
     pub(crate) fn cw_typed_waiting(&self) -> bool {
         !self.cw_typing.waiting.is_empty()
+    }
+
+    /// Drops what waits in the keyed queue, saying nothing: echo practice
+    /// starts taking keying once its group has sounded, and what was
+    /// keyed before that is not an answer.
+    pub(crate) fn cw_typing_drop_waiting(&mut self) {
+        let t = &mut self.cw_typing;
+        t.waiting.clear();
+        t.queued_at = None;
+        t.held = false;
     }
 
     /// Shift waits for the next character: the keyed line shows it.
@@ -1618,6 +1631,9 @@ mod tests {
     fn only_the_practice_answer_is_text_only() {
         assert!(cw_text_only(PromptPurpose::CwCopy));
         assert!(cw_text_only(PromptPurpose::CwSend));
+        assert!(cw_text_only(PromptPurpose::CwEcho));
+        assert!(!cw_text_only(PromptPurpose::CwListen));
+        assert!(!cw_text_only(PromptPurpose::CwLesson));
         assert!(!cw_text_only(PromptPurpose::Find));
         assert!(!cw_text_only(PromptPurpose::CommandPalette));
         assert!(cw_enter_needs_keyboard(PromptPurpose::ReplaceWith));

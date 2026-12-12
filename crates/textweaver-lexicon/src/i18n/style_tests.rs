@@ -457,7 +457,7 @@ fn no_symbols_in_any_language() {
 /// still start with a longer clause and may only become fewer.
 #[test]
 fn status_messages_lead_within_forty_characters() {
-    const LONG_FIRST_CLAUSE: [&str; 202] = [
+    const LONG_FIRST_CLAUSE: [&str; 201] = [
         "aids-difficult-no-list",
         "aids-reading-level-too-short",
         "app-terminal-only",
@@ -500,7 +500,6 @@ fn status_messages_lead_within_forty_characters() {
         "cw-keying-midi-not-in-build",
         "cw-practice-koch-start",
         "cw-practice-not-yet",
-        "cw-practice-progress",
         "cw-practice-unavailable",
         "cw-speed",
         "define-glossary-skipped",

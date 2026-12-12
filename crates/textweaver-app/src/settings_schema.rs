@@ -834,14 +834,16 @@ pub const INFO: &[Info] = &[
         "CW Shift signs",
         "What Shift types before a sign, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. A letter after Shift is always its capital.",
     ),
-    // The store's type has four ways (copy, send, listen, echo); listen and
-    // echo are offered when the learning spec's second builder adds them
-    // (B1). Until then a stored listen or echo practices by copying.
     choice(
         "speech.cw.practice_mode",
         "CW practice mode",
-        "Whether you copy what is sent or send what is shown. Copying: textweaver sends a group and you type or key what you heard. Sending: textweaver shows a group and you key it, which needs CW keying.",
-        &[("copy", "copying"), ("send", "sending")],
+        "How you practice: copying, sending, listening or echo. Copying: textweaver sends a group and you type or key what you heard. Sending: textweaver shows a group and you key it. Listening: textweaver sends a group, waits, then says it. Echo: textweaver sends a group and you key it back. Sending and echo need CW keying.",
+        &[
+            ("copy", "copying"),
+            ("send", "sending"),
+            ("listen", "listening"),
+            ("echo", "echo"),
+        ],
     ),
     toggle(
         "speech.cw.practice_weighting",
@@ -859,8 +861,6 @@ pub const INFO: &[Info] = &[
         ),
         "milliseconds",
     ),
-    // Beta 7, the learning spec's Part B: declared here with their ranges
-    // and words; the second builder's work makes practice read them.
     number(
         "speech.cw.practice_listen_pause_ms",
         "CW practice listening pause",

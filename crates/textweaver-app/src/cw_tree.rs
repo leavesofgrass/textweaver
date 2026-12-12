@@ -323,8 +323,8 @@ impl App {
             self.cw_landed("");
         }
         let lesson = self.settings.speech.cw.tree_lesson_only.then(|| {
-            let l = self.cw_koch_lesson();
-            (l, CodeTree::of(textweaver_cw::training::koch_characters(l)))
+            let (l, chars) = self.cw_lesson_characters();
+            (l, CodeTree::of(&chars))
         });
         let full = CodeTree::new();
         let opening = match &lesson {
@@ -368,6 +368,14 @@ impl App {
             format!("{intro} {none}")
         } else {
             intro
+        };
+        // Once a run, the opening also says what the tree is for and is
+        // not; Help repeats the stored opening, without it (beta 7 learning
+        // spec, B7).
+        let intro = if std::mem::replace(&mut self.cw_practice.tree_map_said, true) {
+            intro
+        } else {
+            format!("{intro} {}", self.msg("cw-tree-map"))
         };
         self.cw_keying_paths(true);
         self.list = Some(ListKind::CwTree);
@@ -606,11 +614,11 @@ impl App {
             | ListKey::End
             | ListKey::Escape => return None,
             ListKey::Introduce | ListKey::Details => {
-                // The introduction is the opening message, kept even when
-                // the list was shown again after a Choose.
-                if self.list_intro.is_none() {
-                    self.list_intro = self.cw_tree.as_ref().map(|t| t.intro.clone());
-                }
+                // The introduction is the opening message as stored, kept
+                // even when the list was shown again after a Choose, and
+                // without the once-a-run sentence the first opening said
+                // (B7): the stored one, not the one the list remembered.
+                self.list_intro = self.cw_tree.as_ref().map(|t| t.intro.clone());
                 return None;
             }
             ListKey::Char('[') => CwTreeMove::Dit,
@@ -670,14 +678,15 @@ impl App {
         let on = !self.settings.speech.cw.tree_lesson_only;
         self.settings.speech.cw.tree_lesson_only = on;
         self.settings_dirty = true;
+        let total = self.practice_order().lessons();
         let lesson = on.then(|| {
-            let l = self.cw_koch_lesson();
-            (l, CodeTree::of(textweaver_cw::training::koch_characters(l)))
+            let (l, chars) = self.cw_lesson_characters();
+            (l, CodeTree::of(&chars))
         });
         let msg = match &lesson {
             Some((l, t)) => self.msg_args(
                 "cw-tree-lesson",
-                &args!["lesson" => *l, "count" => t.filled()],
+                &args!["lesson" => *l, "total" => total, "count" => t.filled()],
             ),
             None => {
                 let count = self.cw_tree.as_ref().map_or(0, |t| t.full.filled());

@@ -2,11 +2,27 @@
 //! call sign and document drills, copied or sent, and a record of the
 //! characters missed.
 //!
-//! - **Two ways to practice** (`[speech.cw] practice_mode`, switched by
-//!   the command "Practice mode"). Copying: a group is sent in
+//! - **Four ways to practice** (`[speech.cw] practice_mode`, stepped
+//!   through by the command "Practice mode"). Copying: a group is sent in
 //!   Morse code and the learner types or keys what they heard. Sending: a
-//!   group is shown and the learner keys it. Every drill works both ways,
-//!   and a round keeps the way it started with.
+//!   group is shown and the learner keys it. Listening (`cw_listen`): a
+//!   group is sent, then after `practice_listen_pause_ms` its answer is
+//!   said; nothing is typed or scored, Enter or Space sends it again.
+//!   Echo (`cw_echo`): a group is sent and not shown, and the learner keys
+//!   it back once it has sounded; it is judged and kept as sending, and
+//!   never moves the lesson. Listening and echo need a speaking voice, so
+//!   they are refused while CW is the speech engine. Every drill works
+//!   every way, and a round keeps the way it started with.
+//! - **The character order** (`practice_order`): Learn CW Online's, CW
+//!   Academy's, or the learner's own (`practice_order_custom`; fewer than
+//!   2 usable characters falls back to Learn CW Online's). Each order
+//!   keeps its lesson; the Koch and random character drills, the
+//!   weighting and the tree's lesson view follow the order in use, and
+//!   "Choose the Koch lesson" (`cw_lesson`) sets its lesson.
+//! - **Time and the reminder.** A round that judged or answered a group
+//!   adds its time to today's in the record and to this run's count; when
+//!   the count reaches `practice_session_minutes`, the reminder is said
+//!   after the group's score or answer, never inside a group.
 //! - **Five drills.** Koch practice draws from the characters of the
 //!   learner's Koch lesson (`textweaver_cw::training`); random character
 //!   practice from every character the course teaches; random word
@@ -64,30 +80,68 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use textweaver_cw::training::{
-    self, Check, KOCH_LESSONS, KOCH_ORDER, Miss, Rng, WEIGHT_BASE, koch_characters,
-    koch_new_character,
+    self, CWA_ORDER, Check, KOCH_ORDER, Miss, Rng, WEIGHT_BASE, order_characters, order_lessons,
 };
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_speech::{SayMode, SpeechService};
 use textweaver_store::cw_practice::{CwPractice, Drill, Loaded, PracticeScore, WordSource};
 
-use textweaver_store::{CwPracticeMode, CwPracticeModeChoice};
+use textweaver_store::{CwPracticeMode, CwPracticeModeChoice, CwPracticeOrder};
 
 use crate::app::{App, Mode};
 use crate::command::{Effect, PromptPurpose};
 use crate::cw_source::{CwKeyState, QuietStart};
 
-/// The way a round is practiced for the setting's mode. Until builder B's
-/// work in the beta 7 learning spec (B1) adds listening and echo practice,
-/// a stored listen or echo practices by copying: the setting keeps the
-/// value, and nothing is lost when that work lands.
-fn practice_mode_now(mode: CwPracticeModeChoice) -> CwPracticeMode {
-    match mode {
-        CwPracticeModeChoice::Send => CwPracticeMode::Send,
-        CwPracticeModeChoice::Copy | CwPracticeModeChoice::Listen | CwPracticeModeChoice::Echo => {
-            CwPracticeMode::Copy
-        }
+/// A round of this way is sounded in Morse code: copying, listening and
+/// echo. Sending shows its group instead.
+fn sounded(mode: CwPracticeModeChoice) -> bool {
+    mode != CwPracticeModeChoice::Send
+}
+
+/// A round of this way is keyed back with CW keying: sending and echo.
+fn keyed(mode: CwPracticeModeChoice) -> bool {
+    matches!(
+        mode,
+        CwPracticeModeChoice::Send | CwPracticeModeChoice::Echo
+    )
+}
+
+/// The prompt purposes of practice rounds, whatever the way.
+pub(crate) fn practice_purpose(p: PromptPurpose) -> bool {
+    matches!(
+        p,
+        PromptPurpose::CwCopy
+            | PromptPurpose::CwSend
+            | PromptPurpose::CwListen
+            | PromptPurpose::CwEcho
+    )
+}
+
+/// A row of progress or a status line longer than this is shortened or
+/// left out: one line of a 40-cell Braille display.
+const LINE_CELLS: usize = 40;
+
+/// The character order practice uses now, from the settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OrderInUse {
+    /// The order: the setting's, or Learn CW Online's when the learner's
+    /// own has fewer than two characters.
+    pub order: CwPracticeOrder,
+    /// Its characters.
+    pub chars: Vec<char>,
+    /// The learner's own order left this many characters out.
+    pub left_out: usize,
+    /// The prosigns the learner's own order left out, by name (`<SK>`).
+    pub prosigns: Vec<String>,
+    /// The learner's own order was too short, so Learn CW Online's is used.
+    pub fell_back: bool,
+}
+
+impl OrderInUse {
+    /// The order's last lesson.
+    pub fn lessons(&self) -> u8 {
+        order_lessons(self.chars.len())
     }
 }
 
@@ -143,6 +197,15 @@ pub(crate) struct CwPracticeState {
     key_names_said: bool,
     /// Text waiting to be sent in Morse code, and when.
     sending: Option<(String, Instant)>,
+    /// Seconds practiced in this run since the session reminder was last
+    /// said (or since the start), rounds under way not included.
+    run_seconds: f64,
+    /// Tests: added to the practice clock.
+    clock_offset: Duration,
+    /// Tests: the local date in place of the computer's.
+    date_stand_in: Option<String>,
+    /// The code tree said what it is in this run.
+    pub(crate) tree_map_said: bool,
 }
 
 impl std::fmt::Debug for CwPracticeState {
@@ -163,8 +226,19 @@ struct Round {
     drill: Drill,
     /// The Koch lesson practiced (Koch rounds).
     lesson: u8,
-    /// Copied or sent; kept whatever the setting becomes.
-    mode: CwPracticeMode,
+    /// The character order in use when it started.
+    order: OrderInUse,
+    /// Copied, sent, listened to or echoed; kept whatever the setting
+    /// becomes.
+    mode: CwPracticeModeChoice,
+    /// When it started, by the practice clock.
+    started: Instant,
+    /// A group was judged, or in listening answered: its time counts.
+    counted: bool,
+    /// Listening: when the group's answer is said.
+    answer_at: Option<Instant>,
+    /// Echo: keying is taken from this time, when the group has sounded.
+    accept_at: Option<Instant>,
     /// For a word round, where the words come from.
     words: WordSource,
     /// The document's words (a document round).
@@ -188,9 +262,17 @@ impl Round {
     /// The purpose of the round's prompt.
     fn purpose(&self) -> PromptPurpose {
         match self.mode {
-            CwPracticeMode::Copy => PromptPurpose::CwCopy,
-            CwPracticeMode::Send => PromptPurpose::CwSend,
+            CwPracticeModeChoice::Copy => PromptPurpose::CwCopy,
+            CwPracticeModeChoice::Send => PromptPurpose::CwSend,
+            CwPracticeModeChoice::Listen => PromptPurpose::CwListen,
+            CwPracticeModeChoice::Echo => PromptPurpose::CwEcho,
         }
+    }
+
+    /// The way the record keeps the round; `None` for listening, which
+    /// keeps no score.
+    fn recorded(&self) -> Option<CwPracticeMode> {
+        self.mode.recorded()
     }
 }
 
@@ -301,8 +383,10 @@ enum Closing {
     KeyingLost,
     /// Practice's engine did not start.
     Unavailable,
-    /// A new round starts over it; nothing is said.
-    Replaced { by_send: bool },
+    /// A new round starts over it; nothing is said. The new round is keyed
+    /// (it keeps keying this practice turned on) and sounded (it keeps
+    /// practice's engine).
+    Replaced { keyed: bool, sounded: bool },
 }
 
 /// What a tick of a sending round does.
@@ -334,18 +418,88 @@ fn speaking_time(text: &str, wpm: u16) -> Duration {
 }
 
 /// The characters most missed in `mode`: up to [`WEAK_SHOWN`] with any
-/// miss on record, heaviest first, ties in Koch order.
-fn weakest(p: &CwPractice, mode: CwPracticeMode) -> Vec<char> {
-    let mut weak: Vec<(char, u32)> = KOCH_ORDER
+/// miss on record, heaviest first, ties in the order in use, then any
+/// character of the record outside it.
+fn weakest(p: &CwPractice, mode: CwPracticeMode, order: &[char]) -> Vec<char> {
+    let mut all: Vec<char> = order.to_vec();
+    for key in p.characters.keys() {
+        let mut cs = key.chars();
+        if let (Some(c), None) = (cs.next(), cs.next())
+            && !all.contains(&c)
+        {
+            all.push(c);
+        }
+    }
+    let mut weak: Vec<(char, u32)> = all
         .iter()
         .filter_map(|&c| {
             let (asked, missed) = p.character_counts(c, mode);
             (missed > 0).then(|| (c, training::miss_weight(asked, missed)))
         })
         .collect();
-    // Stable, so equal weights keep Koch order.
+    // Stable, so equal weights keep the order.
     weak.sort_by_key(|&(_, w)| std::cmp::Reverse(w));
     weak.into_iter().take(WEAK_SHOWN).map(|(c, _)| c).collect()
+}
+
+/// `items` joined by ", " into `id`'s `$chars`, as many as keep the line
+/// within [`LINE_CELLS`]; `None` when not even one fits. `make` renders
+/// the line for a list of names.
+fn fitting_list(names: &[String], make: &dyn Fn(&str) -> String) -> Option<String> {
+    let mut best = None;
+    for n in 1..=names.len() {
+        let line = make(&names[..n].join(", "));
+        if line.chars().count() > LINE_CELLS {
+            break;
+        }
+        best = Some(line);
+    }
+    best
+}
+
+/// The answer of a listening group as the status line shows it: "Answer:
+/// K M R U.", cut at a character boundary to fit [`LINE_CELLS`] with "and
+/// more" when it is long (it is said whole). `make(names, more)` renders
+/// the line.
+fn listen_answer_line(names: &[String], make: &dyn Fn(&str, bool) -> String) -> String {
+    let all = make(&names.join(" "), false);
+    if all.chars().count() <= LINE_CELLS {
+        return all;
+    }
+    let mut best = make("", true);
+    for n in 1..names.len() {
+        let line = make(&names[..n].join(" "), true);
+        if line.chars().count() > LINE_CELLS {
+            break;
+        }
+        best = line;
+    }
+    best
+}
+
+/// The one confusion a judged group shows, if it shows one: the answer has
+/// as many characters as the group (white space aside) and exactly one
+/// miss, a character answered as another. A swap ("MK" for "KM") is two
+/// misses and shows none.
+fn confusion_pair(group: &str, answer: &str, check: &Check) -> Option<(char, char)> {
+    let len = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    if len(group) != len(answer) {
+        return None;
+    }
+    match check.misses.as_slice() {
+        [Miss::Wrong { sent, typed }] => Some((*sent, *typed)),
+        _ => None,
+    }
+}
+
+/// The sentence naming an order, or `None` for Learn CW Online's, the
+/// default, which is not named.
+fn order_id(order: CwPracticeOrder) -> Option<&'static str> {
+    match order {
+        CwPracticeOrder::Lcwo => None,
+        CwPracticeOrder::Cwa => Some("cw-practice-order-cwa"),
+        CwPracticeOrder::Custom => Some("cw-practice-order-custom"),
+    }
 }
 
 /// `first` and `then`, as one thing said.
@@ -372,13 +526,118 @@ impl App {
                 self.start_cw_practice(Drill::Words, WordSource::Document)
             }
             ActionId::CwPracticeMode => self.cw_practice_mode_switch(),
-            ActionId::CwPracticeProgress => {
-                let msg = self.cw_practice_progress();
-                self.tell(&msg);
-                vec![Effect::Redraw]
-            }
+            ActionId::CwPracticeLesson => self.cw_lesson_prompt(),
+            ActionId::CwPracticeProgress => self.cw_practice_progress_list(),
             _ => vec![Effect::Redraw],
         }
+    }
+
+    /// The practice clock: now, plus what a test moved it on by.
+    fn practice_now(&self) -> Instant {
+        Instant::now() + self.cw_practice.clock_offset
+    }
+
+    /// Tests: moves the practice clock on by `by`, as if that much time
+    /// had passed inside the round under way.
+    #[doc(hidden)]
+    pub fn advance_cw_practice_clock(&mut self, by: Duration) {
+        self.cw_practice.clock_offset += by;
+    }
+
+    /// Tests: the local date practice dates its time by, in place of the
+    /// computer's; `None` gives the computer's back.
+    #[doc(hidden)]
+    pub fn set_cw_practice_date(&mut self, date: Option<&str>) {
+        self.cw_practice.date_stand_in = date.map(str::to_owned);
+    }
+
+    /// The local date, `YYYY-MM-DD`, from the computer's clock and time
+    /// zone (or the tests' stand-in).
+    fn practice_date(&self) -> String {
+        self.cw_practice
+            .date_stand_in
+            .clone()
+            .unwrap_or_else(crate::templates::local_date)
+    }
+
+    /// The character order practice uses now.
+    pub(crate) fn practice_order(&self) -> OrderInUse {
+        let cw = &self.settings.speech.cw;
+        let lcwo = |fell_back| OrderInUse {
+            order: CwPracticeOrder::Lcwo,
+            chars: KOCH_ORDER.to_vec(),
+            left_out: 0,
+            prosigns: Vec::new(),
+            fell_back,
+        };
+        match cw.practice_order {
+            CwPracticeOrder::Lcwo => lcwo(false),
+            CwPracticeOrder::Cwa => OrderInUse {
+                order: CwPracticeOrder::Cwa,
+                chars: CWA_ORDER.to_vec(),
+                left_out: 0,
+                prosigns: Vec::new(),
+                fell_back: false,
+            },
+            CwPracticeOrder::Custom => {
+                let own = training::parse_order(&cw.practice_order_custom);
+                if own.chars.len() < 2 {
+                    lcwo(true)
+                } else {
+                    OrderInUse {
+                        order: CwPracticeOrder::Custom,
+                        chars: own.chars,
+                        left_out: own.left_out,
+                        prosigns: own.prosigns,
+                        fell_back: false,
+                    }
+                }
+            }
+        }
+    }
+
+    /// The Koch lesson of `order`, capped to its last lesson (a learner's
+    /// own order that got shorter keeps its number, capped).
+    fn practice_lesson_in(&mut self, order: &OrderInUse) -> u8 {
+        let top = order.lessons();
+        self.practice_progress().lesson(order.order).clamp(1, top)
+    }
+
+    /// The Koch lesson reached in the character order in use, and that
+    /// lesson's characters: the code tree's lesson view.
+    pub(crate) fn cw_lesson_characters(&mut self) -> (u8, Vec<char>) {
+        let order = self.practice_order();
+        let lesson = self.practice_lesson_in(&order);
+        (lesson, order_characters(&order.chars, lesson).to_vec())
+    }
+
+    /// The order's sentence when it is not Learn CW Online's, and what the
+    /// learner's own order left out or could not do: said when a round
+    /// that draws from the order starts.
+    fn order_sentences(&self, order: &OrderInUse) -> Vec<String> {
+        let mut out = Vec::new();
+        if order.fell_back {
+            out.push(self.msg("cw-practice-order-fallback"));
+        }
+        if order.left_out > 0 {
+            out.push(self.msg_args(
+                "cw-practice-order-dropped",
+                &args!["count" => order.left_out],
+            ));
+        }
+        if !order.prosigns.is_empty() {
+            out.push(self.msg_args(
+                "cw-practice-order-prosigns",
+                &args![
+                    "names" => order.prosigns.join(", "),
+                    "count" => order.prosigns.len()
+                ],
+            ));
+        }
+        if let Some(id) = order_id(order.order) {
+            out.push(self.msg(id));
+        }
+        out
     }
 
     /// Gives practice a CW engine of its own, instead of starting one with
@@ -426,11 +685,12 @@ impl App {
         self.cw_practice.round.is_some()
     }
 
-    /// The Koch lesson reached, from `cw-practice.json`. Says nothing, not
-    /// even about a damaged file: that is left to the next practice
-    /// command that speaks.
+    /// The Koch lesson reached in the character order in use, from
+    /// `cw-practice.json`. Says nothing, not even about a damaged file:
+    /// that is left to the next practice command that speaks.
     pub fn cw_koch_lesson(&mut self) -> u8 {
-        self.practice_progress().koch_lesson
+        let order = self.practice_order();
+        self.practice_lesson_in(&order)
     }
 
     /// The progress, read on first use. A file that does not parse is set
@@ -482,64 +742,218 @@ impl App {
         })
     }
 
-    /// What the progress command says: a notice owed, the lesson and the
-    /// latest rounds, then the characters missed most in each way.
-    fn cw_practice_progress(&mut self) -> String {
-        let notice = self.take_practice_notice();
+    /// The rows of practice progress, each one fact within 40 characters
+    /// that starts with what it is about, each left out when it has
+    /// nothing to say: the lesson, the order (not for the default), the
+    /// mode, the latest scores copying and sending, the characters missed
+    /// most, the confusions, and today's time. With no record at all, one
+    /// row says so.
+    pub(crate) fn cw_practice_progress_rows(&mut self) -> Vec<String> {
+        let order = self.practice_order();
+        let lesson = self.practice_lesson_in(&order);
         let p = self.practice_progress().clone();
-        let lesson = p.koch_lesson.clamp(1, KOCH_LESSONS);
-        let recent = if p.recent.is_empty() {
-            self.msg("cw-practice-no-rounds")
-        } else {
-            let scores: Vec<String> = p
+        if p.is_fresh() {
+            return vec![self.msg("cw-progress-none")];
+        }
+        let mut rows = Vec::new();
+        rows.push(self.msg_args(
+            "cw-progress-lesson",
+            &args!["lesson" => lesson, "total" => order.lessons()],
+        ));
+        // The newest character on a row of its own: the longest name in
+        // any language still fits 40 characters there.
+        if let Some(&c) = order_characters(&order.chars, lesson).last() {
+            let new = self.char_name(c);
+            rows.push(self.msg_args("cw-progress-newest", &args!["new" => new]));
+        }
+        if let Some(id) = order_id(order.order) {
+            rows.push(self.msg(id));
+        }
+        rows.push(self.msg(match self.settings.speech.cw.practice_mode {
+            CwPracticeModeChoice::Copy => "cw-progress-mode-copy",
+            CwPracticeModeChoice::Send => "cw-progress-mode-send",
+            CwPracticeModeChoice::Listen => "cw-progress-mode-listen",
+            CwPracticeModeChoice::Echo => "cw-progress-mode-echo",
+        }));
+        for (mode, id) in [
+            (CwPracticeMode::Copy, "cw-progress-copy"),
+            (CwPracticeMode::Send, "cw-progress-send"),
+        ] {
+            let mut scores: Vec<String> = p
                 .recent
                 .iter()
                 .rev()
+                .filter(|s| s.mode == mode)
                 .take(3)
                 .map(|s| training::percent(s.correct, s.total).to_string())
                 .collect();
-            self.msg_args("cw-practice-recent", &args!["scores" => scores.join(", ")])
-        };
-        let new = self.char_name(koch_new_character(lesson));
-        let mut parts: Vec<String> = notice.into_iter().collect();
-        parts.push(self.msg_args(
-            "cw-practice-progress",
-            &args!["lesson" => lesson, "new" => new, "recent" => recent],
-        ));
-        for (mode, id) in [
-            (CwPracticeMode::Copy, "cw-practice-weak-copy"),
-            (CwPracticeMode::Send, "cw-practice-weak-send"),
-        ] {
-            let weak = weakest(&p, mode);
-            if weak.is_empty() {
+            if scores.is_empty() {
                 continue;
             }
-            let names: Vec<String> = weak.into_iter().map(|c| self.char_name(c)).collect();
-            parts.push(self.msg_args(id, &args!["chars" => names.join(", ")]));
+            // Newest last.
+            scores.reverse();
+            rows.push(self.msg_args(id, &args!["scores" => scores.join(", ")]));
         }
-        parts.join(" ")
+        for (mode, id) in [
+            (CwPracticeMode::Copy, "cw-progress-missed-copy"),
+            (CwPracticeMode::Send, "cw-progress-missed-send"),
+        ] {
+            let weak = weakest(&p, mode, &order.chars);
+            let names: Vec<String> = weak.iter().map(|&c| self.char_name(c)).collect();
+            let make = |chars: &str| self.msg_args(id, &args!["chars" => chars]);
+            // When not even one name fits the line, the characters
+            // themselves do, so the row is never lost.
+            let bare: Vec<String> = weak.iter().map(char::to_string).collect();
+            rows.extend(fitting_list(&names, &make).or_else(|| fitting_list(&bare, &make)));
+        }
+        for (mode, id, short) in [
+            (
+                CwPracticeMode::Copy,
+                "cw-progress-confused-copy",
+                "cw-progress-confused-copy-short",
+            ),
+            (
+                CwPracticeMode::Send,
+                "cw-progress-confused-send",
+                "cw-progress-confused-send-short",
+            ),
+        ] {
+            for (sent_c, answered_c, count) in p.confusion_counts(mode).into_iter().take(WEAK_SHOWN)
+            {
+                let (sent, answered) = (self.char_name(sent_c), self.char_name(answered_c));
+                let full = self.msg_args(
+                    id,
+                    &args!["sent" => sent.as_str(), "answered" => answered.as_str(), "count" => count],
+                );
+                let named = self.msg_args(
+                    short,
+                    &args!["sent" => sent.as_str(), "answered" => answered.as_str()],
+                );
+                // Two long names: the characters themselves, so the row is
+                // never lost.
+                let bare = self.msg_args(
+                    short,
+                    &args!["sent" => sent_c.to_string(), "answered" => answered_c.to_string()],
+                );
+                let shown = [full, named]
+                    .into_iter()
+                    .find(|r| r.chars().count() <= LINE_CELLS)
+                    .unwrap_or(bare);
+                rows.push(shown);
+            }
+        }
+        let seconds = p.time_on(&self.practice_date());
+        if seconds > 0 {
+            let minutes = seconds.div_ceil(60);
+            rows.push(self.msg_args("cw-progress-today", &args!["minutes" => minutes]));
+        }
+        rows
     }
 
-    /// The command "Practice mode". No engine reads the setting, so none
-    /// is told.
-    ///
-    /// For now it steps between copying and sending only, and a stored
-    /// listen or echo steps on to sending as copying would: listening and
-    /// echo practice are builder B's work in the beta 7 learning spec (B1),
-    /// which makes this step through all four ways in the order copy,
-    /// send, listen, echo.
+    /// The command "Practice progress": the rows as a list that opens on
+    /// row 1. A notice owed about the file is row 1, so opening the list
+    /// cannot cut it off. Escape closes it.
+    fn cw_practice_progress_list(&mut self) -> Vec<Effect> {
+        let notice = self.take_practice_notice();
+        let mut items: Vec<String> = notice.into_iter().collect();
+        items.extend(self.cw_practice_progress_rows());
+        let title = self.msg("name-cw-practice-progress");
+        self.list = Some(crate::app::ListKind::Info);
+        vec![Effect::ShowList { title, items }]
+    }
+
+    /// The command "Practice mode": steps through the four ways in the
+    /// order copy, send, listen, echo, and says the new one. No engine
+    /// reads the setting, so none is told.
     fn cw_practice_mode_switch(&mut self) -> Vec<Effect> {
         let cw = &mut self.settings.speech.cw;
-        cw.practice_mode = match practice_mode_now(cw.practice_mode) {
-            CwPracticeMode::Copy => CwPracticeModeChoice::Send,
-            CwPracticeMode::Send => CwPracticeModeChoice::Copy,
+        let (next, id) = match cw.practice_mode {
+            CwPracticeModeChoice::Copy => (CwPracticeModeChoice::Send, "cw-practice-mode-send"),
+            CwPracticeModeChoice::Send => (CwPracticeModeChoice::Listen, "cw-practice-mode-listen"),
+            CwPracticeModeChoice::Listen => (CwPracticeModeChoice::Echo, "cw-practice-mode-echo"),
+            CwPracticeModeChoice::Echo => (CwPracticeModeChoice::Copy, "cw-practice-mode-copy"),
         };
-        let id = match practice_mode_now(cw.practice_mode) {
-            CwPracticeMode::Send => "cw-practice-mode-send",
-            CwPracticeMode::Copy => "cw-practice-mode-copy",
-        };
+        cw.practice_mode = next;
         self.settings_dirty = true;
         let msg = self.msg(id);
+        self.tell(&msg);
+        vec![Effect::Redraw]
+    }
+
+    /// The command "Choose the Koch lesson": asks for a lesson of the
+    /// order in use, with the current one as the starting text. Refused
+    /// during a round.
+    fn cw_lesson_prompt(&mut self) -> Vec<Effect> {
+        if self.cw_practice_running() {
+            let msg = self.msg("cw-tree-practice-running");
+            self.tell(&msg);
+            return vec![Effect::Redraw];
+        }
+        let notice = self.take_practice_notice();
+        let order = self.practice_order();
+        let lesson = self.practice_lesson_in(&order);
+        let label = self.msg_args("cw-practice-lesson-ask", &args!["total" => order.lessons()]);
+        // A learner's own order too short to use: said first, as a Koch
+        // round says it, so the lesson set is known to be Learn CW
+        // Online's.
+        let mut first: Vec<String> = notice.into_iter().collect();
+        if order.fell_back {
+            first.push(self.msg("cw-practice-order-fallback"));
+        }
+        let first = (!first.is_empty()).then(|| first.join(" "));
+        let said = join_said(first, label.clone());
+        if !self.mode.is_prompt() {
+            self.return_mode = self.mode;
+        }
+        self.mode = Mode::for_prompt(PromptPurpose::CwLesson);
+        self.prompt_purpose = PromptPurpose::CwLesson;
+        self.pending_prompt_text = Some(lesson.to_string());
+        self.tell(&said);
+        vec![Effect::Prompt {
+            label,
+            purpose: PromptPurpose::CwLesson,
+        }]
+    }
+
+    /// The lesson prompt's answer: a whole number from 1 to the order's
+    /// last lesson sets it and says the lesson; anything else says the
+    /// range and asks again. Nothing else changes.
+    pub(crate) fn answer_cw_lesson(&mut self, text: &str) -> Vec<Effect> {
+        if self.cw_practice_running() {
+            let msg = self.msg("cw-tree-practice-running");
+            self.tell(&msg);
+            return vec![Effect::Redraw];
+        }
+        let order = self.practice_order();
+        let top = order.lessons();
+        let Some(lesson) = text
+            .trim()
+            .parse::<u8>()
+            .ok()
+            .filter(|l| (1..=top).contains(l))
+        else {
+            let msg = self.msg_args("cw-practice-lesson-invalid", &args!["total" => top]);
+            let label = self.msg_args("cw-practice-lesson-ask", &args!["total" => top]);
+            if !self.mode.is_prompt() {
+                self.return_mode = self.mode;
+            }
+            self.mode = Mode::for_prompt(PromptPurpose::CwLesson);
+            self.prompt_purpose = PromptPurpose::CwLesson;
+            self.pending_prompt_text = Some(text.trim().to_owned());
+            self.tell(&msg);
+            return vec![Effect::Prompt {
+                label,
+                purpose: PromptPurpose::CwLesson,
+            }];
+        };
+        self.practice_progress().set_lesson(order.order, lesson);
+        self.save_practice_progress();
+        let chars = order_characters(&order.chars, lesson);
+        let new = chars.last().map(|&c| self.char_name(c)).unwrap_or_default();
+        let msg = self.msg_args(
+            "cw-practice-lesson-set",
+            &args!["lesson" => lesson, "total" => top, "count" => chars.len(), "new" => new],
+        );
         self.tell(&msg);
         vec![Effect::Redraw]
     }
@@ -560,14 +974,16 @@ impl App {
         self.cw_practice.rng = Some(Rng::new(seed));
     }
 
-    /// The weight of each character in `mode`, from the record; empty
-    /// (every weight [`WEIGHT_BASE`]) with weighting off.
-    fn practice_weights(&mut self, mode: CwPracticeMode) -> BTreeMap<char, u32> {
+    /// The weight of each character of `order` in `mode`, from the record
+    /// (the record of misses is per character, whatever the order); empty
+    /// (every weight [`WEIGHT_BASE`]) with weighting off. Listening has no
+    /// record and is drawn as copying is.
+    fn practice_weights(&mut self, mode: CwPracticeMode, order: &[char]) -> BTreeMap<char, u32> {
         if !self.settings.speech.cw.practice_weighting {
             return BTreeMap::new();
         }
         let p = self.practice_progress();
-        KOCH_ORDER
+        order
             .iter()
             .map(|&c| {
                 let (asked, missed) = p.character_counts(c, mode);
@@ -576,24 +992,31 @@ impl App {
             .collect()
     }
 
-    /// A new group for the round under way. The weights are copied out of
-    /// the progress before the generator is borrowed.
+    /// A new group for the round under way, from the order it started
+    /// with. The weights are copied out of the progress before the
+    /// generator is borrowed. At group size 1, Koch and random character
+    /// groups are one character and word groups one word; call signs do
+    /// not follow the size.
     fn draw_group(&mut self) -> String {
         let Some(r) = self.cw_practice.round.as_mut() else {
             return String::new();
         };
-        let (drill, lesson, mode, words) = (r.drill, r.lesson, r.mode, r.words);
+        let (drill, lesson, words) = (r.drill, r.lesson, r.words);
+        let mode = r.recorded().unwrap_or(CwPracticeMode::Copy);
+        let chars = r.order.chars.clone();
         let pool = std::mem::take(&mut r.pool);
         let size = usize::from(self.settings.speech.cw.practice_group);
         let weights = match drill {
-            Drill::Koch | Drill::Characters => self.practice_weights(mode),
+            Drill::Koch | Drill::Characters => self.practice_weights(mode, &chars),
             Drill::Words => BTreeMap::new(),
         };
         let weight = |c: char| weights.get(&c).copied().unwrap_or(WEIGHT_BASE);
         let rng = self.practice_rng();
         let group = match (drill, words) {
-            (Drill::Koch, _) => training::koch_group_weighted(lesson, size, &weight, rng),
-            (Drill::Characters, _) => training::character_group_weighted(size, &weight, rng),
+            (Drill::Koch, _) => training::order_group_weighted(&chars, lesson, size, &weight, rng),
+            (Drill::Characters, _) => {
+                training::character_group_weighted_from(&chars, size, &weight, rng)
+            }
             (Drill::Words, WordSource::List) => training::word_group(size, rng),
             (Drill::Words, WordSource::Callsigns) => training::callsign(rng),
             (Drill::Words, WordSource::Document) => training::word_group_from(&pool, size, rng),
@@ -640,8 +1063,25 @@ impl App {
     /// Starts a round: ends one under way, says what it practices, and
     /// opens the first group.
     fn start_cw_practice(&mut self, drill: Drill, words: WordSource) -> Vec<Effect> {
-        let mode = practice_mode_now(self.settings.speech.cw.practice_mode);
+        let mode = self.settings.speech.cw.practice_mode;
         let notice = self.take_practice_notice();
+        // Listening and echo need a voice that is not Morse code: with CW
+        // as the speech engine, the group, the answer (and in echo the
+        // sidetone and the score) would share one queue of tones.
+        if matches!(
+            mode,
+            CwPracticeModeChoice::Listen | CwPracticeModeChoice::Echo
+        ) && self.speech.backend_id() == CW
+        {
+            let id = if mode == CwPracticeModeChoice::Listen {
+                "cw-practice-listen-refused"
+            } else {
+                "cw-practice-echo-refused"
+            };
+            let msg = join_said(notice, self.msg(id));
+            self.error(&msg);
+            return vec![Effect::Redraw];
+        }
         // A document round needs words; with too few nothing changes.
         let (mut pool, mut selection) = (Vec::new(), false);
         if words == WordSource::Document {
@@ -663,14 +1103,14 @@ impl App {
                 Some((found, sel)) => (pool, selection) = (found, sel),
             }
         }
-        // Keying this practice turned on is carried into a sending round.
-        let carried = mode == CwPracticeMode::Send
-            && self.cw_practice.owns_keying
-            && self.practice_key_state().is_some();
+        // Keying this practice turned on is carried into a keyed round.
+        let carried =
+            keyed(mode) && self.cw_practice.owns_keying && self.practice_key_state().is_some();
         if self.cw_practice_running() {
             self.end_round(
                 Closing::Replaced {
-                    by_send: mode == CwPracticeMode::Send,
+                    keyed: keyed(mode),
+                    sounded: sounded(mode),
                 },
                 None,
             );
@@ -681,14 +1121,29 @@ impl App {
         self.stop_speech();
         self.stop_practice_sending();
         let mut parts: Vec<String> = notice.into_iter().collect();
-        match mode {
-            CwPracticeMode::Send => {
-                parts.push(self.msg("cw-practice-sending"));
+        if sounded(mode) && !self.practice_engine_ready(&parts) {
+            return vec![Effect::Redraw];
+        }
+        if keyed(mode) {
+            let echo = mode == CwPracticeModeChoice::Echo;
+            parts.push(self.msg(if echo {
+                "cw-practice-echo"
+            } else {
+                "cw-practice-sending"
+            }));
+            {
                 if !carried {
                     match self.practice_keying_start() {
                         QuietStart::Started => {
                             self.cw_practice.owns_keying = true;
-                            parts.push(self.msg("cw-practice-keying-on"));
+                            if echo {
+                                // One sentence: "Echo practice: CW keying
+                                // on for this round."
+                                parts.pop();
+                                parts.push(self.msg("cw-practice-echo-keying-on"));
+                            } else {
+                                parts.push(self.msg("cw-practice-keying-on"));
+                            }
                             if !std::mem::replace(&mut self.cw_practice.key_names_said, true) {
                                 let how = self.cw_keying_how();
                                 if !how.is_empty() {
@@ -712,29 +1167,26 @@ impl App {
                     }
                 }
             }
-            CwPracticeMode::Copy => {
-                if self.speech.backend_id() != CW && self.cw_practice.speech.is_none() {
-                    self.start_practice_engine();
-                    if self.cw_practice.starting.is_none() {
-                        // No CW engine and no way to start one.
-                        if !parts.is_empty() {
-                            self.tell(&parts.join(" "));
-                        }
-                        self.close_orphan_practice_prompt();
-                        let msg = self.msg("cw-practice-unavailable");
-                        self.error(&msg);
-                        return vec![Effect::Redraw];
-                    }
-                }
-            }
         }
-        let lesson = self.practice_progress().koch_lesson.clamp(1, KOCH_LESSONS);
+        let order = self.practice_order();
+        let lesson = self.practice_lesson_in(&order);
         let groups = u32::from(self.settings.speech.cw.practice_groups.max(1));
-        parts.push(self.practice_intro(drill, words, selection, lesson, groups));
+        if mode == CwPracticeModeChoice::Listen {
+            parts.push(self.msg("cw-practice-listen-start"));
+        }
+        if drill != Drill::Words {
+            parts.extend(self.order_sentences(&order));
+        }
+        parts.push(self.practice_intro(drill, words, selection, lesson, groups, &order));
         self.cw_practice.round = Some(Round {
             drill,
             lesson,
+            order,
             mode,
+            started: self.practice_now(),
+            counted: false,
+            answer_at: None,
+            accept_at: None,
             words,
             pool,
             group: String::new(),
@@ -750,10 +1202,39 @@ impl App {
             r.group = group;
         }
         let before = parts.join(" ");
-        match mode {
-            CwPracticeMode::Copy => self.open_copy_prompt(&before, false),
-            CwPracticeMode::Send => self.open_send_prompt(&before, false),
+        self.open_practice_prompt(&before, false)
+    }
+
+    /// Opens the round's prompt for its group, as its way does it.
+    fn open_practice_prompt(&mut self, before: &str, again: bool) -> Vec<Effect> {
+        match self.cw_practice.round.as_ref().map(|r| r.mode) {
+            Some(CwPracticeModeChoice::Copy) => self.open_copy_prompt(before, again),
+            Some(CwPracticeModeChoice::Send) => self.open_send_prompt(before, again),
+            Some(CwPracticeModeChoice::Listen) => self.open_listen_prompt(before, again),
+            Some(CwPracticeModeChoice::Echo) => self.open_echo_prompt(before, again),
+            None => vec![Effect::Redraw],
         }
+    }
+
+    /// A sounded round needs a CW engine: CW as the speech engine, or
+    /// practice's own, started here when there is none. False, with the
+    /// error said after `parts`, when there is none and none can start.
+    fn practice_engine_ready(&mut self, parts: &[String]) -> bool {
+        if self.speech.backend_id() == CW || self.cw_practice.speech.is_some() {
+            return true;
+        }
+        self.start_practice_engine();
+        if self.cw_practice.starting.is_some() {
+            return true;
+        }
+        // No CW engine and no way to start one.
+        if !parts.is_empty() {
+            self.tell(&parts.join(" "));
+        }
+        self.close_orphan_practice_prompt();
+        let msg = self.msg("cw-practice-unavailable");
+        self.error(&msg);
+        false
     }
 
     /// A start failed after the old round was replaced, and that round
@@ -761,12 +1242,13 @@ impl App {
     /// a practice prompt no round owns, so no keyed text goes into a
     /// prompt no one shows or judges.
     fn close_orphan_practice_prompt(&mut self) {
-        let practice =
-            |p: PromptPurpose| matches!(p, PromptPurpose::CwCopy | PromptPurpose::CwSend);
-        if self.mode.is_prompt() && practice(self.prompt_purpose) {
+        if self.mode.is_prompt() && practice_purpose(self.prompt_purpose) {
             self.leave_prompt();
         }
-        if self.prompt_model().is_some_and(|p| practice(p.purpose)) {
+        if self
+            .prompt_model()
+            .is_some_and(|p| practice_purpose(p.purpose))
+        {
             self.prompt_model = None;
         }
     }
@@ -779,15 +1261,18 @@ impl App {
         selection: bool,
         lesson: u8,
         groups: u32,
+        order: &OrderInUse,
     ) -> String {
         match (drill, words) {
             (Drill::Koch, _) => {
-                let new = self.char_name(koch_new_character(lesson));
+                let chars = order_characters(&order.chars, lesson);
+                let new = chars.last().map(|&c| self.char_name(c)).unwrap_or_default();
                 self.msg_args(
                     "cw-practice-koch-start",
                     &args![
                         "lesson" => lesson,
-                        "count" => koch_characters(lesson).len(),
+                        "total" => order.lessons(),
+                        "count" => chars.len(),
                         "new" => new
                     ],
                 )
@@ -907,6 +1392,258 @@ impl App {
         }]
     }
 
+    /// How long `text` sounds in Morse code at the speeds of the settings,
+    /// with the code's own timing.
+    fn sound_length(&self, text: &str) -> Duration {
+        let cw = &self.settings.speech.cw;
+        let options = textweaver_cw::Options {
+            timing: textweaver_cw::Timing::new(cw.wpm, cw.effective_wpm),
+            prosigns: cw.prosigns,
+        };
+        let ms = textweaver_cw::schedule(text, &options).length_ms.max(0.0);
+        Duration::from_secs_f64(ms / 1000.0)
+    }
+
+    /// When `text`, just handed to [`App::cw_sound`] after `said`, ends
+    /// sounding: its start (when it waits to be sent), else what `said`
+    /// takes to say and the start delay from now, plus its length.
+    fn sound_ends(&self, text: &str, said: &str) -> Instant {
+        let start = self
+            .cw_practice
+            .sending
+            .as_ref()
+            .map(|(_, at)| *at)
+            .unwrap_or_else(|| {
+                Instant::now()
+                    + speaking_time(said, self.settings.speech.rate.wpm())
+                    + Duration::from_millis(u64::from(self.settings.speech.cw.practice_delay_ms))
+            });
+        start + self.sound_length(text)
+    }
+
+    /// Sets the mode for a practice prompt of `purpose`, says `said`, and
+    /// gives the prompt with `label`. With `shown`, the status line shows
+    /// that in place of `said`, which is still said whole.
+    fn practice_prompt(
+        &mut self,
+        purpose: PromptPurpose,
+        label: String,
+        said: &str,
+        shown: Option<&str>,
+    ) -> Effect {
+        if !self.mode.is_prompt() {
+            self.return_mode = self.mode;
+        }
+        self.mode = Mode::for_prompt(purpose);
+        self.prompt_purpose = purpose;
+        match shown {
+            Some(shown) => self.tell_shown(said, shown),
+            None => self.tell(said),
+        }
+        Effect::Prompt { label, purpose }
+    }
+
+    /// Opens the listening prompt for the round's group, saying `before`
+    /// first; `again` says it is sounded again. Then sounds the group and
+    /// times its answer: the listening pause after the group has sounded.
+    fn open_listen_prompt(&mut self, before: &str, again: bool) -> Vec<Effect> {
+        self.open_listen_prompt_shown(before, None, again)
+    }
+
+    /// [`open_listen_prompt`](Self::open_listen_prompt), with the status
+    /// line showing `shown_before` in place of `before`, which is said
+    /// whole: a long answer is said in full and shown cut to one line.
+    fn open_listen_prompt_shown(
+        &mut self,
+        before: &str,
+        shown_before: Option<&str>,
+        again: bool,
+    ) -> Vec<Effect> {
+        let Some(round) = self.cw_practice.round.as_ref() else {
+            return vec![Effect::Redraw];
+        };
+        let (n, groups, group) = (round.n, round.groups, round.group.clone());
+        // "Listening." was said when the round started: a group's label is
+        // the copy round's, "Group 1 of 10.", so the word is not said
+        // before every group.
+        let id = if again {
+            "cw-practice-listen-again"
+        } else {
+            "cw-practice-group"
+        };
+        let label = self.msg_args(id, &args!["n" => n, "groups" => groups]);
+        let said = join_said(
+            (!before.is_empty()).then(|| before.to_owned()),
+            label.clone(),
+        );
+        let shown = shown_before.map(|s| join_said(Some(s.to_owned()), label.clone()));
+        let prompt = self.practice_prompt(PromptPurpose::CwListen, label, &said, shown.as_deref());
+        self.cw_sound(&group, &said);
+        let pause = self.settings.speech.cw.practice_listen_pause_ms.clamp(
+            textweaver_store::CW_PRACTICE_LISTEN_PAUSE_MS.0,
+            textweaver_store::CW_PRACTICE_LISTEN_PAUSE_MS.1,
+        );
+        let at = self.sound_ends(&group, &said) + Duration::from_millis(u64::from(pause));
+        if let Some(r) = self.cw_practice.round.as_mut() {
+            r.answer_at = Some(at);
+        }
+        vec![prompt]
+    }
+
+    /// Opens the echo prompt for the round's group, saying `before` first;
+    /// `again` says it is sounded again. Its label never holds the group.
+    /// Then sounds the group; keying is taken once it has sounded.
+    fn open_echo_prompt(&mut self, before: &str, again: bool) -> Vec<Effect> {
+        let Some(round) = self.cw_practice.round.as_mut() else {
+            return vec![Effect::Redraw];
+        };
+        round.turn = Some(SendTurn::default());
+        let (n, groups, group) = (round.n, round.groups, round.group.clone());
+        let id = if again {
+            "cw-practice-echo-again"
+        } else {
+            "cw-practice-echo-group"
+        };
+        let label = self.msg_args(id, &args!["n" => n, "groups" => groups]);
+        let said = join_said(
+            (!before.is_empty()).then(|| before.to_owned()),
+            label.clone(),
+        );
+        let prompt = self.practice_prompt(PromptPurpose::CwEcho, label, &said, None);
+        self.cw_sound(&group, &said);
+        let at = self.sound_ends(&group, &said);
+        if let Some(r) = self.cw_practice.round.as_mut() {
+            r.accept_at = Some(at);
+        }
+        vec![prompt]
+    }
+
+    /// The listening prompt's answer, from Enter, Space or JSON-RPC: the
+    /// group sounds again and its pause starts again.
+    pub(crate) fn answer_cw_listen(&mut self, _text: &str) -> Vec<Effect> {
+        if self.cw_practice.round.is_none() {
+            return vec![Effect::Redraw];
+        }
+        self.open_listen_prompt("", true)
+    }
+
+    /// Any key but Enter, Space and Escape in the listening prompt: says
+    /// how it works, and nothing is typed.
+    pub(crate) fn cw_listen_hint(&mut self) -> Vec<Effect> {
+        let msg = self.msg("cw-practice-listen-hint");
+        self.tell(&msg);
+        vec![Effect::Redraw]
+    }
+
+    /// A listening group's time has come: its answer is said whole,
+    /// spaced, and shown on the status line cut to 40 characters with
+    /// "and more" (R17), then the next group, or the round's end.
+    fn listen_answer(&mut self) -> Vec<Effect> {
+        let Some(round) = self.cw_practice.round.as_mut() else {
+            return vec![Effect::Redraw];
+        };
+        round.answer_at = None;
+        round.counted = true;
+        let spell = spelled(round.drill, round.words);
+        let group = round.group.clone();
+        let names: Vec<String> = if spell {
+            group
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .flat_map(char::to_uppercase)
+                .map(|c| self.char_name(c))
+                .collect()
+        } else {
+            group.split_whitespace().map(str::to_uppercase).collect()
+        };
+        let make = |answer: &str, more: bool| {
+            let id = if more {
+                "cw-practice-listen-more"
+            } else {
+                "cw-practice-listen-answer"
+            };
+            self.msg_args(id, &args!["answer" => answer])
+        };
+        let whole = make(&names.join(" "), false);
+        let line = listen_answer_line(&names, &make);
+        if self.next_group() {
+            let reminder = self.practice_reminder();
+            let before = join_said(Some(whole), reminder.clone().unwrap_or_default());
+            let shown = join_said(Some(line), reminder.unwrap_or_default());
+            let (before, shown) = (before.trim_end(), shown.trim_end());
+            return self.open_listen_prompt_shown(before, Some(shown), false);
+        }
+        // Reached from the tick, not an answer: the prompt goes as an
+        // answer would take it.
+        if self
+            .prompt_model
+            .as_ref()
+            .is_some_and(|p| p.purpose == PromptPurpose::CwListen)
+        {
+            self.prompt_model = None;
+        }
+        if self.mode.is_prompt() && self.prompt_purpose == PromptPurpose::CwListen {
+            self.leave_prompt();
+        }
+        self.finish_round_shown(&whole, Some(&line))
+    }
+
+    /// `said`, then the session reminder when it is due.
+    fn with_reminder(&mut self, said: String) -> String {
+        match self.practice_reminder() {
+            Some(r) => format!("{said} {r}"),
+            None => said,
+        }
+    }
+
+    /// The session reminder, once its time is reached: the time of rounds
+    /// that counted in this run since it was last said, the round under
+    /// way included when it counts, reaches `practice_session_minutes`
+    /// (0 is off). Counting then starts again from now.
+    fn practice_reminder(&mut self) -> Option<String> {
+        let minutes = self
+            .settings
+            .speech
+            .cw
+            .practice_session_minutes
+            .min(textweaver_store::CW_PRACTICE_SESSION_MINUTES);
+        if minutes == 0 {
+            return None;
+        }
+        let now = self.practice_now();
+        let current = self
+            .cw_practice
+            .round
+            .as_ref()
+            .filter(|r| r.counted)
+            .map_or(0.0, |r| {
+                now.saturating_duration_since(r.started).as_secs_f64()
+            });
+        if self.cw_practice.run_seconds + current < f64::from(minutes) * 60.0 {
+            return None;
+        }
+        self.cw_practice.run_seconds = -current;
+        Some(self.msg_args("cw-practice-reminder", &args!["minutes" => minutes]))
+    }
+
+    /// A round ends: when it counts (a group judged, or in listening
+    /// answered), its time goes to this run's count for the reminder and
+    /// to the record's time for today. Gives its whole seconds.
+    fn account_round_time(&mut self, round: &Round) -> u32 {
+        if !round.counted {
+            return 0;
+        }
+        let secs = self
+            .practice_now()
+            .saturating_duration_since(round.started)
+            .as_secs_f64();
+        self.cw_practice.run_seconds += secs;
+        let whole = u32::try_from(secs.round() as u64).unwrap_or(u32::MAX);
+        let date = self.practice_date();
+        self.practice_progress().add_time(&date, whole);
+        whole
+    }
+
     /// Sends `text` in Morse code after `said` has been spoken, as a
     /// practice group is sent: queued after it when CW is the speech
     /// engine and says textweaver's messages, else timed to follow it, on
@@ -929,8 +1666,8 @@ impl App {
     }
 
     /// True while the tick must come often: an engine starts, text waits
-    /// to be sent, or a sending round is under way, standing still
-    /// included.
+    /// to be sent, or a sending, listening or echo round is under way,
+    /// standing still included.
     pub(crate) fn cw_practice_pending(&self) -> bool {
         self.cw_practice.starting.is_some()
             || self.cw_practice.sending.is_some()
@@ -938,7 +1675,7 @@ impl App {
                 .cw_practice
                 .round
                 .as_ref()
-                .is_some_and(|r| r.mode == CwPracticeMode::Send)
+                .is_some_and(|r| r.mode != CwPracticeModeChoice::Copy)
     }
 
     /// The tick (from [`App::tick`]): picks up practice's engine or gives
@@ -964,8 +1701,15 @@ impl App {
                 self.cw_practice.speech.as_ref()
             };
             if let Some(s) = s {
-                if let Some((text, _)) = self.cw_practice.sending.take() {
+                if let Some((text, at)) = self.cw_practice.sending.take() {
                     s.say(text, SayMode::Interrupt);
+                    // Sent late (an engine still starting): a listening
+                    // answer and echo's keying wait as long again.
+                    let late = now.saturating_duration_since(at);
+                    if let Some(r) = self.cw_practice.round.as_mut() {
+                        r.answer_at = r.answer_at.map(|t| t + late);
+                        r.accept_at = r.accept_at.map(|t| t + late);
+                    }
                 }
             } else if self.cw_practice.starting.is_none() {
                 // No engine is left and none is coming: the text goes, so
@@ -978,11 +1722,55 @@ impl App {
             return Vec::new();
         };
         let purpose = round.purpose();
-        if round.mode == CwPracticeMode::Copy {
-            if !self.practice_prompt_present(purpose) {
-                return self.end_round(Closing::PromptClosed, None);
+        let (mode, answer_at, accept_at) = (round.mode, round.answer_at, round.accept_at);
+        // A group not yet handed to the engine has not started sounding.
+        let unsent = self.cw_practice.sending.is_some();
+        match mode {
+            CwPracticeModeChoice::Copy | CwPracticeModeChoice::Listen => {
+                if !self.practice_prompt_present(purpose) {
+                    return self.end_round(Closing::PromptClosed, None);
+                }
+                if !unsent && answer_at.is_some_and(|at| now >= at) {
+                    return self.listen_answer();
+                }
+                return Vec::new();
             }
-            return Vec::new();
+            CwPracticeModeChoice::Echo => {
+                if let Some(at) = accept_at {
+                    if self.practice_key_state().is_none() {
+                        return self.practice_keying_lost();
+                    }
+                    if !self.practice_prompt_present(purpose) {
+                        return self.end_round(Closing::PromptClosed, None);
+                    }
+                    if unsent || now < at {
+                        // Keyed while the group still sounds: ignored.
+                        if let Some(p) = self
+                            .prompt_model
+                            .as_mut()
+                            .filter(|p| p.purpose == PromptPurpose::CwEcho && !p.text().is_empty())
+                        {
+                            p.set_text("");
+                        }
+                        return Vec::new();
+                    }
+                    if let Some(r) = self.cw_practice.round.as_mut() {
+                        r.accept_at = None;
+                    }
+                    // Keying is taken from now: what still waits from
+                    // before, keyed while the group sounded, is dropped
+                    // quietly, and the answer is cleared a last time.
+                    self.cw_typing_drop_waiting();
+                    if let Some(p) = self
+                        .prompt_model
+                        .as_mut()
+                        .filter(|p| p.purpose == PromptPurpose::CwEcho)
+                    {
+                        p.set_text("");
+                    }
+                }
+            }
+            CwPracticeModeChoice::Send => {}
         }
         match self.send_tick() {
             SendStep::Nothing => Vec::new(),
@@ -996,7 +1784,11 @@ impl App {
                 // joining the prompt's history.
                 self.prompt_model = None;
                 self.leave_prompt();
-                self.answer_cw_send(&text)
+                if mode == CwPracticeModeChoice::Echo {
+                    self.answer_cw_echo(&text)
+                } else {
+                    self.answer_cw_send(&text)
+                }
             }
             SendStep::Close(Closing::KeyingLost) => self.practice_keying_lost(),
             SendStep::Close(closing) => self.end_round(closing, None),
@@ -1030,12 +1822,12 @@ impl App {
             // Nothing is left to send a waiting text on.
             self.cw_practice.sending = None;
         }
-        let copying = self
+        let sounding = self
             .cw_practice
             .round
             .as_ref()
-            .is_some_and(|r| r.mode == CwPracticeMode::Copy);
-        (failed && copying).then(|| self.end_round(Closing::Unavailable, None))
+            .is_some_and(|r| sounded(r.mode));
+        (failed && sounding).then(|| self.end_round(Closing::Unavailable, None))
     }
 
     /// One tick of a sending round, in the order: keying off, the prompt
@@ -1045,7 +1837,12 @@ impl App {
         let Some(key) = self.practice_key_state() else {
             return SendStep::Close(Closing::KeyingLost);
         };
-        if !self.practice_prompt_present(PromptPurpose::CwSend) {
+        let purpose = self
+            .cw_practice
+            .round
+            .as_ref()
+            .map_or(PromptPurpose::CwSend, Round::purpose);
+        if !self.practice_prompt_present(purpose) {
             return SendStep::Close(Closing::PromptClosed);
         }
         let guard = !self.confirmation_pending();
@@ -1101,9 +1898,17 @@ impl App {
     /// Keying went off under a sending round: the answer keyed so far is
     /// judged, the round stops, and that is said last.
     fn practice_keying_lost(&mut self) -> Vec<Effect> {
+        // In echo, nothing keyed while the group still sounds is judged.
+        let (purpose, sounding) = self
+            .cw_practice
+            .round
+            .as_ref()
+            .map_or((PromptPurpose::CwSend, false), |r| {
+                (r.purpose(), r.accept_at.is_some())
+            });
         let answer = self
             .prompt_model()
-            .filter(|p| p.purpose == PromptPurpose::CwSend)
+            .filter(|p| p.purpose == purpose && !sounding)
             .map(|p| p.text())
             .unwrap_or_default();
         let score = (!answer.trim().is_empty()).then(|| self.judge_answer(&answer));
@@ -1135,11 +1940,11 @@ impl App {
         };
         self.stop_practice_sending();
         let replaced = matches!(closing, Closing::Replaced { .. });
-        if round.mode == CwPracticeMode::Copy {
+        if sounded(round.mode) {
             if !replaced && self.speech.backend_id() == CW {
                 self.speech.stop();
             }
-            if closing != (Closing::Replaced { by_send: false }) {
+            if !matches!(closing, Closing::Replaced { sounded: true, .. }) {
                 self.release_practice_engine();
             }
         }
@@ -1158,13 +1963,14 @@ impl App {
         let gives_back = self.cw_practice.owns_keying
             && !matches!(
                 closing,
-                Closing::KeyingLost | Closing::Replaced { by_send: true }
+                Closing::KeyingLost | Closing::Replaced { keyed: true, .. }
             );
-        if round.mode == CwPracticeMode::Send && !gives_back && closing != Closing::KeyingLost {
+        if keyed(round.mode) && !gives_back && closing != Closing::KeyingLost {
             // Keying stays on: nothing keyed for this round lands later.
             self.cw_typing_end(Vec::new());
         }
-        if round.checked {
+        self.account_round_time(&round);
+        if round.checked || round.counted {
             self.save_practice_progress();
         }
         let line = match closing {
@@ -1246,7 +2052,29 @@ impl App {
         }
         let score = self.judge_answer(text);
         if self.next_group() {
-            return self.open_copy_prompt(&score, false);
+            let before = self.with_reminder(score);
+            return self.open_copy_prompt(&before, false);
+        }
+        self.finish_round(&score)
+    }
+
+    /// The echo prompt's answer, from Enter or from the rest of the key.
+    /// Empty, or keyed while the group still sounds, sounds the group
+    /// again in Morse code and never says it. What still waited to be
+    /// typed is spoken first, never typed into the next prompt.
+    pub(crate) fn answer_cw_echo(&mut self, text: &str) -> Vec<Effect> {
+        let Some(round) = self.cw_practice.round.as_ref() else {
+            return vec![Effect::Redraw];
+        };
+        let sounding = round.accept_at.is_some();
+        self.cw_typing_end(Vec::new());
+        if sounding || text.trim().is_empty() {
+            return self.open_echo_prompt("", true);
+        }
+        let score = self.judge_answer(text);
+        if self.next_group() {
+            let before = self.with_reminder(score);
+            return self.open_echo_prompt(&before, false);
         }
         self.finish_round(&score)
     }
@@ -1264,7 +2092,8 @@ impl App {
         }
         let score = self.judge_answer(text);
         if self.next_group() {
-            return self.open_send_prompt(&score, false);
+            let before = self.with_reminder(score);
+            return self.open_send_prompt(&before, false);
         }
         self.finish_round(&score)
     }
@@ -1292,7 +2121,8 @@ impl App {
         let Some(round) = self.cw_practice.round.as_ref() else {
             return String::new();
         };
-        let (group, mode) = (round.group.clone(), round.mode);
+        let group = round.group.clone();
+        let mode = round.recorded().unwrap_or(CwPracticeMode::Copy);
         let spell = spelled(round.drill, round.words);
         let folded = training::keyed_answer(answer);
         let check = training::check(&group, &folded);
@@ -1300,10 +2130,14 @@ impl App {
         for (c, stood, missed) in training::outcomes(&group, &check) {
             progress.record_character(c, mode, stood.saturating_sub(missed), missed);
         }
+        if let Some((sent, answered)) = confusion_pair(&group, &folded, &check) {
+            progress.record_confusion(sent, answered, mode);
+        }
         if let Some(r) = self.cw_practice.round.as_mut() {
             r.correct += check.correct;
             r.total += check.total;
             r.checked = true;
+            r.counted = true;
         }
         match mode {
             CwPracticeMode::Copy => self.check_said(&check, &group, spell),
@@ -1315,12 +2149,38 @@ impl App {
     /// character when a copy round reached the pass mark, keeps the score,
     /// and puts back keying practice turned on.
     fn finish_round(&mut self, last: &str) -> Vec<Effect> {
+        self.finish_round_shown(last, None)
+    }
+
+    /// [`finish_round`](Self::finish_round), with the status line showing
+    /// `shown_last` in place of `last`, which is said whole (a listening
+    /// round's long last answer).
+    fn finish_round_shown(&mut self, last: &str, shown_last: Option<&str>) -> Vec<Effect> {
+        // Its time is in the reminder's count from here on.
+        let reminder = self.practice_reminder();
         let Some(round) = self.cw_practice.round.take() else {
             return vec![Effect::Redraw];
         };
-        if round.mode == CwPracticeMode::Copy {
+        if sounded(round.mode) {
             self.release_practice_engine();
         }
+        let seconds = self.account_round_time(&round);
+        let Some(recorded) = round.recorded() else {
+            // Listening keeps no score; its time is kept.
+            let done = self.msg_args("cw-practice-listen-done", &args!["groups" => round.groups]);
+            let line = |first: &str| {
+                let mut said = format!("{first} {done}");
+                if let Some(r) = &reminder {
+                    said = format!("{said} {r}");
+                }
+                said
+            };
+            let said = line(last);
+            let shown = line(shown_last.unwrap_or(last));
+            self.save_practice_progress();
+            self.tell_shown(&said, &shown);
+            return vec![Effect::Redraw];
+        };
         let percent = training::percent(round.correct, round.total);
         let mut said = format!(
             "{last} {}",
@@ -1335,12 +2195,16 @@ impl App {
         );
         let threshold = self.settings.speech.cw.practice_threshold;
         // Sending a character well does not show it is known by ear.
-        if round.drill == Drill::Koch && round.mode == CwPracticeMode::Copy {
+        if round.drill == Drill::Koch && round.mode == CwPracticeModeChoice::Copy {
             let passed = training::passes(round.correct, round.total, threshold);
-            let next = if passed && round.lesson < KOCH_LESSONS {
+            let next = if passed && round.lesson < round.order.lessons() {
                 let lesson = round.lesson + 1;
-                self.practice_progress().koch_lesson = lesson;
-                let new = self.char_name(koch_new_character(lesson));
+                self.practice_progress()
+                    .set_lesson(round.order.order, lesson);
+                let new = order_characters(&round.order.chars, lesson)
+                    .last()
+                    .map(|&c| self.char_name(c))
+                    .unwrap_or_default();
                 self.msg_args(
                     "cw-practice-added",
                     &args!["lesson" => lesson, "new" => new],
@@ -1352,18 +2216,29 @@ impl App {
             };
             said = format!("{said} {next}");
         }
+        if let Some(r) = reminder {
+            said = format!("{said} {r}");
+        }
+        let date = self.practice_date();
         let score = PracticeScore {
             at: textweaver_store::now_ts(),
             drill: round.drill,
             lesson: (round.drill == Drill::Koch).then_some(round.lesson),
             correct: round.correct,
             total: round.total,
-            mode: round.mode,
+            mode: recorded,
             words: if round.drill == Drill::Words {
                 round.words
             } else {
                 WordSource::List
             },
+            order: if round.drill == Drill::Words {
+                CwPracticeOrder::Lcwo
+            } else {
+                round.order.order
+            },
+            seconds,
+            date,
         };
         self.practice_progress().record(score);
         self.save_practice_progress();

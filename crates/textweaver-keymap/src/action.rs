@@ -458,18 +458,16 @@ actions! {
         "Morse code practice: words from the open document, or from the selection",
         gui [], term [], shared [];
     CwPracticeMode = "cw_practice_mode", Voice,
-        "Morse code practice: switch between copying what is sent and sending what is shown",
+        "Morse code practice: step through copying, sending, listening and echo",
         gui [], term [], shared [];
-    // Beta 7: declared by the learning spec's first builder and not yet
-    // available; its prompt is the second builder's work (B3).
     CwPracticeLesson = "cw_practice_lesson", Voice,
         "Morse code practice: set the Koch lesson for the character order in use",
         gui [], term [], shared [];
     CwPracticeProgress = "cw_practice_progress", Voice,
-        "Say the Morse code practice progress: the Koch lesson and the latest scores",
+        "Morse code practice progress as a list: the lesson, the latest scores, and what was missed",
         gui [], term [], shared [];
     CwTree = "cw_tree", Voice,
-        "Morse code tree: walk the codes by key, hear them, and find a character",
+        "Morse code tree: a map of how the codes relate, to explore by key and hear. Learn the codes by sound, with the drills",
         gui [], term [], shared [];
     CycleVerbosity = "cycle_verbosity", Voice, "Cycle how much textweaver says: low, normal, high",
         gui ["g:Alt+Shift+V"], term ["g:Alt+Shift+V"], shared [];
