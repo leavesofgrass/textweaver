@@ -32,7 +32,7 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 
 ### Security and privacy
 
-- **Four libraries updated for security advisories published after beta 6:** zip 9.9.0 (archives, EPUB and Office files), calamine 0.39.0 (spreadsheets), url 2.5.9 and pin-project-lite 0.2.19. A second, older copy of zip stays in the grammar checker's library, in a part textweaver never calls.
+- **Five libraries updated for security advisories published after beta 6:** zip 9.9.0 (archives, EPUB and Office files), calamine 0.39.0 (spreadsheets), url 2.5.9, serde_json 1.0.157 and pin-project-lite 0.2.19. A second, older copy of zip stays in the grammar checker's library, in a part textweaver never calls.
 
 ### Documentation
 
