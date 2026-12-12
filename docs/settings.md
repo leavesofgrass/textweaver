@@ -376,7 +376,7 @@ The section's first row is the switch, **Morse learning tools**. While it is off
 - `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch copying round, in percent (50 to 100), that adds the next character.
 - `speech.cw.practice_group`, default `5`: the characters in each practice group, 1 to 10. A group of 1 drills single characters.
 - `speech.cw.practice_groups`, default `10`: the groups in a practice round, 1 to 50.
-- `speech.cw.practice_delay_ms`, default `1000`: the quiet before each copying group is sent, 0 to 5000 milliseconds, after the time textweaver's spoken message is expected to take. A sending round sends nothing, so it does not use it. See [Practice and training](cw.md#practice-and-training).
+- `speech.cw.practice_delay_ms`, default `1000`: the quiet before each group that is sounded, in copying, listening and echo, 0 to 5000 milliseconds, after the time textweaver's spoken message is expected to take. A sending round sounds nothing, so it does not use it. See [Practice and training](cw.md#practice-and-training).
 - `speech.cw.practice_weighting`, default `true`: characters missed lately come up more often in Koch and random character groups, up to four times as often as a character never missed.
 - `speech.cw.practice_send_pause_ms`, default `3000`: in sending and echo practice, how long the key must be quiet before the group is judged, 1000 to 10000 milliseconds. Enter on the keyboard judges it at once.
 - `speech.cw.practice_listen_pause_ms`, default `1300`: in listening practice, the pause between a group sounded and its spoken answer, 200 to 5000 milliseconds in steps of 100.

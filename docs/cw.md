@@ -329,7 +329,7 @@ textweaver can teach Morse code as well as read it. The teaching tools are a set
 
 ### Turn the learning tools on
 
-One switch, **Morse learning tools**, turns the whole set on or off. It is off for a new user, because most readers of textweaver never learn Morse code. Someone who has practiced before keeps the tools: while you have never set the switch yourself, a practice record with progress in it turns the tools on each time textweaver starts.
+One switch, **Morse learning tools**, turns the whole set on or off. It is off for a new user, because most readers of textweaver never learn Morse code. Someone who has practiced before keeps the tools: while you have never set the switch yourself, a practice record with progress in it, or one that cannot be read, turns the tools on each time textweaver starts.
 
 There are three ways to turn the tools on, and the same three turn them off:
 
@@ -428,7 +428,8 @@ The keys:
 
 - **Enter or Space** sounds the group again and starts the pause again: "Again. Listening, group 1 of 10."
 - **Escape** stops the round: "Practice stopped."
-- **Any other key,** or text pasted or keyed, types nothing and says "Listening. Enter repeats. Escape stops."
+- **Any other key,** or text pasted, types nothing and says "Listening. Enter repeats. Escape stops."
+- **Keyed with a Morse key,** the Enter code sounds the group again, as Enter does, and the Escape code stops the round. A keyed letter types nothing and is said as not typed, for example "R not typed." A keyed Space does not sound the group again. The prompt takes no text, keyed or typed.
 
 The status line shows the answer only when it is spoken, never before. A terminal screen reader that reads the status line for you should know that the line holds 40 characters: a long answer is cut at a character boundary on the status line and ends with "and more", while textweaver's own speech, and the announcements a screen reader receives from textweaver, say the answer whole. If you follow the answer on a Braille display from the status line, a group of many characters or a long word may be cut there; the spoken answer is not.
 
@@ -459,7 +460,7 @@ The score is the count of characters right, then what was missed, in words. Your
 - **A character copied or keyed as another:** "K as R" when copying, "K keyed as R" when sending.
 - **A character left out:** "M not copied" or "M not keyed".
 - **A character that was not in the group:** "E extra", in both. An extra costs a point.
-- **Names in words.** Punctuation is named in words: "period", "comma", "equals" (the BT sign), "slash" and "question mark", and likewise colon, apostrophe, hyphen, plus, ampersand, at, and the other marks of the code table.
+- **Names in words.** Punctuation is named in words: "period", "comma", "equals" (the BT sign), "slash" and "question mark", and likewise colon, apostrophe, hyphen, open bracket, close bracket, quote, plus, "at sign", ampersand, "exclamation mark", semicolon, underscore and "dollar sign".
 - **Shared codes are never marked wrong.** A prosign keyed in an answer counts as the sign that shares its code: AR as the plus sign, AS as the ampersand, BT as the equals sign, and KN as the left parenthesis. Keying BT when the group holds the equals sign is right. Any other prosign, such as SK or SOS, counts as one extra character, said as "prosign extra". For the shared codes themselves, see [Codes that two characters share](#codes-that-two-characters-share).
 - **Sending and echo never change your Koch lesson.** A well-keyed character is not shown to be known by ear, so only a copying round can add a character. Listening is not scored at all.
 
@@ -582,7 +583,7 @@ Confusions are counted from a judged group only when your answer has the group's
 
 Nothing in the list scolds. There are no streaks, no days missed and no single verdict. Learners' own accounts name plateaus of weeks and forgetting a character within seconds as what discourages them. The list is meant to show what you have done and what to look at, not to grade a day.
 
-Four things are kept in `cw-practice.json` in textweaver's data folder, so each person on a computer has their own: your Koch lesson for each order, your latest 20 finished rounds with their scores, how long each took and the local date it ended, and a record of how each character went, which is what the misses weighting and the progress list read. The record holds, for each character, the last 20 outcomes, right or missed, for copying and for sending apart. It also holds the confusion pairs, and the minutes practiced on each of the latest 31 dates. Nothing in it ages by the calendar. Practice progress is not synced between computers; the practice settings and the switch for the learning tools are, like the other CW settings.
+Four things are kept in `cw-practice.json` in textweaver's data folder, so each person on a computer has their own: your Koch lesson for each order, your latest 20 finished rounds with their scores, how long each took and the local date it ended, and a record of how each character went, which is what the misses weighting and the progress list read. The record holds, for each character, the last 20 outcomes, right or missed, for copying and for sending apart. It also holds the confusion pairs, and the time practiced on each of the latest 31 local dates. Nothing in it ages by the calendar. Practice progress is not synced between computers; the practice settings and the switch for the learning tools are, like the other CW settings.
 
 When it is saved:
 
