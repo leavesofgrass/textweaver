@@ -57,11 +57,11 @@ menu-keys = { $item }. Intro o Derecha abre un menú o ejecuta un comando, una l
 ## Beta 7: the switch for the Morse code learning tools, and what a
 ## learning command says while they are off.
 
-cw-learning-on = Herramientas de aprendizaje Morse activadas. Están en Herramientas, Código Morse.
-cw-learning-off = Herramientas de aprendizaje Morse desactivadas.
-cw-learning-hidden = Las herramientas de aprendizaje Morse están desactivadas. Actívelas en Herramientas, Código Morse.
+cw-learning-on = Herramientas Morse activadas. Están en Herramientas, Código Morse.
+cw-learning-off = Herramientas Morse desactivadas.
+cw-learning-hidden = Herramientas Morse desactivadas. Actívelas en Herramientas, Código Morse.
 # $described is a menu-key-described or menu-key-described-no-menu sentence.
-cw-learning-described = { $described } Desactivadas: las herramientas de aprendizaje Morse.
+cw-learning-described = { $described } Desactivadas: herramientas Morse.
 edit-line-continues = la línea sigue
 announce-level-changed = Avisos de la interfaz: { $level }.
 announce-level-off = desactivados

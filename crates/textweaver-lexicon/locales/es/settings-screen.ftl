@@ -305,7 +305,7 @@ settings-applies-engines = Se aplica cuando { $first } o { $second } es el motor
 settings-applies-not-engine = Se aplica cuando { $engine } no es el motor de voz.
 # $os is Windows, macOS or Linux.
 settings-applies-os = Solo se aplica en { $os }.
-settings-applies-learning = Se aplica cuando las herramientas de aprendizaje están activadas.
+settings-applies-learning = Se aplica con el aprendizaje activado.
 
 ## Beta 7: a list of devices for a settings row (the MIDI inputs), read
 ## apart from the app. Added to what is said after the row is changed.
