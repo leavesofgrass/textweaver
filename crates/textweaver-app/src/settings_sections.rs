@@ -267,8 +267,11 @@ pub const SECTIONS: &[Section] = &[
     },
     Section {
         id: "morse-practice",
-        title: "Morse practice",
+        title: "Morse code: learning",
+        // The switch first; every other row applies only while it is on
+        // (Condition::Learning).
         paths: &[
+            "speech.cw.learning",
             "speech.cw.practice_mode",
             "speech.cw.practice_threshold",
             "speech.cw.practice_group",
@@ -276,6 +279,10 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.practice_weighting",
             "speech.cw.practice_delay_ms",
             "speech.cw.practice_send_pause_ms",
+            "speech.cw.practice_listen_pause_ms",
+            "speech.cw.practice_order",
+            "speech.cw.practice_order_custom",
+            "speech.cw.practice_session_minutes",
             "speech.cw.tree_sound",
             "speech.cw.tree_lesson_only",
         ],
@@ -555,6 +562,9 @@ pub struct SettingsContext {
     /// The system; `None` when every system's settings apply (the
     /// settings reference).
     pub os: Option<Os>,
+    /// Whether the Morse learning tools are on (`[speech.cw] learning`);
+    /// `None` when not known, and their settings then apply.
+    pub learning: Option<bool>,
 }
 
 impl SettingsContext {
@@ -563,6 +573,7 @@ impl SettingsContext {
         SettingsContext {
             engine: None,
             os: None,
+            learning: None,
         }
     }
 
@@ -571,6 +582,7 @@ impl SettingsContext {
         SettingsContext {
             engine: Some(engine.to_owned()),
             os: Some(Os::current()),
+            learning: None,
         }
     }
 
@@ -579,6 +591,15 @@ impl SettingsContext {
         SettingsContext {
             engine: Some(engine.to_owned()),
             os: Some(os),
+            learning: None,
+        }
+    }
+
+    /// This context with the Morse learning tools on or off.
+    pub fn with_learning(self, on: bool) -> Self {
+        SettingsContext {
+            learning: Some(on),
+            ..self
         }
     }
 
@@ -601,16 +622,19 @@ pub enum Condition {
     NotEngine(&'static str),
     /// textweaver runs on this system.
     Os(Os),
+    /// The Morse learning tools are on (`[speech.cw] learning`).
+    Learning,
 }
 
 impl Condition {
     /// True when the condition is met in `cx`. An engine or system not
-    /// known meets it.
+    /// known meets it, and so does a learning switch not known.
     pub fn holds(&self, cx: &SettingsContext) -> bool {
         match self {
             Condition::Engines(ids) => cx.engine.as_deref().is_none_or(|e| ids.contains(&e)),
             Condition::NotEngine(id) => cx.engine.as_deref() != Some(id),
             Condition::Os(os) => cx.os.is_none_or(|o| o == *os),
+            Condition::Learning => cx.learning.unwrap_or(true),
         }
     }
 
@@ -635,6 +659,7 @@ impl Condition {
                 &args!["engine" => engine_name(c, id)],
             ),
             Condition::Os(os) => c.fmt("settings-applies-os", &args!["os" => os.name()]),
+            Condition::Learning => c.tr("settings-applies-learning"),
         }
     }
 }
@@ -652,6 +677,11 @@ fn engine_name(c: &Catalog, id: &str) -> String {
         })
         .unwrap_or_else(|| id.to_owned())
 }
+
+/// The section of the Morse learning tools, and its switch, whose other
+/// rows apply only while the switch is on.
+const LEARNING_SECTION: &str = "morse-practice";
+const LEARNING_SWITCH: &str = "speech.cw.learning";
 
 /// The settings for a speaking voice: nothing while CW is the engine.
 const VOICE_ONLY: &[&str] = &[
@@ -679,10 +709,16 @@ const VOICE_ONLY: &[&str] = &[
 /// - Apple speech engine: macOS, and an Apple engine is the engine.
 /// - DECtalk library, eSpeak NG helper, and Piper's voice, folder and
 ///   phonemizer: that engine is the engine.
+/// - Every row of "Morse code: learning" but its switch: the Morse
+///   learning tools are on.
 pub fn conditions(path: &str) -> &'static [Condition] {
     use Condition::{Engines, NotEngine, Os as On};
     if VOICE_ONLY.contains(&path) {
         return &[NotEngine(CW)];
+    }
+    if path != LEARNING_SWITCH && section(LEARNING_SECTION).is_some_and(|s| s.paths.contains(&path))
+    {
+        return &[Condition::Learning];
     }
     match path {
         "speech.cw.prosigns" | "speech.cw.status_line" => &[Engines(&[CW])],

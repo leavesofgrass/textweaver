@@ -124,7 +124,6 @@ name-cw-practice-characters = Übung mit Zufallszeichen
 name-cw-practice-words = Übung mit Zufallswörtern
 name-cw-practice-callsigns = Rufzeichen-Übung
 name-cw-practice-document = Übung mit diesem Dokument
-name-cw-practice-mode = Mitschreiben oder Geben üben
 name-cw-practice-progress = Übungsfortschritt
 name-cw-tree = Morsecode-Baum
 name-cycle-verbosity = Ausführlichkeit

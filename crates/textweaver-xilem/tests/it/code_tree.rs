@@ -18,6 +18,7 @@ use textweaver_app::a11y::LogAnnouncer;
 use textweaver_app::cw_source::{CwFrontend, KeyMods, KeyName, KeyPhase, KeyVerdict};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::CwKeyer;
+use textweaver_app::testing::learning_tools_on;
 use textweaver_app::{App, Code, Command, CwTreeMove, Effect, ListKey};
 use textweaver_xilem::code_tree::{self, CODE_TREE, CodeTreeAction, Drawn, Ink, Shape};
 use textweaver_xilem::dialog::ChoiceList;
@@ -35,7 +36,10 @@ fn app(home: &Path) -> App {
         ..Options::default()
     };
     let mut app = setup::build_app(&opts, Box::new(LogAnnouncer::default())).0;
-    let _ = app.update_settings(|s| s.speech.cw.tree_sound = false);
+    let _ = app.update_settings(|s| {
+        learning_tools_on(s);
+        s.speech.cw.tree_sound = false;
+    });
     app
 }
 

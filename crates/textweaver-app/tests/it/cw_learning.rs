@@ -1,0 +1,514 @@
+//! The switch for the Morse code learning tools (beta 7, the learning
+//! spec's Part A): hidden tools are in no menu, list or palette; run any
+//! other way they say the tools are off; the record rule; turning the
+//! tools off mid-round; the settings section that follows the switch.
+//! Recording doubles stand in for the engines; nothing is played.
+
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use textweaver_app::a11y::{LogAnnouncer, Shared};
+use textweaver_app::keymap::ActionId;
+use textweaver_app::menu::{LEARNING, MenuId, MenuItemKind};
+use textweaver_app::rpc::{self, Server};
+use textweaver_app::speech::Caps;
+use textweaver_app::store::cw_practice::CwPractice;
+use textweaver_app::store::{Paths, Settings, SettingsStore};
+use textweaver_app::testing::{learning_tools_on, recording_service, recording_service_with};
+use textweaver_app::{App, AppConfig, Command, ListKey, Mode, PromptPurpose};
+
+/// What a hidden learning tool says.
+const OFF: &str = "Morse learning tools are off. Turn them on in Tools, Morse code.";
+
+/// Everything the app said, through its announcer.
+type Said = Shared<LogAnnouncer>;
+
+/// An app with `settings` and its data under `paths`, on the recording
+/// double, saying everything to the returned log.
+fn app_at(settings: Settings, paths: Option<Paths>) -> (App, Said) {
+    let (speech, _log) = recording_service().unwrap();
+    let said = Shared::new(LogAnnouncer::default());
+    let app = App::new(AppConfig {
+        speech,
+        self_voicing: true,
+        backend_name: "test-recording".into(),
+        announcer: Box::new(said.clone()),
+        settings,
+        paths,
+        ..AppConfig::for_tests()
+    });
+    (app, said)
+}
+
+/// An app as a new install has it: the tools off.
+fn off_app() -> (App, Said) {
+    app_at(Settings::default(), None)
+}
+
+fn said_texts(s: &Said) -> Vec<String> {
+    s.lock()
+        .log
+        .iter()
+        .map(|(t, _)| {
+            t.chars()
+                .filter(|c| !matches!(c, '\u{2068}' | '\u{2069}'))
+                .collect()
+        })
+        .collect()
+}
+
+/// The rows of the list shown.
+fn rows(app: &App) -> Vec<String> {
+    app.list_model().expect("a list is shown").items.clone()
+}
+
+/// Chooses the row of the list shown that starts with `start`.
+fn choose_row(app: &mut App, start: &str) {
+    let items = rows(app);
+    let n = items
+        .iter()
+        .position(|x| x.starts_with(start))
+        .unwrap_or_else(|| panic!("no row {start}: {items:?}"));
+    app.dispatch(Command::Choose(n));
+}
+
+/// The Morse code menu's rows, opened from F10 as the terminal shows it.
+fn morse_menu_rows(app: &mut App) -> Vec<String> {
+    app.dispatch(Command::Action(ActionId::Menu));
+    choose_row(app, "Tools");
+    choose_row(app, "Morse code");
+    let items = rows(app);
+    app.dispatch(Command::ListKey(ListKey::Escape));
+    items
+}
+
+/// Tools off: no learning tool is in the F10 list, the command palette's
+/// candidates (typed or recent), or the menu model a window builds its
+/// native menus from; the switch is, not checked.
+#[test]
+fn hidden_tools_are_in_no_menu_list_or_palette() {
+    let (mut app, _said) = off_app();
+    let morse = morse_menu_rows(&mut app);
+    assert!(
+        morse.iter().any(|x| x.starts_with("Set up a Morse key")),
+        "{morse:?}"
+    );
+    assert!(
+        morse
+            .iter()
+            .any(|x| x.starts_with("Morse learning tools, not checked")),
+        "{morse:?}"
+    );
+    for name in ["Koch practice", "Practice mode", "Morse code tree"] {
+        assert!(!morse.iter().any(|x| x.starts_with(name)), "{morse:?}");
+    }
+    app.remember_command(ActionId::CwTree);
+    for query in ["", "practice", "koch", "tree", "morse"] {
+        let offered: Vec<ActionId> = app
+            .palette_candidates(query)
+            .into_iter()
+            .map(|(a, _)| a)
+            .collect();
+        for a in LEARNING {
+            assert!(!offered.contains(a), "{a:?} offered for {query:?}");
+        }
+        // A search for a hidden tool finds the switch, first where the
+        // tool would have been the best match.
+        if ["practice", "koch"].contains(&query) {
+            assert_eq!(offered.first(), Some(&ActionId::CwLearning), "{query}");
+        }
+        if query == "tree" {
+            assert!(offered.contains(&ActionId::CwLearning), "{offered:?}");
+        }
+    }
+    let model: Vec<ActionId> = MenuId::ALL
+        .iter()
+        .flat_map(|&m| app.menu_view(m).items)
+        .filter_map(|i| match i.kind {
+            MenuItemKind::Action(a) => Some(a),
+            _ => None,
+        })
+        .collect();
+    for a in LEARNING {
+        assert!(!model.contains(a), "{a:?} in the menu model");
+    }
+    assert!(model.contains(&ActionId::CwLearning));
+    assert!(model.contains(&ActionId::CwSetupKey));
+}
+
+/// The same with the tools on: every learning tool but the Koch lesson
+/// (not yet available) is in the menu and the palette, and the switch
+/// says checked.
+#[test]
+fn shown_tools_are_in_the_menu_and_the_palette() {
+    let mut s = Settings::default();
+    learning_tools_on(&mut s);
+    let (mut app, _said) = app_at(s, None);
+    let morse = morse_menu_rows(&mut app);
+    assert!(
+        morse
+            .iter()
+            .any(|x| x.starts_with("Morse learning tools, checked")),
+        "{morse:?}"
+    );
+    for name in [
+        "Koch practice",
+        "Practice mode",
+        "Practice progress",
+        "Morse code tree",
+    ] {
+        assert!(morse.iter().any(|x| x.starts_with(name)), "{morse:?}");
+    }
+    assert!(
+        !morse
+            .iter()
+            .any(|x| x.starts_with("Choose the Koch lesson"))
+    );
+    let offered: Vec<ActionId> = app
+        .palette_candidates("")
+        .into_iter()
+        .map(|(a, _)| a)
+        .collect();
+    for a in LEARNING {
+        assert_eq!(
+            offered.contains(a),
+            *a != ActionId::CwPracticeLesson,
+            "{a:?}"
+        );
+    }
+}
+
+/// A hidden tool run by a key, a recent row, JSON-RPC or an exact id in
+/// the palette does not run: it says the tools are off.
+#[test]
+fn a_hidden_tool_run_any_way_says_the_tools_are_off() {
+    let (mut app, said) = off_app();
+    // By a key the user bound: the key dispatches the command.
+    app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    assert_eq!(app.status_text(), OFF);
+    assert_ne!(app.mode(), Mode::Prompt);
+    assert!(app.prompt_model().is_none(), "no round");
+    // By a recent row.
+    app.dispatch(Command::RunCommand(ActionId::CwTree));
+    assert_eq!(app.status_text(), OFF);
+    assert!(app.list_model().is_none(), "the tree did not open");
+    // By the palette, with the command's exact id.
+    app.dispatch(Command::Action(ActionId::CommandPalette));
+    app.dispatch(Command::Answer("cw_practice_progress".into()));
+    assert_eq!(app.status_text(), OFF);
+    assert_eq!(said_texts(&said).last().map(String::as_str), Some(OFF));
+    // By JSON-RPC.
+    let (speech, _log) = recording_service().unwrap();
+    let (announcer, queue) = rpc::announcer();
+    let app = App::new(AppConfig {
+        speech,
+        announcer,
+        backend_name: "test-recording".into(),
+        ..AppConfig::for_tests()
+    });
+    let mut server = Server::new(app, queue);
+    let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "action",
+        "params": {"id": "cw_practice_mode"}});
+    let out = server.handle(&msg.to_string());
+    let response = out
+        .iter()
+        .find(|m| m.get("id") == Some(&json!(1)))
+        .expect("a response");
+    assert_eq!(response["result"]["status"], OFF, "{response}");
+}
+
+/// Words typed in the palette skip what is hidden: "koch" and Enter with
+/// the tools off reaches their switch, which turns them on.
+#[test]
+fn koch_typed_in_the_palette_reaches_the_switch() {
+    let (mut app, _said) = off_app();
+    app.dispatch(Command::Action(ActionId::CommandPalette));
+    app.dispatch(Command::Answer("koch".into()));
+    assert_eq!(
+        app.status_text(),
+        "Morse learning tools on. They are in Tools, Morse code."
+    );
+    assert!(app.settings().speech.cw.learning);
+    // With the tools on, the same words run Koch practice's own match.
+    let offered = app.palette_candidates("koch");
+    assert_eq!(offered[0].0, ActionId::CwPracticeKoch, "{offered:?}");
+}
+
+/// The check comes before an open prompt is left: a hidden tool over a
+/// prompt leaves the prompt open.
+#[test]
+fn a_hidden_tool_over_a_prompt_leaves_the_prompt_open() {
+    let (mut app, _said) = off_app();
+    app.dispatch(Command::Action(ActionId::CommandPalette));
+    assert_eq!(app.mode(), Mode::Command);
+    assert!(app.prompt_model().is_some());
+    app.dispatch(Command::Action(ActionId::CwTree));
+    assert_eq!(app.status_text(), OFF);
+    assert_eq!(app.mode(), Mode::Command);
+    assert!(app.prompt_model().is_some());
+}
+
+/// Describing a hidden tool (Shift+F1, then its key) says it is off.
+#[test]
+fn describing_a_hidden_tool_says_it_is_off() {
+    let (mut app, _said) = off_app();
+    app.dispatch(Command::Action(ActionId::WhatDoesThisKeyDo));
+    app.dispatch(Command::Action(ActionId::CwTree));
+    let said = app.status_text();
+    assert!(
+        said.starts_with("Morse code tree: ")
+            && said.ends_with(" Off: Morse learning tools are off."),
+        "{said}"
+    );
+    assert!(app.list_model().is_none(), "described, not run");
+}
+
+/// The switch command says the new state, meaning first, and marks the
+/// setting as the user's.
+#[test]
+fn the_switch_says_its_state_and_marks_it_set() {
+    let (mut app, _said) = off_app();
+    assert!(!app.settings().speech.cw.learning_explicit);
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    assert_eq!(
+        app.status_text(),
+        "Morse learning tools on. They are in Tools, Morse code."
+    );
+    assert!(app.settings().speech.cw.learning);
+    assert!(app.settings().speech.cw.learning_explicit);
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    assert_eq!(app.status_text(), "Morse learning tools off.");
+    assert!(!app.settings().speech.cw.learning);
+    assert!(app.settings().speech.cw.learning_explicit);
+}
+
+/// The Koch lesson is declared and not yet available: with the tools on,
+/// it is not offered, and run by its id it says so.
+#[test]
+fn the_koch_lesson_is_not_yet_available() {
+    let mut s = Settings::default();
+    learning_tools_on(&mut s);
+    let (mut app, _said) = app_at(s, None);
+    assert!(!app.is_available(ActionId::CwPracticeLesson));
+    app.dispatch(Command::Action(ActionId::CwPracticeLesson));
+    assert_eq!(
+        app.status_text(),
+        "Error: Choose the Koch lesson is not available in this version."
+    );
+}
+
+/// Saves the settings and waits for the writer.
+fn save(app: &mut App) {
+    app.save_settings().unwrap();
+    app.wait_for_writes();
+}
+
+/// Settings as a start of the program reads them from `paths`.
+fn load(paths: &Paths) -> Settings {
+    SettingsStore::new(paths.clone()).load().0
+}
+
+/// The record rule: a practice record and no mark of the user's means
+/// on, written at the next save; with no record, off.
+#[test]
+fn a_practice_record_turns_the_tools_on_until_the_user_sets_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    let (app, _said) = app_at(load(&paths), Some(paths.clone()));
+    assert!(!app.settings().speech.cw.learning, "no record: off");
+    drop(app);
+
+    CwPractice {
+        koch_lesson: 3,
+        ..CwPractice::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let (mut app, _said) = app_at(load(&paths), Some(paths.clone()));
+    assert!(app.settings().speech.cw.learning, "a record: on");
+    assert!(!app.settings().speech.cw.learning_explicit);
+    assert!(app.is_available(ActionId::CwPracticeKoch));
+    // Written at the next save.
+    app.dispatch(Command::Action(ActionId::ToggleLineNumbers));
+    save(&mut app);
+    let file = std::fs::read_to_string(paths.settings_file()).unwrap();
+    assert!(file.contains("learning = true"), "{file}");
+    assert!(!file.contains("learning_explicit"), "{file}");
+    drop(app);
+
+    // A record that cannot be read counts as a record, and is left where
+    // it is.
+    let dir2 = tempfile::tempdir().unwrap();
+    let paths2 = Paths::under(dir2.path());
+    CwPractice::default().save(&paths2).unwrap();
+    std::fs::write(paths2.cw_practice_file(), "{ \"koch_lesson\": 9, ").unwrap();
+    let (app, _said) = app_at(load(&paths2), Some(paths2.clone()));
+    assert!(app.settings().speech.cw.learning);
+    assert!(paths2.cw_practice_file().exists(), "nothing set aside");
+}
+
+/// Off set by the user stays off across a save and a restart, record or
+/// no record.
+#[test]
+fn off_set_by_the_user_stays_off_across_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::under(dir.path());
+    CwPractice {
+        koch_lesson: 5,
+        ..CwPractice::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let (mut app, _said) = app_at(load(&paths), Some(paths.clone()));
+    assert!(app.settings().speech.cw.learning);
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    assert_eq!(app.status_text(), "Morse learning tools off.");
+    save(&mut app);
+    drop(app);
+    let settings = load(&paths);
+    assert!(!settings.speech.cw.learning);
+    assert!(settings.speech.cw.learning_explicit);
+    let (app, _said) = app_at(settings, Some(paths.clone()));
+    assert!(!app.settings().speech.cw.learning, "off stays off");
+    assert!(!app.is_available(ActionId::CwPracticeKoch));
+}
+
+/// An app on CW (the recording double under `cw`), the tools on, with
+/// short rounds.
+fn practice_app() -> App {
+    let (speech, _log) = recording_service_with("cw", Caps::RAW_TEXT).unwrap();
+    let mut s = Settings::default();
+    learning_tools_on(&mut s);
+    s.speech.cw.practice_groups = 2;
+    s.speech.cw.practice_group = 5;
+    let mut app = App::new(AppConfig {
+        speech,
+        self_voicing: true,
+        backend_name: "CW (Morse code)".into(),
+        settings: s,
+        ..AppConfig::for_tests()
+    });
+    app.seed_cw_practice(11);
+    app
+}
+
+/// A practice round is waiting for an answer.
+fn in_round(app: &App) -> bool {
+    app.prompt_model()
+        .is_some_and(|p| matches!(p.purpose, PromptPurpose::CwCopy | PromptPurpose::CwSend))
+}
+
+/// Turning the tools off with their command mid-round stops the round,
+/// as Escape would, then says the tools are off.
+#[test]
+fn turning_off_by_the_command_stops_a_round() {
+    let mut app = practice_app();
+    app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    assert!(in_round(&app), "a round runs");
+    assert_eq!(app.mode(), Mode::Prompt);
+    assert_eq!(
+        app.prompt_model().map(|p| p.purpose),
+        Some(PromptPurpose::CwCopy)
+    );
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    assert!(app.prompt_model().is_none(), "no round");
+    assert_ne!(app.mode(), Mode::Prompt);
+    assert!(app.prompt_model().is_none());
+    assert_eq!(app.status_text(), "Morse learning tools off.");
+    app.tick(Instant::now() + Duration::from_secs(60));
+    assert!(app.prompt_model().is_none(), "no round");
+}
+
+/// The same through `set_setting`, the door of the settings screens and
+/// JSON-RPC.
+#[test]
+fn turning_off_by_set_setting_stops_a_round_and_closes_the_tree() {
+    let mut app = practice_app();
+    app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    assert!(in_round(&app), "a round runs");
+    app.set_setting("speech.cw.learning", json!(false)).unwrap();
+    assert!(app.prompt_model().is_none(), "no round");
+    assert_ne!(app.mode(), Mode::Prompt);
+    assert!(app.settings().speech.cw.learning_explicit);
+
+    app.set_setting("speech.cw.learning", json!(true)).unwrap();
+    app.dispatch(Command::Action(ActionId::CwTree));
+    assert_eq!(
+        app.list_model().map(|m| m.title.as_str()),
+        Some("Morse code tree")
+    );
+    app.set_setting("speech.cw.learning", json!(false)).unwrap();
+    assert!(app.list_model().is_none(), "the tree closed");
+    app.tick(Instant::now());
+    assert!(app.cw_tree_sounded().is_empty());
+}
+
+/// The settings section follows the switch: one row while off; a search
+/// still finds a hidden row and says why.
+#[test]
+fn the_learning_section_shows_one_row_while_off() {
+    let (mut app, _said) = off_app();
+    app.dispatch(Command::Action(ActionId::Settings));
+    choose_row(&mut app, "Morse code: learning, 1 setting");
+    let items = rows(&app);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert!(items[0].starts_with("Morse learning tools: "), "{items:?}");
+    for c in "pass mark".chars() {
+        app.dispatch(Command::ListKey(ListKey::Char(c)));
+    }
+    let items = rows(&app);
+    let row = items
+        .iter()
+        .find(|x| x.starts_with("CW practice pass mark: "))
+        .expect("found");
+    assert!(
+        row.ends_with(". Applies when learning tools are on."),
+        "{row}"
+    );
+    app.dispatch(Command::ListKey(ListKey::Escape));
+    app.dispatch(Command::ListKey(ListKey::Escape));
+
+    // On, the section lists all of its rows.
+    app.set_setting("speech.cw.learning", json!(true)).unwrap();
+    let n = app
+        .settings_schema()
+        .in_section(
+            "morse-practice",
+            &app.settings_context(),
+            textweaver_app::Frontend::Terminal,
+        )
+        .len();
+    assert_eq!(n, 14);
+}
+
+/// Every new line fits its meaning into 40 cells in all six languages:
+/// the first clause of each status line, and the section's title.
+#[test]
+fn the_new_lines_lead_within_forty_cells() {
+    use textweaver_app::lexicon::i18n::{Catalog, LANGUAGES};
+    for lang in LANGUAGES {
+        let (c, _) = Catalog::for_language(lang.tag, None);
+        for id in [
+            "cw-learning-on",
+            "cw-learning-off",
+            "cw-learning-hidden",
+            "settings-applies-learning",
+            "section-morse-practice",
+            "menu-morse",
+            "name-cw-learning",
+            "name-cw-practice-lesson",
+            "name-cw-practice-mode",
+        ] {
+            let text = c.tr(id);
+            let first = text
+                .split(['.', ':', ';', '?', '!'])
+                .next()
+                .unwrap_or_default();
+            assert!(
+                first.chars().count() <= 40,
+                "{}: {id} leads with {first:?}",
+                lang.tag
+            );
+        }
+    }
+}

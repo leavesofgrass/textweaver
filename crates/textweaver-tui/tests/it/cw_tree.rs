@@ -13,7 +13,7 @@ use ratatui::crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, Mo
 use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CwKeyer, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{learning_tools_on, recording_service};
 use textweaver_app::text::Document;
 use textweaver_app::theme::ColorSupport;
 use textweaver_app::{App, AppConfig, Command};
@@ -30,9 +30,10 @@ fn ms(n: u64) -> Duration {
 }
 
 /// A straight key on the middle mouse button, the sidetone and the tree's
-/// sound off.
+/// sound off, and the Morse learning tools on.
 fn settings() -> Settings {
     let mut s = Settings::default();
+    learning_tools_on(&mut s);
     s.speech.cw.keyer = CwKeyer::Straight;
     s.speech.cw.mouse_keying = true;
     s.speech.cw.sidetone = false;

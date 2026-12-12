@@ -24,6 +24,7 @@ mod command_list;
 mod components_registry;
 mod cw;
 mod cw_keying;
+mod cw_learning;
 mod cw_practice;
 mod cw_setup;
 mod cw_tree;

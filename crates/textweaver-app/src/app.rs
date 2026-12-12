@@ -661,6 +661,11 @@ impl App {
 
     /// Creates the application.
     pub fn new(config: AppConfig) -> Self {
+        let mut config = config;
+        // The settings as the file has them: a learning tools switch the
+        // record rule turns on below is written at the next save.
+        let settings_loaded = config.settings.clone();
+        crate::cw_learning::learning_on_load(&mut config.settings, config.paths.as_ref());
         let speech_caps = config.speech.capabilities();
         let library_sync = Self::make_library_sync(&config.settings);
         let access_mode =
@@ -681,7 +686,7 @@ impl App {
             status: StatusLineAnnouncer::default(),
             error_seq: None,
             keymap,
-            settings_loaded: config.settings.clone(),
+            settings_loaded,
             settings_outside_said: false,
             settings: config.settings,
             settings_dirty: false,
@@ -826,6 +831,7 @@ impl App {
         crate::components::register(&mut app);
         crate::updates::register(&mut app);
         crate::live::wire::register(&mut app);
+        crate::cw_learning::register(&mut app);
         app
     }
 
@@ -2355,6 +2361,13 @@ impl App {
 
     /// Runs an action (after its confirmation, if it needs one).
     fn run_action(&mut self, a: ActionId) -> Vec<Effect> {
+        // A Morse learning tool while the tools are off (a bound key,
+        // JSON-RPC, a recent row, an exact id in the palette) says so and
+        // does nothing else, before an open prompt is left (beta 7 learning
+        // spec, R5).
+        if self.learning_hidden(a) {
+            return self.learning_refused();
+        }
         if self.session.is_none() && needs_document(a) {
             let open = self.key(ActionId::Open);
             let msg = self.msg_args("app-no-document-open", &args!["key" => open]);

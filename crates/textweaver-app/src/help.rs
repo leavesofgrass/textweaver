@@ -661,12 +661,16 @@ impl App {
             Vec::new()
         };
         let mut out: Vec<(ActionId, String)> = recent.iter().map(|&a| line(a, true)).collect();
-        out.extend(
-            palette_matches_in(c, query)
-                .into_iter()
-                .filter(|a| self.is_available(*a) && !recent.contains(a))
-                .map(|a| line(a, false)),
-        );
+        // A hidden Morse learning tool is found as the switch that shows
+        // it, in its place (beta 7 learning spec, goal 3 and R4).
+        let mut matched: Vec<ActionId> = Vec::new();
+        for a in palette_matches_in(c, query) {
+            let a = self.learning_stand_in(a);
+            if self.is_available(a) && !recent.contains(&a) && !matched.contains(&a) {
+                matched.push(a);
+            }
+        }
+        out.extend(matched.into_iter().map(|a| line(a, false)));
         out
     }
 
@@ -698,7 +702,17 @@ impl App {
         if let Some(c) = crate::command::NoteCommand::from_name(text) {
             return self.notes_command(c);
         }
-        match resolve_command_in(self.cat(), text) {
+        // An exact id runs that command; a typed name or words run the
+        // best match among the commands offered now, so "koch" with the
+        // Morse learning tools off reaches their switch (beta 7 learning
+        // spec, R4).
+        let resolved = ActionId::from_id(&normalize(text)).or_else(|| {
+            palette_matches_in(self.cat(), text)
+                .into_iter()
+                .map(|a| self.learning_stand_in(a))
+                .find(|a| self.is_available(*a))
+        });
+        match resolved {
             Some(ActionId::CommandPalette) => vec![Effect::Redraw],
             Some(a) => self.run_command(a),
             None => {

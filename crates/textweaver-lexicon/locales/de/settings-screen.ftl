@@ -240,7 +240,6 @@ section-math = Mathematik
 section-morse = Morsecode
 section-morse-keys = Morsecode: Tasten
 section-morse-typing = Morsecode: Schreiben
-section-morse-practice = Morse-Übung
 section-spacing = Abstände, Schrift und Lineal
 section-word-aids = Worthilfen
 section-rsvp = Wort für Wort (RSVP)

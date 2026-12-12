@@ -117,7 +117,7 @@ sync-stopped = Synchro désactivée ici. Le dossier reste tel quel.
 prompt-sync-computer-name = Nom de cet ordinateur, Entrée le garde
 menu-sync = Synchro
 menu-cards = Cartes d’étude
-menu-cw-practice = Entraînement au morse
+menu-morse = Code Morse
 section-sync = Synchro
 
 ## End of S4

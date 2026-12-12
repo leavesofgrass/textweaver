@@ -124,7 +124,6 @@ name-cw-practice-characters = تمرين الأحرف العشوائية
 name-cw-practice-words = تمرين الكلمات العشوائية
 name-cw-practice-callsigns = تمرين إشارات النداء
 name-cw-practice-document = التمرين من هذا المستند
-name-cw-practice-mode = النسخ أو الإرسال في التمرين
 name-cw-practice-progress = تقدم التمرين
 name-cw-tree = شجرة شفرة مورس
 name-cycle-verbosity = مستوى التفصيل

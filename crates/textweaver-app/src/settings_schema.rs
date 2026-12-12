@@ -39,9 +39,9 @@ use textweaver_speech::pauses::MAX_PAUSE_MS;
 use textweaver_store::settings_io::settings_to_json;
 use textweaver_store::{
     CW_MAX_KEYING_WPM, CW_MAX_WPM, CW_MIDI_OFF, CW_MIN_WPM, CW_PRACTICE_DELAY_MS,
-    CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_SEND_PAUSE_MS, CW_PRACTICE_THRESHOLD,
-    CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE, CW_WORD_GAP_RANGE, CwSettings, DISPLAY_CELLS_RANGE,
-    PREVIEW_DELAY_RANGE_MS, Settings,
+    CW_PRACTICE_GROUP, CW_PRACTICE_GROUPS, CW_PRACTICE_LISTEN_PAUSE_MS, CW_PRACTICE_SEND_PAUSE_MS,
+    CW_PRACTICE_SESSION_MINUTES, CW_PRACTICE_THRESHOLD, CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE,
+    CW_WORD_GAP_RANGE, CwSettings, DISPLAY_CELLS_RANGE, PREVIEW_DELAY_RANGE_MS, Settings,
 };
 
 use crate::app::{App, ListKind};
@@ -587,6 +587,16 @@ pub const INFO: &[Info] = &[
         "CW characters on the status line",
         "Show each character on the status line as it is sent, for a Braille display. Nothing extra is said.",
     ),
+    toggle(
+        "speech.cw.learning",
+        "Morse learning tools",
+        "Shows the Morse code learning tools in menus and the palette. They are the practice drills, practice progress and the Morse code tree. Keying with a Morse key does not need this.",
+    ),
+    internal(
+        "speech.cw.learning_explicit",
+        "Morse learning tools set",
+        "Set when you turn the Morse learning tools on or off; a practice record no longer turns them on.",
+    ),
     number(
         "speech.cw.practice_threshold",
         "CW practice pass mark",
@@ -824,6 +834,9 @@ pub const INFO: &[Info] = &[
         "CW Shift signs",
         "What Shift types before a sign, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. A letter after Shift is always its capital.",
     ),
+    // The store's type has four ways (copy, send, listen, echo); listen and
+    // echo are offered when the learning spec's second builder adds them
+    // (B1). Until then a stored listen or echo practices by copying.
     choice(
         "speech.cw.practice_mode",
         "CW practice mode",
@@ -845,6 +858,41 @@ pub const INFO: &[Info] = &[
             250.0,
         ),
         "milliseconds",
+    ),
+    // Beta 7, the learning spec's Part B: declared here with their ranges
+    // and words; the second builder's work makes practice read them.
+    number(
+        "speech.cw.practice_listen_pause_ms",
+        "CW practice listening pause",
+        "In listening practice, the pause between a group sounded and its spoken answer.",
+        (
+            CW_PRACTICE_LISTEN_PAUSE_MS.0 as f64,
+            CW_PRACTICE_LISTEN_PAUSE_MS.1 as f64,
+            100.0,
+        ),
+        "milliseconds",
+    ),
+    choice(
+        "speech.cw.practice_order",
+        "CW practice character order",
+        "The order in which Koch practice adds characters. Learn CW Online's order is the default; CW Academy's beginner order and an order of your own are the others.",
+        &[
+            ("lcwo", "Learn CW Online"),
+            ("cwa", "CW Academy"),
+            ("custom", "your own"),
+        ],
+    ),
+    text(
+        "speech.cw.practice_order_custom",
+        "CW practice own order",
+        "Your own Koch order: the characters in the order to learn them. It is used when the character order is your own.",
+    ),
+    number(
+        "speech.cw.practice_session_minutes",
+        "CW practice session reminder",
+        "After this many minutes of practice, a reminder suggests stopping. 0 turns it off. The reminder never stops a round.",
+        (0.0, CW_PRACTICE_SESSION_MINUTES as f64, 5.0),
+        "minutes",
     ),
     toggle(
         "speech.cw.tree_sound",
@@ -3430,6 +3478,9 @@ impl App {
         if path.starts_with("speech.cw") && self.settings.speech.cw != old.speech.cw {
             self.apply_cw_settings();
         }
+        // The Morse learning tools' switch: marked as the user's, and off
+        // stops a round or closes the tree, from any source (R1, R6).
+        self.cw_learning_changed(old, path);
         if self.settings.keyboard.character_keys != old.keyboard.character_keys {
             self.keymap
                 .set_character_keys(self.settings.keyboard.character_keys);
@@ -3528,14 +3579,15 @@ impl App {
 
     /// What decides which settings apply now ([`sections::applies`]): the
     /// speech engine chosen, or, when the choice is automatic, the one
-    /// running, and this system.
+    /// running, this system, and the Morse learning tools' switch.
     pub fn settings_context(&self) -> SettingsContext {
         let chosen = self.settings.speech.backend.trim();
-        if chosen.is_empty() || chosen.eq_ignore_ascii_case("auto") {
+        let cx = if chosen.is_empty() || chosen.eq_ignore_ascii_case("auto") {
             SettingsContext::with_engine(self.speech.backend_id())
         } else {
             SettingsContext::with_engine(&chosen.to_ascii_lowercase())
-        }
+        };
+        cx.with_learning(self.settings.speech.cw.learning)
     }
 
     /// Works out the rows of the settings screen. The whole screen lists

@@ -117,7 +117,7 @@ sync-stopped = Sincronização desligada aqui. A pasta fica como está.
 prompt-sync-computer-name = Nome deste computador, Enter o mantém
 menu-sync = Sincronização
 menu-cards = Cartões de estudo
-menu-cw-practice = Prática de código Morse
+menu-morse = Código Morse
 section-sync = Sincronização
 
 ## End of S4

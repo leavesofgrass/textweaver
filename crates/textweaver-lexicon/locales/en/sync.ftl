@@ -120,7 +120,7 @@ sync-stopped = Sync off here. The folder is left as it is.
 prompt-sync-computer-name = Name this computer, Enter keeps it
 menu-sync = Sync
 menu-cards = Study cards
-menu-cw-practice = Morse code practice
+menu-morse = Morse code
 section-sync = Sync
 
 ## End of S4

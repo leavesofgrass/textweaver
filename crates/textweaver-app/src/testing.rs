@@ -244,6 +244,16 @@ impl SpeechBackend for RecordingBackend {
     }
 }
 
+/// Turns the Morse code learning tools on in `settings`, as the user
+/// would: the switch on, and marked as set by the user. The one helper the
+/// practice, keyed-practice and code tree rigs share, so a test of a drill
+/// or the tree reaches it; `AppConfig::for_tests` leaves the tools off, as
+/// a new install does.
+pub fn learning_tools_on(settings: &mut textweaver_store::Settings) {
+    settings.speech.cw.learning = true;
+    settings.speech.cw.learning_explicit = true;
+}
+
 /// A speech service running a [`RecordingBackend`], and its log.
 pub fn recording_service() -> Result<(SpeechService, SpeechLog), SpeechError> {
     recording_service_as("test-recording")
