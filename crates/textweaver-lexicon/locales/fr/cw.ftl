@@ -383,3 +383,88 @@ cw-setup-saved-none = Rien n’a été enregistré. Les paramètres sont comme a
 # Said after a save failed part way, when some could not be put back.
 # $settings names each such setting, joined by a comma and a space.
 cw-setup-saved-stayed = Tout n’a pas été rétabli. Encore modifiés : { $settings }.
+
+# Practice by listening and by echo (beta 7).
+cw-practice-mode-listen = Entraînement à l’écoute : entendez le groupe, puis la réponse.
+cw-practice-mode-echo = Entraînement à l’écho : entendez le groupe, puis manipulez-le en retour.
+cw-practice-listen-start = Écoute. Pour chaque groupe, une pause, puis la réponse.
+cw-practice-listen-again = Encore. Écoute, groupe { $n } sur { $groups }.
+# $answer is the group, its characters named and spaced.
+cw-practice-listen-answer = Réponse : { $answer }.
+# A long answer, cut to fit one line.
+cw-practice-listen-more = Réponse : { $answer } et plus.
+cw-practice-listen-hint = Écoute. Entrée répète. Échap arrête.
+cw-practice-listen-done =
+    { $groups ->
+        [one] Série d’écoute terminée : { $groups } groupe.
+       *[other] Série d’écoute terminée : { $groups } groupes.
+    }
+cw-practice-listen-refused = L’écoute exige une voix parlée. CW est le moteur vocal.
+cw-practice-echo = Entraînement à l’écho.
+cw-practice-echo-keying-on = Entraînement à l’écho : manipulation CW activée pour cette série.
+cw-practice-echo-group = Manipulez ce que vous avez entendu. Groupe { $n } sur { $groups }.
+cw-practice-echo-again = Encore. Manipulez-le. Groupe { $n } sur { $groups }.
+cw-practice-echo-refused = L’écho exige une voix parlée. CW est le moteur vocal.
+# The character order, said when a round starts and as a progress row.
+cw-practice-order-cwa = Ordre : CW Academy.
+cw-practice-order-custom = Ordre : le vôtre.
+cw-practice-order-dropped =
+    { $count ->
+        [one] Ordre personnel : { $count } caractère écarté.
+       *[other] Ordre personnel : { $count } caractères écartés.
+    }
+cw-practice-order-fallback = Ordre personnel trop court. L’ordre de Learn CW Online est utilisé.
+# $names: the prosigns left out, as written (<SK>), joined by a comma.
+cw-practice-order-prosigns =
+    { $count ->
+        [one] Ordre personnel : { $names } écarté. Il ne peut pas encore être jugé.
+       *[other] Ordre personnel : { $names } écartés. Ils ne peuvent pas encore être jugés.
+    }
+# Choose the Koch lesson.
+cw-practice-lesson-ask = Leçon Koch, de 1 à { $total } :
+cw-practice-lesson-set =
+    { $count ->
+        [one] Leçon Koch { $lesson } sur { $total } : { $count } caractère, nouveau : { $new }.
+       *[other] Leçon Koch { $lesson } sur { $total } : { $count } caractères, nouveau : { $new }.
+    }
+cw-practice-lesson-invalid = Pas une leçon : tapez un nombre de 1 à { $total }.
+# The session reminder.
+cw-practice-reminder =
+    { $minutes ->
+        [one] { $minutes } minute d’entraînement. Bon moment pour s’arrêter.
+       *[other] { $minutes } minutes d’entraînement. Bon moment pour s’arrêter.
+    }
+# Practice progress, one row each.
+cw-progress-none = Pas encore d’entraînement. Essayez l’entraînement Koch.
+cw-progress-lesson = Leçon : { $lesson } sur { $total }.
+# The newest character of the lesson, on a row of its own.
+cw-progress-newest = Nouveau : { $new }.
+cw-progress-mode-copy = Mode : copie.
+cw-progress-mode-send = Mode : envoi.
+cw-progress-mode-listen = Mode : écoute.
+cw-progress-mode-echo = Mode : écho.
+# $scores: up to three percentages, newest last, joined by a comma.
+cw-progress-copy = Copie : { $scores } pour cent.
+cw-progress-send = Envoi : { $scores } pour cent.
+cw-progress-missed-copy = Manqués en copie : { $chars }.
+cw-progress-missed-send = Manqués en envoi : { $chars }.
+cw-progress-confused-copy =
+    { $count ->
+        [one] Confondu : { $sent } pris pour { $answered }, { $count } fois, copie.
+       *[other] Confondu : { $sent } pris pour { $answered }, { $count } fois, copie.
+    }
+cw-progress-confused-send =
+    { $count ->
+        [one] Confondu : { $sent } pris pour { $answered }, { $count } fois, envoi.
+       *[other] Confondu : { $sent } pris pour { $answered }, { $count } fois, envoi.
+    }
+# The same, without the count, when the row would pass 40 characters.
+cw-progress-confused-copy-short = Confondu : { $sent } pris pour { $answered }, copie.
+cw-progress-confused-send-short = Confondu : { $sent } pris pour { $answered }, envoi.
+cw-progress-today =
+    { $minutes ->
+        [one] Aujourd’hui : { $minutes } minute.
+       *[other] Aujourd’hui : { $minutes } minutes.
+    }
+# Said once a run, when the code tree first opens.
+cw-tree-map = Une carte à explorer. Apprenez à l’oreille avec les exercices.

@@ -252,6 +252,7 @@ section-math = Mathématiques
 section-morse = Code Morse
 section-morse-keys = Code Morse : clés
 section-morse-typing = Code Morse : saisie
+section-morse-practice = Code Morse : apprentissage
 section-spacing = Espacement, police et règle
 section-word-aids = Aides pour les mots
 section-rsvp = Mot à mot (RSVP)
@@ -304,6 +305,7 @@ settings-applies-engines = S'applique quand { $first } ou { $second } est le mot
 settings-applies-not-engine = S'applique quand { $engine } n'est pas le moteur vocal.
 # $os is Windows, macOS or Linux.
 settings-applies-os = S'applique seulement sous { $os }.
+settings-applies-learning = S'applique quand les outils d'apprentissage sont activés.
 
 ## Beta 7: a list of devices for a settings row (the MIDI inputs), read
 ## apart from the app. Added to what is said after the row is changed.
