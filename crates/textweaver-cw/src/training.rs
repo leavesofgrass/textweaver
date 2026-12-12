@@ -55,7 +55,9 @@ pub const CWA_ORDER: [char; 40] = [
 /// The lessons of an order of `len` characters: lesson 1 is the first two
 /// and each later lesson adds one, so the last holds all of it. At least 1.
 pub fn order_lessons(len: usize) -> u8 {
-    u8::try_from(len.saturating_sub(1)).unwrap_or(u8::MAX).max(1)
+    u8::try_from(len.saturating_sub(1))
+        .unwrap_or(u8::MAX)
+        .max(1)
 }
 
 /// The characters of lesson `lesson` of `order`, the lesson clamped to 1

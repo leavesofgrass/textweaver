@@ -551,7 +551,14 @@ mod tests {
         p.save(&paths).unwrap();
         let text = std::fs::read_to_string(paths.cw_practice_file()).unwrap();
         assert!(text.contains("\"version\": 3"), "{text}");
-        for absent in ["lessons", "confusions", "practice_time", "order", "seconds", "date"] {
+        for absent in [
+            "lessons",
+            "confusions",
+            "practice_time",
+            "order",
+            "seconds",
+            "date",
+        ] {
             assert!(!text.contains(&format!("\"{absent}\"")), "{absent}: {text}");
         }
         assert_eq!(CwPractice::load(&paths).unwrap().recent, p.recent);
