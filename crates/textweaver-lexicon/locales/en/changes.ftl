@@ -9,6 +9,9 @@ prompt-github-token = GitHub token for your components source, Enter skips
 prompt-import-cards = Import study cards from Anki package
 prompt-cw-copy = Type what you heard
 prompt-cw-send = Key what is shown
+prompt-cw-lesson = Koch lesson
+prompt-cw-listen = Listening practice
+prompt-cw-echo = Key what you heard
 changes-title = Changes and comments
 # Said when the list opens; $title is changes-title, $n how many rows.
 changes-intro =

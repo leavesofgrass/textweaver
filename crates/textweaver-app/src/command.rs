@@ -391,6 +391,16 @@ pub enum PromptPurpose {
     /// Answer is what the learner keyed of the CW practice group shown;
     /// empty says the group again (crate::cw_practice).
     CwSend,
+    /// Answer is the Koch lesson to set for the character order in use, a
+    /// number from 1 to the order's last lesson (crate::cw_practice).
+    CwLesson,
+    /// A listening round's prompt, which takes no typing: Enter or Space
+    /// sounds the group again, any other key says how it works, Escape
+    /// stops (crate::cw_practice).
+    CwListen,
+    /// Answer is what the learner keyed of the CW practice group heard and
+    /// not shown; empty sounds the group again (crate::cw_practice).
+    CwEcho,
     /// Answer is the file to save the join QR code to: a PNG, or an SVG
     /// when the name ends in `.svg` (crate::live::qr). Empty cancels.
     SaveJoinQr,
@@ -450,6 +460,9 @@ impl PromptPurpose {
             // The app labels each group from the message catalog.
             PromptPurpose::CwCopy => "Type what you heard",
             PromptPurpose::CwSend => "Key what is shown",
+            PromptPurpose::CwLesson => "Koch lesson",
+            PromptPurpose::CwListen => "Listening practice",
+            PromptPurpose::CwEcho => "Key what you heard",
             PromptPurpose::SaveJoinQr => "Save the QR code to file (.png or .svg)",
             PromptPurpose::JoinQrImage => "Image file with the QR code",
         }

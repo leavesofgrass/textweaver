@@ -430,7 +430,6 @@ setting-speech-cw-code-shift-figures-help = ما يكتبه Shift قبل رقم�
 setting-speech-cw-code-shift-signs = إشارات Shift في CW
 setting-speech-cw-code-shift-signs-help = ما يكتبه Shift قبل إشارة، أزواجًا. كل زوج هو الحرف المُبرَق ثم الإشارة المكتوبة، بمسافة بين الأزواج. الحرف بعد Shift هو دائمًا كبيره.
 setting-speech-cw-practice-mode = وضع تمرين CW
-setting-speech-cw-practice-mode-help = هل تنسخ ما يُرسل أم ترسل ما يظهر. النسخ: يرسل { -brand } مجموعة وتكتب أو تبرق ما سمعت. الإرسال: يعرض { -brand } مجموعة وتبرقها، وهذا يحتاج إلى الإبراق بـCW.
 setting-speech-cw-practice-weighting = تمرين CW يرجّح الأخطاء
 setting-speech-cw-practice-weighting-help = الأحرف التي أخطأت فيها حديثًا تظهر أكثر في التمرين. ينطبق هذا على مجموعات كوخ والأحرف العشوائية، حتى أربعة أضعاف حرف لا تخطئ فيه أبدًا.
 setting-speech-cw-practice-send-pause-ms = وقفة إرسال تمرين CW

@@ -10,7 +10,7 @@ cw-skipped =
     }
 
 ## Beta 4: CW practice (Koch method, random drills, copy checking).
-cw-practice-koch-start = درس كوخ { $lesson } من 40، { $count } حرفًا، الجديد: { $new }.
+cw-practice-koch-start = درس كوخ { $lesson } من { $total }، { $count } حرفًا، الجديد: { $new }.
 cw-practice-characters-start = أحرف عشوائية، { $groups } مجموعات.
 cw-practice-words-start = كلمات عشوائية، { $groups } مجموعات.
 cw-practice-group = المجموعة { $n } من { $groups }.
@@ -25,9 +25,6 @@ cw-practice-added = الدرس { $lesson }: أضيف { $new }.
 cw-practice-not-yet = { $threshold } بالمئة تضيف الحرف التالي.
 cw-practice-all-learned = تم تعلم كل الأحرف.
 cw-practice-stopped = توقف التمرين.
-cw-practice-progress = درس كوخ { $lesson } من 40، الجديد: { $new }. { $recent }
-cw-practice-recent = آخر الجولات: { $scores } بالمئة.
-cw-practice-no-rounds = لا جولات بعد.
 cw-practice-unavailable = لم يبدأ محرك CW، لذا لا يمكن للتمرين الإرسال.
 cw-char-period = نقطة
 cw-char-comma = فاصلة
@@ -190,8 +187,6 @@ cw-practice-few-words = كلمات التمرين قليلة: { $count }، وا�
 cw-practice-set-aside = تضرر تقدم التمرين. سيبدأ من جديد، ويبقى الملف القديم باسم { $file }.
 cw-practice-read-failed = تعذرت قراءة تقدم التمرين: { $error } لن يُحفظ تمرين هذه الجلسة.
 cw-practice-save-failed = تعذر حفظ تقدم التمرين: { $error } أكمل جولة أخرى لتجرب من جديد.
-cw-practice-weak-copy = أكثر الأخطاء عند النسخ: { $chars }.
-cw-practice-weak-send = أكثر الأخطاء عند الإرسال: { $chars }.
 cw-practice-prompt-closed = توقف التمرين: أُغلق طلب الإدخال.
 cw-practice-idle = توقف التمرين: لم يُبرق شيء منذ { $minutes } دقيقة.
 cw-char-colon = نقطتان رأسيتان
@@ -249,7 +244,7 @@ cw-tree-no-code = لا شفرة مورس لـ{ $char }.
 cw-tree-not-code = ليس شفرة. { $code }.
 cw-tree-not-code-long = ليس شفرة. { $count } عنصرًا.
 cw-tree-all = عُرضت كل الشفرات، { $count }.
-cw-tree-lesson = الدرس { $lesson } من 40: عُرض { $count } حرفًا.
+cw-tree-lesson = الدرس { $lesson } من { $total }: عُرض { $count } حرفًا.
 cw-tree-no-sound = لا نغمة للشجرة. كلمات فقط.
 cw-tree-legend = الخط المنقط: نقطة. الخط المتصل: شرطة.
 cw-tree-drawing = شجرة شفرة مورس، رسم

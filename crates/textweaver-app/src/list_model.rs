@@ -834,6 +834,18 @@ impl App {
         let Some(mb) = self.prompt_model.as_mut() else {
             return vec![Effect::Redraw];
         };
+        // A listening round's prompt takes no typing: Enter and Space sound
+        // the group again, Escape stops, and any other key says so.
+        if mb.purpose == PromptPurpose::CwListen {
+            match key {
+                PromptKey::Enter | PromptKey::Escape => {}
+                PromptKey::Char(' ') => {
+                    self.prompt_model = None;
+                    return self.dispatch_inner(Command::Answer(String::new()));
+                }
+                _ => return self.cw_listen_hint(),
+            }
+        }
         let mut echo: Option<String> = None;
         let secret = mb.is_secret();
         let masked = mb.is_masked();
@@ -975,7 +987,8 @@ impl App {
         let Some(mb) = self.prompt_model.as_mut() else {
             return false;
         };
-        if c.is_control() {
+        // A listening round's prompt takes no text, keyed or typed.
+        if c.is_control() || mb.purpose == PromptPurpose::CwListen {
             return false;
         }
         mb.insert(c);

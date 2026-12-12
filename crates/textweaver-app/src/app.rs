@@ -1859,10 +1859,7 @@ impl App {
                     return self.cancel_live_checkin();
                 }
                 if self.mode.is_prompt()
-                    && matches!(
-                        self.prompt_purpose,
-                        PromptPurpose::CwCopy | PromptPurpose::CwSend
-                    )
+                    && crate::cw_practice::practice_purpose(self.prompt_purpose)
                 {
                     self.leave_prompt();
                     return self.cw_practice_stop();
@@ -2127,6 +2124,9 @@ impl App {
             PromptPurpose::ImportCards => return self.answer_import_cards(text),
             PromptPurpose::CwCopy => return self.answer_cw_copy(text),
             PromptPurpose::CwSend => return self.answer_cw_send(text),
+            PromptPurpose::CwLesson => return self.answer_cw_lesson(text),
+            PromptPurpose::CwListen => return self.answer_cw_listen(text),
+            PromptPurpose::CwEcho => return self.answer_cw_echo(text),
             PromptPurpose::GitHubToken => return self.answer_github_token(text),
             PromptPurpose::LivePassword => return self.answer_live_password_then_open(text),
             PromptPurpose::LiveSetup => return self.answer_live_form(text),

@@ -10,7 +10,7 @@ cw-skipped =
     }
 
 ## Beta 4: CW practice (Koch method, random drills, copy checking).
-cw-practice-koch-start = Koch-Lektion { $lesson } von 40, { $count } Zeichen, neu: { $new }.
+cw-practice-koch-start = Koch-Lektion { $lesson } von { $total }, { $count } Zeichen, neu: { $new }.
 cw-practice-characters-start = Zufallszeichen, { $groups } Gruppen.
 cw-practice-words-start = Zufallswörter, { $groups } Gruppen.
 cw-practice-group = Gruppe { $n } von { $groups }.
@@ -25,9 +25,6 @@ cw-practice-added = Lektion { $lesson }: { $new } hinzugefügt.
 cw-practice-not-yet = Ab { $threshold } Prozent kommt das nächste Zeichen hinzu.
 cw-practice-all-learned = Alle Zeichen gelernt.
 cw-practice-stopped = Übung beendet.
-cw-practice-progress = Koch-Lektion { $lesson } von 40, neu: { $new }. { $recent }
-cw-practice-recent = Letzte Runden: { $scores } Prozent.
-cw-practice-no-rounds = Noch keine Runden.
 cw-practice-unavailable = Die CW-Ausgabe ist nicht gestartet, daher kann die Übung nicht senden.
 cw-char-period = Punkt
 cw-char-comma = Komma
@@ -186,8 +183,6 @@ cw-practice-few-words = Zu wenige Wörter zum Üben: { $count }, nötig sind { $
 cw-practice-set-aside = Der Übungsfortschritt war beschädigt. Er beginnt neu, die alte Datei bleibt als { $file } erhalten.
 cw-practice-read-failed = Konnte den Übungsfortschritt nicht lesen: { $error } Die Übung dieser Sitzung wird nicht gespeichert.
 cw-practice-save-failed = Konnte den Übungsfortschritt nicht speichern: { $error } Beenden Sie eine weitere Runde, um es erneut zu versuchen.
-cw-practice-weak-copy = Beim Mitschreiben am häufigsten verfehlt: { $chars }.
-cw-practice-weak-send = Beim Geben am häufigsten verfehlt: { $chars }.
 cw-practice-prompt-closed = Übung beendet: Die Eingabe wurde geschlossen.
 cw-practice-idle = Übung beendet: { $minutes } Minuten nichts gegeben.
 cw-char-colon = Doppelpunkt
@@ -246,7 +241,7 @@ cw-tree-no-code = Kein Morsecode für { $char }.
 cw-tree-not-code = Kein Code. { $code }.
 cw-tree-not-code-long = Kein Code. { $count } Elemente.
 cw-tree-all = Alle { $count } Codes gezeigt.
-cw-tree-lesson = Lektion { $lesson } von 40: { $count } Zeichen gezeigt.
+cw-tree-lesson = Lektion { $lesson } von { $total }: { $count } Zeichen gezeigt.
 cw-tree-no-sound = Kein Ton für den Baum. Nur Wörter.
 cw-tree-legend = Gepunktete Linie: dit. Durchgezogene Linie: dah.
 cw-tree-drawing = Morsecode-Baum, Zeichnung

@@ -430,7 +430,6 @@ setting-speech-cw-code-shift-figures-help = Was Umschalt vor einer Ziffer schrei
 setting-speech-cw-code-shift-signs = CW-Umschalt-Zeichen
 setting-speech-cw-code-shift-signs-help = Was Umschalt vor einem Zeichen schreibt, als Paare. Jedes Paar ist das gegebene Zeichen, dann das geschriebene Zeichen, mit einem Leerzeichen zwischen den Paaren. Ein Buchstabe nach Umschalt ist immer sein Großbuchstabe.
 setting-speech-cw-practice-mode = CW-Übungsart
-setting-speech-cw-practice-mode-help = Ob Sie Gesendetes mitschreiben oder Gezeigtes geben. Mitschreiben: { -brand } sendet eine Gruppe, und Sie tippen oder geben, was Sie gehört haben. Geben: { -brand } zeigt eine Gruppe, und Sie geben sie; dafür muss CW-Morsegeben an sein.
 setting-speech-cw-practice-weighting = CW-Übung bevorzugt Fehler
 setting-speech-cw-practice-weighting-help = Zeichen, die Sie zuletzt verfehlt haben, kommen in der Übung öfter vor. Das gilt für Koch-Gruppen und Gruppen zufälliger Zeichen, bis zu viermal so oft wie ein Zeichen, das Sie nie verfehlen.
 setting-speech-cw-practice-send-pause-ms = CW-Übung: Pause beim Geben

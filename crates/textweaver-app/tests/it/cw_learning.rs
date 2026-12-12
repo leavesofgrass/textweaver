@@ -15,7 +15,7 @@ use textweaver_app::speech::Caps;
 use textweaver_app::store::cw_practice::CwPractice;
 use textweaver_app::store::{Paths, Settings, SettingsStore};
 use textweaver_app::testing::{learning_tools_on, recording_service, recording_service_with};
-use textweaver_app::{App, AppConfig, Command, ListKey, Mode, PromptPurpose};
+use textweaver_app::{App, AppConfig, Command, Effect, ListKey, Mode, PromptPurpose};
 
 /// What a hidden learning tool says.
 const OFF: &str = "Morse learning tools are off. Turn them on in Tools, Morse code.";
@@ -136,9 +136,9 @@ fn hidden_tools_are_in_no_menu_list_or_palette() {
     assert!(model.contains(&ActionId::CwSetupKey));
 }
 
-/// The same with the tools on: every learning tool but the Koch lesson
-/// (not yet available) is in the menu and the palette, and the switch
-/// says checked.
+/// The same with the tools on: every learning tool, the Koch lesson
+/// included (B3), is in the menu and the palette, and the switch says
+/// checked.
 #[test]
 fn shown_tools_are_in_the_menu_and_the_palette() {
     let mut s = Settings::default();
@@ -154,27 +154,19 @@ fn shown_tools_are_in_the_menu_and_the_palette() {
     for name in [
         "Koch practice",
         "Practice mode",
+        "Choose the Koch lesson",
         "Practice progress",
         "Morse code tree",
     ] {
         assert!(morse.iter().any(|x| x.starts_with(name)), "{morse:?}");
     }
-    assert!(
-        !morse
-            .iter()
-            .any(|x| x.starts_with("Choose the Koch lesson"))
-    );
     let offered: Vec<ActionId> = app
         .palette_candidates("")
         .into_iter()
         .map(|(a, _)| a)
         .collect();
     for a in LEARNING {
-        assert_eq!(
-            offered.contains(a),
-            *a != ActionId::CwPracticeLesson,
-            "{a:?}"
-        );
+        assert!(offered.contains(a), "{a:?}");
     }
 }
 
@@ -282,19 +274,30 @@ fn the_switch_says_its_state_and_marks_it_set() {
     assert!(app.settings().speech.cw.learning_explicit);
 }
 
-/// The Koch lesson is declared and not yet available: with the tools on,
-/// it is not offered, and run by its id it says so.
+/// The Koch lesson is available with the tools on: it asks for the lesson
+/// of the order in use, with the current lesson as the starting text, on
+/// a prompt of its own purpose (beta 7 learning spec, B3).
 #[test]
-fn the_koch_lesson_is_not_yet_available() {
+fn the_koch_lesson_is_available_and_asks_for_a_lesson() {
     let mut s = Settings::default();
     learning_tools_on(&mut s);
     let (mut app, _said) = app_at(s, None);
-    assert!(!app.is_available(ActionId::CwPracticeLesson));
-    app.dispatch(Command::Action(ActionId::CwPracticeLesson));
-    assert_eq!(
-        app.status_text(),
-        "Error: Choose the Koch lesson is not available in this version."
+    assert!(app.is_available(ActionId::CwPracticeLesson));
+    let effects = app.dispatch(Command::Action(ActionId::CwPracticeLesson));
+    assert!(
+        effects.iter().any(|e| matches!(
+            e,
+            Effect::Prompt { label, purpose: PromptPurpose::CwLesson } if label == "Koch lesson, 1 to 40:"
+        )),
+        "{effects:?}"
     );
+    assert_eq!(app.status_text(), "Koch lesson, 1 to 40:");
+    assert_eq!(app.prompt_model().unwrap().text(), "1");
+    // Off, it is refused as every learning tool is.
+    let (mut app, _said) = app_at(Settings::default(), None);
+    app.dispatch(Command::Action(ActionId::CwPracticeLesson));
+    assert!(app.prompt_model().is_none());
+    assert_ne!(app.status_text(), "Koch lesson, 1 to 40:");
 }
 
 /// Saves the settings and waits for the writer.

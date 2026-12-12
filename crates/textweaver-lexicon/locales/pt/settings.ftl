@@ -430,7 +430,6 @@ setting-speech-cw-code-shift-figures-help = O que o Shift escreve antes de um al
 setting-speech-cw-code-shift-signs = Sinais com Shift CW
 setting-speech-cw-code-shift-signs-help = O que o Shift escreve antes de um sinal, em pares. Cada par é o caractere manipulado e depois o sinal escrito, com um espaço entre os pares. Uma letra depois do Shift é sempre a sua maiúscula.
 setting-speech-cw-practice-mode = Modo de prática CW
-setting-speech-cw-practice-mode-help = Se você copia o que é enviado ou envia o que é mostrado. Copiar: o { -brand } envia um grupo e você digita ou manipula o que ouviu. Enviar: o { -brand } mostra um grupo e você o manipula, o que exige a manipulação CW.
 setting-speech-cw-practice-weighting = A prática CW favorece os erros
 setting-speech-cw-practice-weighting-help = Os caracteres que você errou há pouco aparecem com mais frequência na prática. Vale para os grupos Koch e de caracteres aleatórios, até quatro vezes mais do que um caractere que você nunca erra.
 setting-speech-cw-practice-send-pause-ms = Pausa de envio na prática CW

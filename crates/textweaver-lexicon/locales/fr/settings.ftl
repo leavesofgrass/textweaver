@@ -430,7 +430,6 @@ setting-speech-cw-code-shift-figures-help = Ce que Maj écrit avant un chiffre, 
 setting-speech-cw-code-shift-signs = Signes CW avec Maj
 setting-speech-cw-code-shift-signs-help = Ce que Maj écrit avant un signe, par paires. Chaque paire est le caractère manipulé, puis le signe écrit, avec une espace entre les paires. Une lettre après Maj est toujours sa majuscule.
 setting-speech-cw-practice-mode = Entraînement CW : mode
-setting-speech-cw-practice-mode-help = Copier ce qui est envoyé, ou envoyer ce qui est affiché. Copie : { -brand } envoie un groupe et vous tapez ou manipulez ce que vous avez entendu. Envoi : { -brand } affiche un groupe et vous le manipulez, ce qui demande la manipulation CW.
 setting-speech-cw-practice-weighting = Entraînement CW : favorise les erreurs
 setting-speech-cw-practice-weighting-help = Les caractères manqués récemment reviennent plus souvent à l’entraînement. Cela vaut pour Koch et les groupes de caractères au hasard, jusqu’à quatre fois plus souvent qu’un caractère jamais manqué.
 setting-speech-cw-practice-send-pause-ms = Entraînement CW : pause d’envoi
