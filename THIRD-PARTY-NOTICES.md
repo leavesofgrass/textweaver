@@ -18494,7 +18494,7 @@ Used by:
 - serde_bytes 0.11.19, https://github.com/serde-rs/bytes
 - serde_core 1.0.229, https://github.com/serde-rs/serde
 - serde_derive 1.0.229, https://github.com/serde-rs/serde
-- serde_json 1.0.151, https://github.com/serde-rs/json
+- serde_json 1.0.157, https://github.com/serde-rs/json
 - serde_path_to_error 0.1.20, https://github.com/dtolnay/path-to-error
 - serde_repr 0.1.21, https://github.com/dtolnay/serde-repr
 - serde_yaml 0.9.34+deprecated, https://github.com/dtolnay/serde-yaml
