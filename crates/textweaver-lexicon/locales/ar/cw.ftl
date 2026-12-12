@@ -385,3 +385,112 @@ cw-setup-saved-none = لم يُحفظ شيء. الإعدادات كما كانت
 # Said after a save failed part way, when some could not be put back.
 # $settings names each such setting, joined by a comma and a space.
 cw-setup-saved-stayed = لم يُعَد كل شيء. ما زال متغيرًا: { $settings }.
+
+# Practice by listening and by echo (beta 7).
+cw-practice-mode-listen = التمرين بالاستماع: اسمع المجموعة ثم الإجابة.
+cw-practice-mode-echo = التمرين بالصدى: اسمع المجموعة ثم أبرقها.
+cw-practice-listen-start = الاستماع. لكل مجموعة وقفة ثم الإجابة.
+cw-practice-listen-again = مرة أخرى. الاستماع، المجموعة { $n } من { $groups }.
+# $answer is the group, its characters named and spaced.
+cw-practice-listen-answer = الإجابة: { $answer }.
+# A long answer, cut to fit one line.
+cw-practice-listen-more = الإجابة: { $answer } وأكثر.
+cw-practice-listen-hint = الاستماع. Enter يعيد. Escape يوقف.
+cw-practice-listen-done =
+    { $groups ->
+        [one] انتهت جولة الاستماع: مجموعة واحدة.
+        [two] انتهت جولة الاستماع: مجموعتان.
+        [few] انتهت جولة الاستماع: { $groups } مجموعات.
+        [many] انتهت جولة الاستماع: { $groups } مجموعة.
+       *[other] انتهت جولة الاستماع: { $groups } مجموعة.
+    }
+cw-practice-listen-refused = الاستماع يحتاج إلى صوت ناطق. CW هو محرك الكلام.
+cw-practice-echo = تمرين الصدى.
+cw-practice-echo-keying-on = تمرين الصدى: الإبراق بـCW يعمل في هذه الجولة.
+cw-practice-echo-group = أبرق ما سمعته. المجموعة { $n } من { $groups }.
+cw-practice-echo-again = مرة أخرى. أبرقها. المجموعة { $n } من { $groups }.
+cw-practice-echo-refused = الصدى يحتاج إلى صوت ناطق. CW هو محرك الكلام.
+# The character order, said when a round starts and as a progress row.
+cw-practice-order-cwa = الترتيب: CW Academy.
+cw-practice-order-custom = الترتيب: ترتيبك الخاص.
+cw-practice-order-dropped =
+    { $count ->
+        [one] الترتيب الخاص: أُهمل حرف واحد.
+        [two] الترتيب الخاص: أُهمل حرفان.
+        [few] الترتيب الخاص: أُهملت { $count } أحرف.
+        [many] الترتيب الخاص: أُهمل { $count } حرفًا.
+       *[other] الترتيب الخاص: أُهمل { $count } حرفًا.
+    }
+cw-practice-order-fallback = الترتيب الخاص قصير جدًا. يُستخدم ترتيب Learn CW Online.
+# $names: the prosigns left out, as written (<SK>), joined by a comma.
+cw-practice-order-prosigns =
+    { $count ->
+        [one] الترتيب الخاص: أُهملت { $names }. لا يمكن الحكم عليها بعد.
+        [two] الترتيب الخاص: أُهملت { $names }. لا يمكن الحكم عليهما بعد.
+        [few] الترتيب الخاص: أُهملت { $names }. لا يمكن الحكم عليها بعد.
+        [many] الترتيب الخاص: أُهملت { $names }. لا يمكن الحكم عليها بعد.
+       *[other] الترتيب الخاص: أُهملت { $names }. لا يمكن الحكم عليها بعد.
+    }
+# Choose the Koch lesson.
+cw-practice-lesson-ask = درس كوخ، من 1 إلى { $total }:
+cw-practice-lesson-set =
+    { $count ->
+        [one] درس كوخ { $lesson } من { $total }: حرف واحد، الجديد: { $new }.
+        [two] درس كوخ { $lesson } من { $total }: حرفان، الجديد: { $new }.
+        [few] درس كوخ { $lesson } من { $total }: { $count } أحرف، الجديد: { $new }.
+        [many] درس كوخ { $lesson } من { $total }: { $count } حرفًا، الجديد: { $new }.
+       *[other] درس كوخ { $lesson } من { $total }: { $count } حرفًا، الجديد: { $new }.
+    }
+cw-practice-lesson-invalid = ليس درسًا: اكتب رقمًا من 1 إلى { $total }.
+# The session reminder.
+cw-practice-reminder =
+    { $minutes ->
+        [one] دقيقة واحدة من التمرين. وقت مناسب للتوقف.
+        [two] دقيقتان من التمرين. وقت مناسب للتوقف.
+        [few] { $minutes } دقائق من التمرين. وقت مناسب للتوقف.
+        [many] { $minutes } دقيقة من التمرين. وقت مناسب للتوقف.
+       *[other] { $minutes } دقيقة من التمرين. وقت مناسب للتوقف.
+    }
+# Practice progress, one row each.
+cw-progress-none = لا تمرين بعد. جرب تمرين كوخ.
+cw-progress-lesson = الدرس: { $lesson } من { $total }.
+# The newest character of the lesson, on a row of its own.
+cw-progress-newest = الجديد: { $new }.
+cw-progress-mode-copy = الوضع: النسخ.
+cw-progress-mode-send = الوضع: الإرسال.
+cw-progress-mode-listen = الوضع: الاستماع.
+cw-progress-mode-echo = الوضع: الصدى.
+# $scores: up to three percentages, newest last, joined by a comma.
+cw-progress-copy = النسخ: { $scores } بالمئة.
+cw-progress-send = الإرسال: { $scores } بالمئة.
+cw-progress-missed-copy = أخطاء النسخ: { $chars }.
+cw-progress-missed-send = أخطاء الإرسال: { $chars }.
+cw-progress-confused-copy =
+    { $count ->
+        [one] خلط: { $sent } كُتب { $answered }، مرة واحدة، في النسخ.
+        [two] خلط: { $sent } كُتب { $answered }، مرتان، في النسخ.
+        [few] خلط: { $sent } كُتب { $answered }، { $count } مرات، في النسخ.
+        [many] خلط: { $sent } كُتب { $answered }، { $count } مرة، في النسخ.
+       *[other] خلط: { $sent } كُتب { $answered }، { $count } مرة، في النسخ.
+    }
+cw-progress-confused-send =
+    { $count ->
+        [one] خلط: { $sent } أُبرق { $answered }، مرة واحدة، في الإرسال.
+        [two] خلط: { $sent } أُبرق { $answered }، مرتان، في الإرسال.
+        [few] خلط: { $sent } أُبرق { $answered }، { $count } مرات، في الإرسال.
+        [many] خلط: { $sent } أُبرق { $answered }، { $count } مرة، في الإرسال.
+       *[other] خلط: { $sent } أُبرق { $answered }، { $count } مرة، في الإرسال.
+    }
+# The same, without the count, when the row would pass 40 characters.
+cw-progress-confused-copy-short = خلط: { $sent } كُتب { $answered }، في النسخ.
+cw-progress-confused-send-short = خلط: { $sent } أُبرق { $answered }، في الإرسال.
+cw-progress-today =
+    { $minutes ->
+        [one] اليوم: دقيقة واحدة.
+        [two] اليوم: دقيقتان.
+        [few] اليوم: { $minutes } دقائق.
+        [many] اليوم: { $minutes } دقيقة.
+       *[other] اليوم: { $minutes } دقيقة.
+    }
+# Said once a run, when the code tree first opens.
+cw-tree-map = خريطة للاستكشاف. تعلّم بالسمع مع التمارين.

@@ -53,6 +53,15 @@ menu-press-a-key = اضغط مفتاحًا لتسمع ما يفعله.
 menu-key-described = { $name }: { $help }. المفاتيح: { $keys }. في القوائم: { $path }.
 menu-key-described-no-menu = { $name }: { $help }. المفاتيح: { $keys }.
 menu-keys = { $item }. يفتح Enter أو السهم الأيمن قائمة أو ينفذ أمرًا، وينتقل الحرف إلى عنصره، ويعود السهم الأيسر أو Backspace، ويغلق Escape.
+
+## Beta 7: the switch for the Morse code learning tools, and what a
+## learning command says while they are off.
+
+cw-learning-on = أدوات تعلم مورس تعمل. تجدها في أدوات، شفرة مورس.
+cw-learning-off = أدوات تعلم مورس متوقفة.
+cw-learning-hidden = أدوات تعلم مورس متوقفة. شغّلها من أدوات، شفرة مورس.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-learning-described = { $described } متوقفة: أدوات تعلم مورس.
 edit-line-continues = يستمر السطر
 announce-level-changed = إعلانات الواجهة: { $level }.
 announce-level-off = متوقفة

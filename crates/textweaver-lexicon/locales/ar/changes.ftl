@@ -7,6 +7,9 @@ prompt-github-token = رمز GitHub لمصدر المكونات، Enter للتخ
 prompt-import-cards = استيراد بطاقات الدراسة من حزمة Anki
 prompt-cw-copy = اكتب ما سمعته
 prompt-cw-send = أبرق ما هو معروض
+prompt-cw-lesson = درس كوخ
+prompt-cw-listen = تمرين الاستماع
+prompt-cw-echo = أبرق ما سمعته
 changes-title = التغييرات والتعليقات
 changes-intro =
     { $n ->
