@@ -3,7 +3,7 @@
 //! characters missed.
 //!
 //! - **Two ways to practice** (`[speech.cw] practice_mode`, switched by
-//!   the command "Copy or send in practice"). Copying: a group is sent in
+//!   the command "Practice mode"). Copying: a group is sent in
 //!   Morse code and the learner types or keys what they heard. Sending: a
 //!   group is shown and the learner keys it. Every drill works both ways,
 //!   and a round keeps the way it started with.
@@ -412,6 +412,13 @@ impl App {
         self.cw_practice.keying_stand_in
     }
 
+    /// For tests: [`cw_practice_running`](Self::cw_practice_running), seen
+    /// from outside the crate (a round put away by a sync arrival).
+    #[doc(hidden)]
+    pub fn cw_practice_in_round(&self) -> bool {
+        self.cw_practice_running()
+    }
+
     /// True while a round is under way, copy or sending, a sending round
     /// that stands still included. The code tree opens only while this is
     /// false, and never releases practice's engine while it is true.
@@ -520,7 +527,7 @@ impl App {
     /// listen or echo steps on to sending as copying would: listening and
     /// echo practice are builder B's work in the beta 7 learning spec (B1),
     /// which makes this step through all four ways in the order copy,
-    /// listen, send, echo.
+    /// send, listen, echo.
     fn cw_practice_mode_switch(&mut self) -> Vec<Effect> {
         let cw = &mut self.settings.speech.cw;
         cw.practice_mode = match practice_mode_now(cw.practice_mode) {

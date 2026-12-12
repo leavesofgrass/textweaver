@@ -595,7 +595,7 @@ pub const INFO: &[Info] = &[
     internal(
         "speech.cw.learning_explicit",
         "Morse learning tools set",
-        "Set when you turn the Morse learning tools on or off; a practice record no longer turns them on.",
+        "Set when you turn the Morse learning tools on or off. A practice record then no longer turns them on.",
     ),
     number(
         "speech.cw.practice_threshold",
@@ -3358,6 +3358,11 @@ impl App {
         let clamped = new.validate();
         let old = std::mem::replace(&mut self.settings, new);
         self.settings_dirty = true;
+        // The Morse learning tools' switch set here (a settings screen,
+        // JSON-RPC) is the user's choice; sync and profiles never mark it.
+        if path == crate::cw_learning::LEARNING_PATH {
+            self.mark_learning_set();
+        }
         self.settings_changed(&old, path);
         let now = self.setting_value(path).unwrap_or(Value::Null);
         // Said in the language now in effect (a language change is heard
@@ -3478,8 +3483,8 @@ impl App {
         if path.starts_with("speech.cw") && self.settings.speech.cw != old.speech.cw {
             self.apply_cw_settings();
         }
-        // The Morse learning tools' switch: marked as the user's, and off
-        // stops a round or closes the tree, from any source (R1, R6).
+        // The Morse learning tools' switch: off stops a round or closes
+        // the tree, from any source (R6).
         self.cw_learning_changed(old, path);
         if self.settings.keyboard.character_keys != old.keyboard.character_keys {
             self.keymap

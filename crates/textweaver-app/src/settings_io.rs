@@ -196,7 +196,7 @@ impl App {
 
     /// Writes the plan (with backups) and puts the new settings and keys
     /// into effect.
-    fn apply_import(&mut self, plan: ImportPlan) {
+    pub(crate) fn apply_import(&mut self, plan: ImportPlan) {
         let Some(store) = self.settings_store_for_io() else {
             return;
         };
@@ -209,9 +209,12 @@ impl App {
                 return;
             }
         };
-        self.settings = plan.settings.clone();
+        let old = std::mem::replace(&mut self.settings, plan.settings.clone());
         self.settings_loaded = plan.settings.clone();
         self.settings_dirty = false;
+        // The Morse learning tools: the record rule decides them again for
+        // the imported settings, and off puts a round or the tree away.
+        self.cw_learning_imported(&old);
         self.apply_voice_settings();
         // apply_voice_settings leaves the voice alone when none is set.
         self.speech.set_voice(self.settings.speech.voice.clone());

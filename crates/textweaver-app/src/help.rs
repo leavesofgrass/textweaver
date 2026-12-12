@@ -583,6 +583,13 @@ fn in_order(text: &str, letters: &str) -> bool {
 /// explanation is never in the row: F1 on the row says it
 /// (crate::command_list).
 pub(crate) fn palette_line(c: &Catalog, a: ActionId, key: Option<String>, recent: bool) -> String {
+    palette_line_named(c, crate::menu::action_name(c, a), key, recent)
+}
+
+/// [`palette_line`] with the row's name given: the Morse learning tools'
+/// switch, standing in for a hidden tool, says its state as its menu
+/// item does ("Morse learning tools, not checked").
+fn palette_line_named(c: &Catalog, name: String, key: Option<String>, recent: bool) -> String {
     let id = match (recent, key.is_some()) {
         (false, true) => "palette-item",
         (false, false) => "palette-item-no-keys",
@@ -592,7 +599,7 @@ pub(crate) fn palette_line(c: &Catalog, a: ActionId, key: Option<String>, recent
     c.fmt(
         id,
         &args![
-            "name" => crate::menu::action_name(c, a),
+            "name" => name,
             "keys" => key.unwrap_or_default()
         ],
     )
@@ -636,7 +643,21 @@ impl App {
     /// "Find next, F3". `recent` marks a recent command in words.
     pub(crate) fn palette_said(&self, a: ActionId, recent: bool) -> String {
         let key = main_chord(&self.keymap, a).map(|ch| mark_chord(self.cat(), &ch));
-        palette_line(self.cat(), a, key, recent)
+        palette_line_named(self.cat(), self.palette_name(a), key, recent)
+    }
+
+    /// A palette row's name. While the Morse learning tools are off, their
+    /// switch is offered in place of every hidden tool, so its row says
+    /// its state as the menu item does: "Morse learning tools, not
+    /// checked" (beta 7 learning review, finding 4).
+    fn palette_name(&self, a: ActionId) -> String {
+        let c = self.cat();
+        let name = crate::menu::action_name(c, a);
+        if a == ActionId::CwLearning && !self.settings.speech.cw.learning {
+            c.fmt("menu-not-checked", &args!["name" => name.as_str()])
+        } else {
+            name
+        }
     }
 
     /// Candidates for the command palette, best first ([`palette_matches`]),
@@ -649,7 +670,7 @@ impl App {
         let c = self.cat();
         let line = |a: ActionId, recent: bool| {
             let key = main_chord(&self.keymap, a).map(|ch| ch.to_string());
-            (a, palette_line(c, a, key, recent))
+            (a, palette_line_named(c, self.palette_name(a), key, recent))
         };
         let recent: Vec<ActionId> = if query.trim().is_empty() {
             self.recent_commands()

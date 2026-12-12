@@ -392,7 +392,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
              textweaver writes these itself, such as a question already asked.              They are in the file, but not on the settings screen.
 
-- `speech.cw.learning_explicit`: default off (`false`). Morse learning tools set. Set when you turn the Morse learning tools on or off; a practice record no longer turns them on. On or off: `true` or `false`. Syncs between computers.
+- `speech.cw.learning_explicit`: default off (`false`). Morse learning tools set. Set when you turn the Morse learning tools on or off. A practice record then no longer turns them on. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.midi_input_name`: default empty (`""`). CW MIDI input name. The name of the chosen MIDI input, kept to find it again when its identity changes. Text; empty means not set. Stays on this computer.
 - `display.theme_explicit`: default off (`false`). Theme picked. Set when you pick a theme; it stops following the system. On or off: `true` or `false`. Syncs between computers.
 - `accessibility.hybrid_offered`: default off (`false`). Hybrid mode offered. Set once textweaver has found a screen reader at startup and switched to hybrid mode. It does this only while the mode was never chosen. On or off: `true` or `false`. Stays on this computer.

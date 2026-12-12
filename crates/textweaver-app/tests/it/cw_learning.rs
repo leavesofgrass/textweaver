@@ -328,12 +328,26 @@ fn a_practice_record_turns_the_tools_on_until_the_user_sets_them() {
     assert!(app.settings().speech.cw.learning, "a record: on");
     assert!(!app.settings().speech.cw.learning_explicit);
     assert!(app.is_available(ActionId::CwPracticeKoch));
-    // Written at the next save.
+    // A save while the rule's "on" is in effect writes neither the value
+    // nor the marker: only the user's own change goes to the file.
     app.dispatch(Command::Action(ActionId::ToggleLineNumbers));
     save(&mut app);
     let file = std::fs::read_to_string(paths.settings_file()).unwrap();
-    assert!(file.contains("learning = true"), "{file}");
-    assert!(!file.contains("learning_explicit"), "{file}");
+    assert!(
+        file.contains("line_numbers"),
+        "the other change is saved: {file}"
+    );
+    assert!(!file.contains("learning"), "{file}");
+    drop(app);
+    // Decided again at the next start, from the record.
+    let reloaded = load(&paths);
+    assert!(!reloaded.speech.cw.learning);
+    assert!(!reloaded.speech.cw.learning_explicit);
+    let (app, _said) = app_at(reloaded, Some(paths.clone()));
+    assert!(
+        app.settings().speech.cw.learning,
+        "on again from the record"
+    );
     drop(app);
 
     // A record that cannot be read counts as a record, and is left where
@@ -368,9 +382,171 @@ fn off_set_by_the_user_stays_off_across_a_restart() {
     let settings = load(&paths);
     assert!(!settings.speech.cw.learning);
     assert!(settings.speech.cw.learning_explicit);
-    let (app, _said) = app_at(settings, Some(paths.clone()));
+    let (mut app, _said) = app_at(settings, Some(paths.clone()));
     assert!(!app.settings().speech.cw.learning, "off stays off");
     assert!(!app.is_available(ActionId::CwPracticeKoch));
+    // Another save and start keep it off.
+    app.dispatch(Command::Action(ActionId::ToggleLineNumbers));
+    save(&mut app);
+    drop(app);
+    let (mut app, _said) = app_at(load(&paths), Some(paths.clone()));
+    assert!(!app.settings().speech.cw.learning, "still off");
+    // On, set by the user, is saved and comes back.
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    save(&mut app);
+    drop(app);
+    let settings = load(&paths);
+    assert!(settings.speech.cw.learning && settings.speech.cw.learning_explicit);
+}
+
+/// Sync never marks the switch, and an "on" from the record rule never
+/// travels; an off set on another computer arrives with its marker and
+/// puts a round away here.
+#[test]
+fn sync_carries_the_users_choice_and_puts_a_round_away() {
+    let folder = tempfile::tempdir().unwrap();
+    // The laptop practiced but never set the switch: on by the record.
+    let mut laptop = SyncComputer::new(folder.path(), "laptop", true);
+    let mut lab = SyncComputer::new(folder.path(), "lab", false);
+    assert!(laptop.app.settings().speech.cw.learning);
+    sync_settle(&mut laptop, &mut lab);
+    assert!(
+        !lab.app.settings().speech.cw.learning,
+        "the record's on stayed on the laptop"
+    );
+    assert!(!lab.app.settings().speech.cw.learning_explicit);
+
+    // The lab's user turns the tools on; it reaches the laptop marked.
+    lab.app
+        .set_setting("speech.cw.learning", json!(true))
+        .unwrap();
+    sync_settle(&mut laptop, &mut lab);
+    assert!(laptop.app.settings().speech.cw.learning);
+    assert!(laptop.app.settings().speech.cw.learning_explicit);
+
+    // A round on the lab; the laptop's user turns the tools off.
+    lab.app.dispatch(Command::Action(ActionId::CwPracticeKoch));
+    assert!(lab.app.cw_practice_in_round(), "a round runs on the lab");
+    laptop
+        .app
+        .set_setting("speech.cw.learning", json!(false))
+        .unwrap();
+    laptop.settle();
+    lab.settle();
+    assert!(!lab.app.settings().speech.cw.learning, "off arrived");
+    assert!(
+        lab.app.settings().speech.cw.learning_explicit,
+        "with the laptop's marker"
+    );
+    assert!(!lab.app.cw_practice_in_round(), "the round was put away");
+    assert!(lab.app.prompt_model().is_none());
+}
+
+/// An existing toolbar button for a hidden tool, pressed, says the tools
+/// are off.
+#[test]
+fn a_toolbar_button_for_a_hidden_tool_says_the_tools_are_off() {
+    let mut s = Settings::default();
+    s.gui.toolbar_buttons.push("cw_tree".into());
+    let (mut app, _said) = app_at(s, None);
+    assert!(
+        app.bar_buttons(textweaver_app::buttons::Bar::Toolbar)
+            .contains(&ActionId::CwTree),
+        "the button stays"
+    );
+    // A button press runs its command.
+    app.dispatch(Command::Action(ActionId::CwTree));
+    assert_eq!(app.status_text(), OFF);
+    assert!(app.list_model().is_none(), "the tree did not open");
+}
+
+/// With the tools off, a palette row that stands in for a hidden tool
+/// says the switch's state, as its menu item does.
+#[test]
+fn the_switch_in_the_palette_says_its_state() {
+    let (app, _said) = off_app();
+    let offered = app.palette_candidates("koch");
+    assert_eq!(offered[0].0, ActionId::CwLearning);
+    assert!(
+        offered[0]
+            .1
+            .starts_with("Morse learning tools, not checked"),
+        "{:?}",
+        offered[0]
+    );
+    let mut s = Settings::default();
+    learning_tools_on(&mut s);
+    let (on, _said) = app_at(s, None);
+    let offered = on.palette_candidates("morse learning");
+    assert_eq!(offered[0].0, ActionId::CwLearning);
+    assert!(
+        offered[0].1.starts_with("Morse learning tools"),
+        "{:?}",
+        offered[0]
+    );
+    assert!(!offered[0].1.contains("checked"), "{:?}", offered[0]);
+}
+
+/// One computer of the sync test: its own home and app on the CW double,
+/// sharing the sync folder; with a practice record when `practiced`.
+struct SyncComputer {
+    app: App,
+    _home: tempfile::TempDir,
+    clock: Instant,
+}
+
+impl SyncComputer {
+    fn new(folder: &std::path::Path, name: &str, practiced: bool) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let paths = Paths::under(home.path());
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::create_dir_all(&paths.data_dir).unwrap();
+        if practiced {
+            CwPractice {
+                koch_lesson: 3,
+                ..CwPractice::default()
+            }
+            .save(&paths)
+            .unwrap();
+        }
+        let mut settings = Settings::default();
+        settings.sync.enabled = true;
+        settings.sync.folder = Some(folder.to_owned());
+        settings.sync.device_name = name.to_owned();
+        settings.speech.cw.practice_groups = 2;
+        settings.speech.cw.practice_group = 5;
+        let (speech, _log) = recording_service_with("cw", Caps::RAW_TEXT).unwrap();
+        let mut app = App::new(AppConfig {
+            speech,
+            self_voicing: true,
+            backend_name: "CW (Morse code)".into(),
+            settings,
+            paths: Some(paths),
+            ..AppConfig::for_tests()
+        });
+        app.seed_cw_practice(11);
+        SyncComputer {
+            app,
+            _home: home,
+            clock: Instant::now(),
+        }
+    }
+
+    /// Ticks and waits for the writer until sync has nothing left to do.
+    fn settle(&mut self) {
+        for _ in 0..6 {
+            self.clock += Duration::from_secs(5);
+            self.app.tick(self.clock);
+            self.app.wait_for_writes();
+        }
+    }
+}
+
+fn sync_settle(a: &mut SyncComputer, b: &mut SyncComputer) {
+    for _ in 0..2 {
+        a.settle();
+        b.settle();
+    }
 }
 
 /// An app on CW (the recording double under `cw`), the tools on, with
