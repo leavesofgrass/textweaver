@@ -402,7 +402,7 @@ cw-practice-listen-done =
 cw-practice-listen-refused = Hören braucht eine sprechende Stimme. CW ist das Sprachmodul.
 cw-practice-echo = Echo-Übung.
 cw-practice-echo-keying-on = Echo-Übung: CW-Morsegeben ist für diese Runde an.
-cw-practice-echo-group = Geben Sie, was Sie gehört haben. Gruppe { $n } von { $groups }.
+cw-practice-echo-group = Geben Sie das Gehörte. Gruppe { $n } von { $groups }.
 cw-practice-echo-again = Noch einmal geben. Gruppe { $n } von { $groups }.
 cw-practice-echo-refused = Echo braucht eine sprechende Stimme. CW ist das Sprachmodul.
 # The character order, said when a round starts and as a progress row.
