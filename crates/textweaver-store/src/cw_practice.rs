@@ -9,12 +9,16 @@
 //! - **The record of misses** (`characters`): for each character, the last
 //!   [`CHAR_HISTORY`] outcomes for copying and for sending, oldest first,
 //!   `1` right and `0` missed. Nothing ages by the calendar.
-//! - **Format 2** ([`CW_PRACTICE_FORMAT`]) adds `characters`, and the two
-//!   fields `mode` and `words` of a round, each left out at its default, so
-//!   the last release, which keeps unknown keys and ignores unknown
-//!   fields, still reads the file. A file without `characters` loads as it
-//!   is; its presence decides, never the version number.
-//! - **Format 3** adds, each left out while empty or at its default:
+//! - **The last release**, v0.1.0-beta.6, reads and writes format 1:
+//!   `koch_lesson` and `recent`, each round with `at`, `drill`, `lesson`,
+//!   `correct` and `total`. It keeps unknown keys and ignores unknown
+//!   fields, so it reads formats 2 and 3.
+//! - **Format 2** adds `characters`, and the two fields `mode` and `words`
+//!   of a round, each left out at its default. A file without
+//!   `characters` loads as it is; its presence decides, never the version
+//!   number. Format 2 was never released.
+//! - **Format 3** ([`CW_PRACTICE_FORMAT`]) adds, each left out while empty
+//!   or at its default:
 //!   `lessons`, the Koch lesson of each order other than Learn CW Online's
 //!   (whose lesson stays `koch_lesson`, the field the last release reads);
 //!   `confusions`, the latest [`PAIRS_MAX`] pairs of a character sent and
@@ -22,6 +26,8 @@
 //!   the seconds practiced on each local date (the latest [`DAYS_MAX`]);
 //!   and a round's `order`, `seconds` and local `date`. The last release
 //!   keeps the new keys as unknown ones and ignores a round's new fields.
+//!   Both lists are cut to their limits when a file is read, as when they
+//!   grow.
 //! - **A damaged file** is set aside, never written over
 //!   ([`CwPractice::load_checked`]).
 //!
@@ -264,16 +270,36 @@ fn signs(s: &str) -> impl DoubleEndedIterator<Item = char> + '_ {
 
 impl CwPractice {
     /// Loads `cw-practice.json`; a missing file is a learner at lesson 1.
+    /// The lists are trimmed as they are read, as they are when written:
+    /// the latest [`PAIRS_MAX`] confusion pairs of each mode and the
+    /// latest [`DAYS_MAX`] dates.
     pub fn load(paths: &Paths) -> Result<CwPractice, StoreError> {
         let path = paths.cw_practice_file();
         match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| StoreError::Parse {
-                path,
-                message: e.to_string(),
-            }),
+            Ok(bytes) => serde_json::from_slice::<CwPractice>(&bytes)
+                .map(CwPractice::trimmed)
+                .map_err(|e| StoreError::Parse {
+                    path,
+                    message: e.to_string(),
+                }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(CwPractice::default()),
             Err(source) => Err(StoreError::Io { path, source }),
         }
+    }
+
+    /// `self` with the confusion pairs and the dates cut to the latest
+    /// [`PAIRS_MAX`] and [`DAYS_MAX`].
+    fn trimmed(mut self) -> CwPractice {
+        for mode in [CwPracticeMode::Copy, CwPracticeMode::Send] {
+            let pairs = self.confusions.of_mut(mode);
+            let over = pairs.len().saturating_sub(PAIRS_MAX);
+            pairs.drain(..over);
+        }
+        while self.practice_time.len() > DAYS_MAX {
+            // Dates as `YYYY-MM-DD` sort oldest first.
+            self.practice_time.pop_first();
+        }
+        self
     }
 
     /// True when the learner has practiced before on this computer: the
@@ -737,13 +763,13 @@ mod tests {
         assert_eq!(again.characters, p.characters);
     }
 
-    /// The twin for format 3: the last release's types (beta 6, format 2,
-    /// kept here as they were) read a format 3 file. Its lesson is the
-    /// Learn CW Online lesson; the other orders' lessons, the confusions
-    /// and the time are unknown keys it writes back as it found them; a
-    /// round's order, seconds and date are fields it ignores. Echo is
-    /// recorded as sending and listening records nothing, so a round's
-    /// mode is always one it knows.
+    /// The twin for format 3: the last release's types, v0.1.0-beta.6's
+    /// (format 1, kept here as they were at 48a92a63), read a format 3
+    /// file with every new field filled. Its lesson is the Learn CW Online
+    /// lesson; the record of misses, the other orders' lessons, the
+    /// confusions and the time are unknown keys it writes back as it found
+    /// them; a round's mode, words, order, seconds and date are fields it
+    /// ignores, and drops when it writes the file again.
     #[test]
     fn the_last_release_reads_a_format_3_file() {
         #[derive(Debug, Deserialize, Serialize)]
@@ -753,39 +779,14 @@ mod tests {
             Characters,
             Words,
         }
-        #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
-        #[serde(rename_all = "snake_case")]
-        enum OldMode {
-            #[default]
-            Copy,
-            Send,
-        }
-        #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
-        #[serde(rename_all = "snake_case")]
-        enum OldWords {
-            #[default]
-            List,
-            Callsigns,
-            Document,
-        }
         #[derive(Debug, Deserialize, Serialize)]
         struct OldScore {
             at: i64,
             drill: OldDrill,
-            #[serde(default)]
+            #[serde(default, skip_serializing_if = "Option::is_none")]
             lesson: Option<u8>,
             correct: u32,
             total: u32,
-            #[serde(default)]
-            mode: OldMode,
-            #[serde(default)]
-            words: OldWords,
-        }
-        #[derive(Debug, Default, Deserialize, Serialize)]
-        #[serde(default)]
-        struct OldRecord {
-            copy: String,
-            send: String,
         }
         #[derive(Debug, Deserialize, Serialize)]
         #[serde(default)]
@@ -793,17 +794,15 @@ mod tests {
             version: u32,
             koch_lesson: u8,
             recent: Vec<OldScore>,
-            characters: BTreeMap<String, OldRecord>,
             #[serde(flatten)]
             extra: serde_json::Map<String, serde_json::Value>,
         }
         impl Default for OldPractice {
             fn default() -> Self {
                 OldPractice {
-                    version: 2,
+                    version: 1,
                     koch_lesson: 1,
                     recent: Vec::new(),
-                    characters: BTreeMap::new(),
                     extra: serde_json::Map::new(),
                 }
             }
@@ -811,6 +810,7 @@ mod tests {
         let mut p = CwPractice::default();
         p.set_lesson(CwPracticeOrder::Lcwo, 5);
         p.set_lesson(CwPracticeOrder::Cwa, 9);
+        p.set_lesson(CwPracticeOrder::Custom, 3);
         p.record(PracticeScore {
             mode: CwPracticeMode::Send,
             order: CwPracticeOrder::Cwa,
@@ -818,26 +818,97 @@ mod tests {
             date: "2026-12-11".into(),
             ..score(20)
         });
+        p.record(PracticeScore {
+            drill: Drill::Words,
+            lesson: None,
+            words: WordSource::Callsigns,
+            order: CwPracticeOrder::Custom,
+            seconds: 45,
+            date: "2026-12-12".into(),
+            ..score(30)
+        });
         p.record_character('K', CwPracticeMode::Copy, 3, 1);
+        p.record_character('R', CwPracticeMode::Send, 1, 2);
         p.record_confusion('K', 'R', CwPracticeMode::Copy);
+        p.record_confusion('P', 'W', CwPracticeMode::Send);
         p.add_time("2026-12-11", 120);
+        p.add_time("2026-12-12", 45);
         let text = serde_json::to_string_pretty(&p).unwrap();
         assert!(text.contains("\"version\": 3"), "{text}");
+        for field in [
+            "\"mode\"",
+            "\"words\"",
+            "\"order\"",
+            "\"seconds\"",
+            "\"date\"",
+            "\"characters\"",
+            "\"lessons\"",
+            "\"confusions\"",
+            "\"practice_time\"",
+        ] {
+            assert!(text.contains(field), "{field} is written: {text}");
+        }
         let old: OldPractice = serde_json::from_str(&text).unwrap();
+        assert_eq!(old.version, 3);
         assert_eq!(old.koch_lesson, 5);
-        assert_eq!(old.recent.len(), 1);
-        assert_eq!(old.recent[0].mode, OldMode::Send);
-        assert_eq!(old.characters["K"].copy, "1110");
-        for key in ["lessons", "confusions", "practice_time"] {
+        assert_eq!(old.recent.len(), 2);
+        assert_eq!((old.recent[0].correct, old.recent[0].total), (46, 50));
+        assert!(matches!(old.recent[1].drill, OldDrill::Words));
+        for key in ["characters", "lessons", "confusions", "practice_time"] {
             assert!(old.extra.contains_key(key), "{key}");
         }
-        // And the last release writes the new keys back as it found them.
+        // And the last release writes the new keys back as it found them;
+        // a round's new fields it does not know are gone.
         let back = serde_json::to_string(&old).unwrap();
         let again: CwPractice = serde_json::from_str(&back).unwrap();
+        assert_eq!(again.koch_lesson, 5);
+        assert_eq!(again.characters, p.characters);
         assert_eq!(again.lessons, p.lessons);
         assert_eq!(again.confusions, p.confusions);
         assert_eq!(again.practice_time, p.practice_time);
-        assert_eq!(again.koch_lesson, 5);
+        assert_eq!(again.recent.len(), 2);
+        for s in &again.recent {
+            assert_eq!(s.mode, CwPracticeMode::Copy);
+            assert_eq!(s.words, WordSource::List);
+            assert_eq!(s.order, CwPracticeOrder::Lcwo);
+            assert_eq!((s.seconds, s.date.as_str()), (0, ""));
+        }
+    }
+
+    /// The lists are trimmed when a file is read, not only when a pair or
+    /// a date is added.
+    #[test]
+    fn the_lists_are_trimmed_as_they_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = data_paths(dir.path());
+        let pairs: Vec<String> = (0..PAIRS_MAX + 30)
+            .map(|i| if i < 30 { "UV".into() } else { "KR".into() })
+            .collect();
+        let days: BTreeMap<String, u32> = (1..=DAYS_MAX + 9)
+            .map(|d| {
+                (
+                    format!("2026-{:02}-{:02}", 1 + (d - 1) / 28, 1 + (d - 1) % 28),
+                    60,
+                )
+            })
+            .collect();
+        let file = serde_json::json!({
+            "version": 3,
+            "koch_lesson": 2,
+            "recent": [],
+            "confusions": {"copy": pairs, "send": pairs},
+            "practice_time": days,
+        });
+        std::fs::write(paths.cw_practice_file(), file.to_string()).unwrap();
+        let p = CwPractice::load(&paths).unwrap();
+        assert_eq!(p.confusions.copy.len(), PAIRS_MAX);
+        assert_eq!(p.confusions.send.len(), PAIRS_MAX);
+        // The oldest went: the 30 U-as-V pairs came first.
+        assert!(p.confusions.copy.iter().all(|x| x == "KR"));
+        assert_eq!(p.practice_time.len(), DAYS_MAX);
+        // The oldest dates went.
+        assert_eq!(p.time_on("2026-01-01"), 0);
+        assert_eq!(p.practice_time.keys().last(), days.keys().last());
     }
 
     #[test]
