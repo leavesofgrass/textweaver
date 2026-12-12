@@ -7,6 +7,9 @@ prompt-github-token = Jeton GitHub de la source de composants, Entrée pour pass
 prompt-import-cards = Importer des cartes d’étude d’un paquet Anki
 prompt-cw-copy = Tapez ce que vous avez entendu
 prompt-cw-send = Manipulez ce qui est affiché
+prompt-cw-lesson = Leçon Koch
+prompt-cw-listen = Entraînement à l’écoute
+prompt-cw-echo = Manipulez ce que vous avez entendu
 changes-title = Modifications et commentaires
 changes-intro =
     { $n ->

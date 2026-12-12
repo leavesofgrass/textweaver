@@ -308,6 +308,7 @@ section-math = الرياضيات
 section-morse = شفرة مورس
 section-morse-keys = شفرة مورس: المفاتيح
 section-morse-typing = شفرة مورس: الكتابة
+section-morse-practice = شفرة مورس: التعلم
 section-spacing = التباعد والخط والمسطرة
 section-word-aids = أدوات الكلمات
 section-rsvp = كلمة كلمة (RSVP)
@@ -388,6 +389,7 @@ settings-applies-engines = ينطبق حين يكون { $first } أو { $second 
 settings-applies-not-engine = ينطبق حين لا يكون { $engine } محرك الكلام.
 # $os is Windows, macOS or Linux.
 settings-applies-os = ينطبق على { $os } فقط.
+settings-applies-learning = ينطبق حين تكون أدوات التعلم تعمل.
 ## Beta 7: قائمة أجهزة لصف في الإعدادات (مداخل MIDI)، تُقرأ بمعزل عن
 ## التطبيق. تُضاف إلى ما يُقال بعد تغيير الصف.
 settings-device-list-reading = ما زالت قائمة الأجهزة تُقرأ.

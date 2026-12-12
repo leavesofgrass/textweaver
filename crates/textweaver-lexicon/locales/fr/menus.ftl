@@ -53,6 +53,15 @@ menu-press-a-key = Appuyez sur une touche pour entendre ce qu'elle fait.
 menu-key-described = { $name } : { $help }. Touches : { $keys }. Dans les menus : { $path }.
 menu-key-described-no-menu = { $name } : { $help }. Touches : { $keys }.
 menu-keys = { $item }. Entrée ou Droite ouvre un menu ou exécute une commande, une lettre va à son élément, Gauche ou Retour arrière revient, Échap ferme.
+
+## Beta 7: the switch for the Morse code learning tools, and what a
+## learning command says while they are off.
+
+cw-learning-on = Outils du morse activés. Ils sont dans Outils, Code Morse.
+cw-learning-off = Outils du morse désactivés.
+cw-learning-hidden = Outils du morse désactivés. Activez-les dans Outils, Code Morse.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-learning-described = { $described } Désactivés : outils du morse.
 edit-line-continues = la ligne continue
 announce-level-changed = Annonces de l'interface : { $level }.
 announce-level-off = désactivées
