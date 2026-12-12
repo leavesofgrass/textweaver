@@ -402,7 +402,7 @@ cw-practice-listen-done =
 cw-practice-listen-refused = Escutar precisa de uma voz falada. O CW é o motor de fala.
 cw-practice-echo = Prática de eco.
 cw-practice-echo-keying-on = Prática de eco: manipulação CW ligada nesta rodada.
-cw-practice-echo-group = Manipule o que você ouviu. Grupo { $n } de { $groups }.
+cw-practice-echo-group = Manipule o que ouviu. Grupo { $n } de { $groups }.
 cw-practice-echo-again = De novo. Manipule. Grupo { $n } de { $groups }.
 cw-practice-echo-refused = O eco precisa de uma voz falada. O CW é o motor de fala.
 # The character order, said when a round starts and as a progress row.
