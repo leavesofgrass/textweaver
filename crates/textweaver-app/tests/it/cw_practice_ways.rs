@@ -954,6 +954,8 @@ const NAMED: [(char, &str); 18] = [
 /// that holds something is there; none is dropped to fit.
 #[test]
 fn progress_rows_fit_forty_characters_in_six_languages() {
+    // The number of rows English shows, for each practice mode in turn.
+    let mut english_rows: Vec<usize> = Vec::new();
     for lang in ["en", "ar", "de", "es", "fr", "pt"] {
         let mut s = settings(CwPracticeModeChoice::Listen);
         s.interface.language = lang.into();
@@ -1001,12 +1003,15 @@ fn progress_rows_fit_forty_characters_in_six_languages() {
         }
         p.add_time("2026-12-11", 24 * 60 * 60);
         p.save(&paths).unwrap();
-        for mode in [
+        for (at, mode) in [
             CwPracticeModeChoice::Copy,
             CwPracticeModeChoice::Send,
             CwPracticeModeChoice::Listen,
             CwPracticeModeChoice::Echo,
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let mut s = s.clone();
             s.speech.cw.practice_mode = mode;
             let (mut app, _log, _said) = cw_app(s, Some(paths.clone()));
@@ -1016,9 +1021,18 @@ fn progress_rows_fit_forty_characters_in_six_languages() {
             for r in &rows {
                 assert!(r.chars().count() <= 40, "{lang}: {r}");
             }
+            // No language drops a row to fit: each has as many rows as
+            // English, which comes first and whose rows are named below.
+            if lang == "en" {
+                english_rows.push(rows.len());
+            } else {
+                assert_eq!(rows.len(), english_rows[at], "{lang}: {rows:?}");
+            }
             let has = |start: &str| rows.iter().filter(|r| r.starts_with(start)).count();
-            assert_eq!(rows[0], format!("Lesson: {total} of {total}."), "{lang}");
-            assert!(rows[1].starts_with("Newest: "), "{lang}: {rows:?}");
+            if lang == "en" {
+                assert_eq!(rows[0], format!("Lesson: {total} of {total}."), "{lang}");
+                assert!(rows[1].starts_with("Newest: "), "{lang}: {rows:?}");
+            }
             assert!(
                 rows[1].contains(
                     &probe
@@ -1027,18 +1041,20 @@ fn progress_rows_fit_forty_characters_in_six_languages() {
                 ),
                 "{lang}: {rows:?}"
             );
-            for start in [
-                "Order: ",
-                "Mode: ",
-                "Copying: 100, 100, 100 percent.",
-                "Sending: 100, 100, 100 percent.",
-                "Missed copying: ",
-                "Missed sending: ",
-                "Today: 1440 minutes.",
-            ] {
-                assert_eq!(has(start), 1, "{lang}: {start}: {rows:?}");
+            if lang == "en" {
+                for start in [
+                    "Order: ",
+                    "Mode: ",
+                    "Copying: 100, 100, 100 percent.",
+                    "Sending: 100, 100, 100 percent.",
+                    "Missed copying: ",
+                    "Missed sending: ",
+                    "Today: 1440 minutes.",
+                ] {
+                    assert_eq!(has(start), 1, "{lang}: {start}: {rows:?}");
+                }
+                assert_eq!(has("Confused: "), 2, "{lang}: {rows:?}");
             }
-            assert_eq!(has("Confused: "), 2, "{lang}: {rows:?}");
         }
     }
 }
