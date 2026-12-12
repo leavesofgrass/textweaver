@@ -13,9 +13,9 @@ use textweaver_app::cw_source::{CwFrontend, CwKeyState, QuietStart};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::speech::Caps;
 use textweaver_app::store::cw_practice::{CwPractice, Drill};
-use textweaver_app::store::{CwPracticeMode, DocKey, Paths, Settings};
+use textweaver_app::store::{CwPracticeMode, CwPracticeModeChoice, DocKey, Paths, Settings};
 use textweaver_app::testing::{
-    SpeechLog, recording_service, recording_service_as, recording_service_with,
+    SpeechLog, learning_tools_on, recording_service, recording_service_as, recording_service_with,
 };
 use textweaver_app::text::Document;
 use textweaver_app::wake::{BUSY_TICK, IDLE_TICK};
@@ -26,9 +26,10 @@ use textweaver_app::{
 use textweaver_cw::training::{self, Rng};
 use textweaver_cw::{Code, Decoded, Keyed};
 
-/// Two groups of five a round.
+/// Two groups of five a round, with the Morse learning tools on.
 fn practice_settings() -> Settings {
     let mut s = Settings::default();
+    learning_tools_on(&mut s);
     s.speech.cw.practice_groups = 2;
     s.speech.cw.practice_group = 5;
     s
@@ -226,7 +227,8 @@ fn said_texts(s: &Said) -> Vec<String> {
 /// `said`, with keying stepped (no thread, no device, no sound) and the
 /// textweaver app's frontend said. Nothing says yet how keyed text is
 /// shown: each test says it.
-fn keyed_app(settings: Settings) -> (App, Said) {
+fn keyed_app(mut settings: Settings) -> (App, Said) {
+    learning_tools_on(&mut settings);
     let (speech, _log) = recording_service().unwrap();
     let said = Shared::new(LogAnnouncer::default());
     let mut app = App::new(AppConfig {
@@ -357,7 +359,7 @@ fn progress_names_the_lesson_and_the_latest_rounds() {
 /// Two groups of five a round, sent.
 fn send_settings() -> Settings {
     let mut s = practice_settings();
-    s.speech.cw.practice_mode = CwPracticeMode::Send;
+    s.speech.cw.practice_mode = CwPracticeModeChoice::Send;
     s
 }
 
@@ -371,7 +373,8 @@ fn key(tone_on: bool, last_end: Option<f64>, now: f64) -> CwKeyState {
 }
 
 /// `keyed_app` with the data folder under `paths`.
-fn keyed_app_at(settings: Settings, paths: Option<Paths>) -> (App, Said) {
+fn keyed_app_at(mut settings: Settings, paths: Option<Paths>) -> (App, Said) {
+    learning_tools_on(&mut settings);
     let (speech, _log) = recording_service().unwrap();
     let said = Shared::new(LogAnnouncer::default());
     let mut app = App::new(AppConfig {
@@ -1099,7 +1102,7 @@ fn a_round_started_over_a_sending_round_carries_or_ends_keying() {
     );
     assert!(kept.recent.is_empty());
     // Copying over sending: keying goes off before the intro.
-    app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeMode::Copy)
+    app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeModeChoice::Copy)
         .unwrap();
     let (cw, _sent) = recording_service_with("cw", Caps::RAW_TEXT).unwrap();
     app.set_cw_practice_speech(cw);
@@ -1139,7 +1142,10 @@ fn the_switch_command_flips_the_mode_and_says_it() {
     let (mut app, _log) = cw_app(Some(paths.clone()));
     app.dispatch(Command::Action(ActionId::CwPracticeMode));
     assert_eq!(app.status_text(), "Practice by sending: key what is shown.");
-    assert_eq!(app.settings().speech.cw.practice_mode, CwPracticeMode::Send);
+    assert_eq!(
+        app.settings().speech.cw.practice_mode,
+        CwPracticeModeChoice::Send
+    );
     // Marked to be saved.
     app.save_settings().unwrap();
     app.wait_for_writes();
@@ -1150,14 +1156,17 @@ fn the_switch_command_flips_the_mode_and_says_it() {
         app.status_text(),
         "Practice by copying: type what you hear."
     );
-    assert_eq!(app.settings().speech.cw.practice_mode, CwPracticeMode::Copy);
+    assert_eq!(
+        app.settings().speech.cw.practice_mode,
+        CwPracticeModeChoice::Copy
+    );
 }
 
 #[test]
 fn a_round_keeps_the_mode_it_started_in() {
     let (mut app, _said) = send_rig(QuietStart::AlreadyOn);
     koch(&mut app);
-    app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeMode::Copy)
+    app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeModeChoice::Copy)
         .unwrap();
     let g = shown(&app);
     type_answer(&mut app, &g);
@@ -1629,7 +1638,7 @@ fn a_failed_start_over_a_replaced_round_leaves_no_practice_prompt() {
         app.prompt_model().map(|p| p.purpose),
         Some(PromptPurpose::CwSend)
     );
-    let _ = app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeMode::Copy);
+    let _ = app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeModeChoice::Copy);
     koch(&mut app);
     assert!(app.prompt_model().is_none(), "no prompt no one shows");
     assert_ne!(app.mode(), Mode::Prompt);

@@ -15,7 +15,7 @@ use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::speech::Caps;
 use textweaver_app::store::{CwKeyer, DocKey, Settings};
-use textweaver_app::testing::{recording_service, recording_service_with};
+use textweaver_app::testing::{learning_tools_on, recording_service, recording_service_with};
 use textweaver_app::{App, AppConfig, Code, Command, CwTreeMove, Effect, ListKey};
 
 type Said = Shared<LogAnnouncer>;
@@ -39,8 +39,10 @@ fn quiet() -> Settings {
 }
 
 /// An app over a short document, in edit mode when `edit`, keying stepped
-/// (and off), with a frontend that shows the app core's lists.
-fn rig_with(settings: Settings, edit: bool) -> (App, Said) {
+/// (and off), with a frontend that shows the app core's lists, and the
+/// Morse learning tools on.
+fn rig_with(mut settings: Settings, edit: bool) -> (App, Said) {
+    learning_tools_on(&mut settings);
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {

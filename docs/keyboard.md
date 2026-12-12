@@ -248,12 +248,14 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Cycle the speed presets (skim, normal, study, slow) | `F8` | `F8` | `F8` | `cycle_speed_preset` |
 | Choose a voice | `Alt+V`, `Ctrl+Alt+V` | `Ctrl+Alt+V` | `Cmd+Option+V` | `choose_voice` |
 | Restart speech with the current settings (after the speech engine stopped working) | `Shift+F8` | `Shift+F8` | `Shift+F8` | `restart_speech` |
+| Turn the Morse code learning tools on or off: Koch practice, random character, word and call sign practice, the Koch lesson, practice progress and the Morse code tree | palette | palette | palette | `cw_learning` |
 | Morse code practice, Koch method: groups of the characters learned so far | palette | palette | palette | `cw_practice_koch` |
 | Morse code practice: groups of random characters | palette | palette | palette | `cw_practice_characters` |
 | Morse code practice: random words | palette | palette | palette | `cw_practice_words` |
 | Morse code practice: made-up call signs | palette | palette | palette | `cw_practice_callsigns` |
 | Morse code practice: words from the open document, or from the selection | palette | palette | palette | `cw_practice_document` |
 | Morse code practice: switch between copying what is sent and sending what is shown | palette | palette | palette | `cw_practice_mode` |
+| Morse code practice: set the Koch lesson for the character order in use | palette | palette | palette | `cw_practice_lesson` |
 | Say the Morse code practice progress: the Koch lesson and the latest scores | palette | palette | palette | `cw_practice_progress` |
 | Morse code tree: walk the codes by key, hear them, and find a character | palette | palette | palette | `cw_tree` |
 | Cycle how much textweaver says: low, normal, high | `Alt+Shift+V` | `Alt+Shift+V` | `Cmd+Option+Shift+V` | `cycle_verbosity` |
@@ -636,12 +638,14 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | List this note's links to notes that don't exist | `unresolved_links` |
 | List the tags in this note; Enter lists the notes in the vault with that tag | `note_tags` |
 | List every tag in the vault with how many notes carry it; Enter lists those notes | `vault_tags` |
+| Turn the Morse code learning tools on or off: Koch practice, random character, word and call sign practice, the Koch lesson, practice progress and the Morse code tree | `cw_learning` |
 | Morse code practice, Koch method: groups of the characters learned so far | `cw_practice_koch` |
 | Morse code practice: groups of random characters | `cw_practice_characters` |
 | Morse code practice: random words | `cw_practice_words` |
 | Morse code practice: made-up call signs | `cw_practice_callsigns` |
 | Morse code practice: words from the open document, or from the selection | `cw_practice_document` |
 | Morse code practice: switch between copying what is sent and sending what is shown | `cw_practice_mode` |
+| Morse code practice: set the Koch lesson for the character order in use | `cw_practice_lesson` |
 | Say the Morse code practice progress: the Koch lesson and the latest scores | `cw_practice_progress` |
 | Morse code tree: walk the codes by key, hear them, and find a character | `cw_tree` |
 | Choose how Find and Replace match: case, whole words, regular expression, across lines | `search_options` |

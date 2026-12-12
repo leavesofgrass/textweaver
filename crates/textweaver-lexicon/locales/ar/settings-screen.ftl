@@ -308,7 +308,6 @@ section-math = الرياضيات
 section-morse = شفرة مورس
 section-morse-keys = شفرة مورس: المفاتيح
 section-morse-typing = شفرة مورس: الكتابة
-section-morse-practice = التدرب على مورس
 section-spacing = التباعد والخط والمسطرة
 section-word-aids = أدوات الكلمات
 section-rsvp = كلمة كلمة (RSVP)

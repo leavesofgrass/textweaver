@@ -315,8 +315,18 @@ pub const CW_TONE_RANGE_HZ: (u16, u16) = (200, 1500);
 /// character (`[speech.cw] practice_threshold`).
 pub const CW_PRACTICE_THRESHOLD: (u8, u8) = (50, 100);
 
-/// The fewest and most characters in a practice group.
-pub const CW_PRACTICE_GROUP: (u8, u8) = (2, 10);
+/// The fewest and most characters in a practice group. One drills single
+/// characters (beta 7).
+pub const CW_PRACTICE_GROUP: (u8, u8) = (1, 10);
+
+/// The shortest and longest pause, in milliseconds, between a group sounded
+/// in listening practice and its spoken answer (`[speech.cw]
+/// practice_listen_pause_ms`).
+pub const CW_PRACTICE_LISTEN_PAUSE_MS: (u16, u16) = (200, 5000);
+
+/// The longest practice time, in minutes, before the session reminder
+/// (`[speech.cw] practice_session_minutes`); 0 turns it off.
+pub const CW_PRACTICE_SESSION_MINUTES: u8 = 60;
 
 /// The fewest and most groups in a practice round.
 pub const CW_PRACTICE_GROUPS: (u8, u8) = (1, 50);
@@ -471,10 +481,21 @@ pub struct CwSettings {
     /// Keying: what Shift types before a sign, pairs as in
     /// `code_shift_figures`.
     pub code_shift_signs: String,
+    /// Learning: the Morse code learning tools (the practice drills,
+    /// practice progress and the code tree) are in the menus and the
+    /// command palette. Off by default; keying does not need it.
+    pub learning: bool,
+    /// Learning: the user set `learning` (by its command, a settings
+    /// screen or JSON-RPC). While this is false, a practice record turns
+    /// the tools on when settings load (`textweaver_app`), so a learner
+    /// who practiced before keeps them; once true, the stored value of
+    /// `learning` stands, off included. Written with `learning`, not by
+    /// hand.
+    pub learning_explicit: bool,
     /// Practice: the score, in percent of a round, that adds the next
     /// Koch character (50 to 100; 90 is the Koch method's usual mark).
     pub practice_threshold: u8,
-    /// Practice: the characters in each group (2 to 10).
+    /// Practice: the characters in each group (1 to 10).
     pub practice_group: u8,
     /// Practice: the groups in a round, after which the score is said and
     /// kept (1 to 50).
@@ -482,13 +503,25 @@ pub struct CwSettings {
     /// Practice: the quiet before a group is sent, in milliseconds (0 to
     /// 5000), after the time spoken messages are expected to take.
     pub practice_delay_ms: u16,
-    /// Practice: copy what is sent, or send what is shown.
-    pub practice_mode: CwPracticeMode,
+    /// Practice: copy what is sent, send what is shown, listen, or echo.
+    /// The practice record keeps its own two ways ([`CwPracticeMode`]).
+    pub practice_mode: CwPracticeModeChoice,
     /// Practice: characters missed lately come up more often.
     pub practice_weighting: bool,
     /// Practice: the rest of the key, in milliseconds (1000 to 10000),
     /// that ends a sending turn.
     pub practice_send_pause_ms: u16,
+    /// Practice: in listening practice, the pause in milliseconds (200 to
+    /// 5000) between a group sounded and its spoken answer.
+    pub practice_listen_pause_ms: u16,
+    /// Practice: the order in which the Koch course adds characters.
+    pub practice_order: CwPracticeOrder,
+    /// Practice: the learner's own order, the characters in the order to
+    /// learn them, used when `practice_order` is `custom`. Kept as typed.
+    pub practice_order_custom: String,
+    /// Practice: the minutes of practice (0 to 60) after which a reminder
+    /// says it is a good place to stop; 0 is off.
+    pub practice_session_minutes: u8,
     /// The code tree: a move sounds the code of the new place.
     pub tree_sound: bool,
     /// The code tree: only the characters of the Koch lesson are shown.
@@ -602,13 +635,19 @@ impl Default for CwSettings {
             code_palette: CW_CODE_PALETTE.into(),
             code_shift_figures: CW_SHIFT_FIGURES.into(),
             code_shift_signs: CW_SHIFT_SIGNS.into(),
+            learning: false,
+            learning_explicit: false,
             practice_threshold: 90,
             practice_group: 5,
             practice_groups: 10,
             practice_delay_ms: 1000,
-            practice_mode: CwPracticeMode::default(),
+            practice_mode: CwPracticeModeChoice::default(),
             practice_weighting: true,
             practice_send_pause_ms: 3000,
+            practice_listen_pause_ms: 1300,
+            practice_order: CwPracticeOrder::default(),
+            practice_order_custom: String::new(),
+            practice_session_minutes: 15,
             tree_sound: true,
             tree_lesson_only: false,
             extra: toml::Table::new(),
@@ -671,7 +710,11 @@ pub enum CwTypingIn {
     Document,
 }
 
-/// `[speech.cw] practice_mode`: how a practice round is answered.
+/// How a practice round was answered, as the practice record keeps it
+/// (`cw-practice.json`): copied or sent. The setting has four ways
+/// ([`CwPracticeModeChoice`]); the record keeps these two, so the last
+/// release still reads it (an echo round is kept as sending, a listening
+/// round keeps no score).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CwPracticeMode {
@@ -681,6 +724,50 @@ pub enum CwPracticeMode {
     Copy,
     /// A group is shown; the learner keys it.
     Send,
+}
+
+/// `[speech.cw] practice_mode`: how a practice round is answered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwPracticeModeChoice {
+    /// A group is sent; the learner types or keys what they heard. The
+    /// default.
+    #[default]
+    Copy,
+    /// A group is shown; the learner keys it.
+    Send,
+    /// A group is sent, then after a pause its answer is spoken; nothing
+    /// is typed or scored.
+    Listen,
+    /// A group is sent and not shown; the learner keys it back, judged as
+    /// sending is.
+    Echo,
+}
+
+impl CwPracticeModeChoice {
+    /// The way the practice record keeps a round in this mode: echo is
+    /// kept as sending; listening keeps no score, so `None`.
+    pub fn recorded(self) -> Option<CwPracticeMode> {
+        match self {
+            CwPracticeModeChoice::Copy => Some(CwPracticeMode::Copy),
+            CwPracticeModeChoice::Send | CwPracticeModeChoice::Echo => Some(CwPracticeMode::Send),
+            CwPracticeModeChoice::Listen => None,
+        }
+    }
+}
+
+/// `[speech.cw] practice_order`: the order in which the Koch course adds
+/// characters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwPracticeOrder {
+    /// Learn CW Online's order, K M U R E S and on. The default.
+    #[default]
+    Lcwo,
+    /// CW Academy's beginner order: letters, figures and signs.
+    Cwa,
+    /// The learner's own order (`practice_order_custom`).
+    Custom,
 }
 
 /// The rate and pitch a voice was last used at (`[speech.voice_params]`).
@@ -762,7 +849,24 @@ mod empty_is_none {
 /// Beta 7: the Morse settings land before the code that reads them. Each
 /// line names the task that wires it; that builder removes the line, and
 /// `cargo xtask release` cannot pass while one is left.
-pub const RESERVED_SETTINGS: &[(&str, &str)] = &[];
+pub const RESERVED_SETTINGS: &[(&str, &str)] = &[
+    (
+        "cw.practice_listen_pause_ms",
+        "beta 7 learning spec, builder B: listening practice (B1) reads it",
+    ),
+    (
+        "cw.practice_order",
+        "beta 7 learning spec, builder B: the Koch order as a choice (B2) reads it",
+    ),
+    (
+        "cw.practice_order_custom",
+        "beta 7 learning spec, builder B: the learner's own Koch order (B2) reads it",
+    ),
+    (
+        "cw.practice_session_minutes",
+        "beta 7 learning spec, builder B: the session reminder (B5) reads it",
+    ),
+];
 
 /// Settings that were removed, as `(section.key, reason)`. Loading drops
 /// them from `settings.toml` (they are never kept as unknown keys), and the
@@ -3105,6 +3209,30 @@ impl Settings {
             );
             cw.practice_delay_ms = CW_PRACTICE_DELAY_MS;
         }
+        let (lo, hi) = CW_PRACTICE_LISTEN_PAUSE_MS;
+        if !(lo..=hi).contains(&cw.practice_listen_pause_ms) {
+            let c = cw.practice_listen_pause_ms.clamp(lo, hi);
+            fix(
+                "speech.cw.practice_listen_pause_ms".into(),
+                format!(
+                    "{} is outside {lo} to {hi} milliseconds",
+                    cw.practice_listen_pause_ms
+                ),
+                c.to_string(),
+            );
+            cw.practice_listen_pause_ms = c;
+        }
+        if cw.practice_session_minutes > CW_PRACTICE_SESSION_MINUTES {
+            fix(
+                "speech.cw.practice_session_minutes".into(),
+                format!(
+                    "{} is outside 0 to {CW_PRACTICE_SESSION_MINUTES} minutes",
+                    cw.practice_session_minutes
+                ),
+                CW_PRACTICE_SESSION_MINUTES.to_string(),
+            );
+            cw.practice_session_minutes = CW_PRACTICE_SESSION_MINUTES;
+        }
         let (lo, hi) = PREVIEW_DELAY_RANGE_MS;
         let delay = self.preview.pane_delay_ms;
         if !(lo..=hi).contains(&delay) {
@@ -4949,7 +5077,7 @@ shape = \"brackets\"
         );
         assert!(!cw.mouse_keying && cw.extended_codes && cw.auto_space && cw.keyer_memory);
         assert_eq!(cw.typing_in, CwTypingIn::Everywhere);
-        assert_eq!(cw.practice_mode, CwPracticeMode::Copy);
+        assert_eq!(cw.practice_mode, CwPracticeModeChoice::Copy);
         assert_eq!(cw.practice_send_pause_ms, 3000);
         assert!(cw.tree_sound && !cw.tree_lesson_only);
         assert!(cw.sidetone_low_delay, "the sidetone's small buffer is on");
@@ -4965,6 +5093,60 @@ shape = \"brackets\"
             ]
         );
         assert_eq!(s.speech.cw.practice_send_pause_ms, 1000);
+    }
+
+    /// The learning settings (beta 7): the switch and its mark are off,
+    /// the new practice settings have their defaults, a group of 1 is
+    /// kept, and a value out of range is brought back with a warning.
+    #[test]
+    fn learning_settings_load_with_their_defaults_and_ranges() {
+        let d = Settings::default().speech.cw;
+        assert!(!d.learning && !d.learning_explicit);
+        assert_eq!(d.practice_mode, CwPracticeModeChoice::Copy);
+        assert_eq!(d.practice_listen_pause_ms, 1300);
+        assert_eq!(d.practice_order, CwPracticeOrder::Lcwo);
+        assert_eq!(d.practice_order_custom, "");
+        assert_eq!(d.practice_session_minutes, 15);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\nlearning = true\nlearning_explicit = true\npractice_group = 1\npractice_mode = \"echo\"\npractice_order = \"cwa\"\npractice_order_custom = \"kmr\"\npractice_session_minutes = 0\n"
+                .parse()
+                .unwrap(),
+        );
+        assert!(w.is_empty(), "{w:?}");
+        let cw = &s.speech.cw;
+        assert!(cw.learning && cw.learning_explicit);
+        assert_eq!(cw.practice_group, 1);
+        assert_eq!(cw.practice_mode, CwPracticeModeChoice::Echo);
+        assert_eq!(cw.practice_order, CwPracticeOrder::Cwa);
+        assert_eq!(cw.practice_order_custom, "kmr");
+        assert_eq!(cw.practice_session_minutes, 0);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\npractice_group = 0\npractice_listen_pause_ms = 100\npractice_session_minutes = 90\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(
+            w,
+            [
+                "speech.cw.practice_group 0 is outside 1 to 10 characters; using 1",
+                "speech.cw.practice_listen_pause_ms 100 is outside 200 to 5000 milliseconds; using 200",
+                "speech.cw.practice_session_minutes 90 is outside 0 to 60 minutes; using 60",
+            ]
+        );
+        let cw = &s.speech.cw;
+        assert_eq!(cw.practice_group, 1);
+        assert_eq!(cw.practice_listen_pause_ms, 200);
+        assert_eq!(cw.practice_session_minutes, 60);
+        // The record keeps two ways: echo is sending, listening keeps none.
+        assert_eq!(
+            CwPracticeModeChoice::Echo.recorded(),
+            Some(CwPracticeMode::Send)
+        );
+        assert_eq!(CwPracticeModeChoice::Listen.recorded(), None);
+        assert_eq!(
+            CwPracticeModeChoice::Copy.recorded(),
+            Some(CwPracticeMode::Copy)
+        );
     }
 
     /// `[interface] rtl` and `[speech] voices_by_language` (W4d): `auto`

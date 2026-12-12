@@ -379,6 +379,9 @@ pub struct App {
     /// the settings that differ from these, keeping changes other programs
     /// made to the file.
     pub(crate) settings_loaded: Settings,
+    /// The Morse learning tools are on only by the record rule
+    /// (crate::cw_learning): that "on" is never saved or synced.
+    pub(crate) learning_from_record: bool,
     /// "Settings changed outside textweaver were kept." was said this
     /// session.
     pub(crate) settings_outside_said: bool,
@@ -661,6 +664,13 @@ impl App {
 
     /// Creates the application.
     pub fn new(config: AppConfig) -> Self {
+        let mut config = config;
+        // The settings as the file has them. A learning tools switch the
+        // record rule turns on below is never written: it is decided again
+        // at every start (crate::cw_learning).
+        let settings_loaded = config.settings.clone();
+        let learning_from_record =
+            crate::cw_learning::learning_on_load(&mut config.settings, config.paths.as_ref());
         let speech_caps = config.speech.capabilities();
         let library_sync = Self::make_library_sync(&config.settings);
         let access_mode =
@@ -681,7 +691,8 @@ impl App {
             status: StatusLineAnnouncer::default(),
             error_seq: None,
             keymap,
-            settings_loaded: config.settings.clone(),
+            settings_loaded,
+            learning_from_record,
             settings_outside_said: false,
             settings: config.settings,
             settings_dirty: false,
@@ -826,6 +837,7 @@ impl App {
         crate::components::register(&mut app);
         crate::updates::register(&mut app);
         crate::live::wire::register(&mut app);
+        crate::cw_learning::register(&mut app);
         app
     }
 
@@ -1597,9 +1609,12 @@ impl App {
         if !self.settings_dirty {
             return Ok(());
         }
+        // What the file gets: an "on" only the record rule gave is left out
+        // (crate::cw_learning).
+        let saved = self.settings_as_saved(&self.settings);
         // A change undone before it was saved (rate up, then down) leaves
         // nothing to write.
-        if self.settings == self.settings_loaded {
+        if saved == self.settings_loaded {
             self.settings_dirty = false;
             return Ok(());
         }
@@ -1607,11 +1622,8 @@ impl App {
         if let Some(paths) = &self.paths {
             self.writer.send(crate::writer::Job::Settings {
                 store: SettingsStore::new(paths.clone()),
-                settings: Box::new(self.settings.clone()),
-                base: Box::new(std::mem::replace(
-                    &mut self.settings_loaded,
-                    self.settings.clone(),
-                )),
+                settings: Box::new(saved.clone()),
+                base: Box::new(std::mem::replace(&mut self.settings_loaded, saved)),
             });
             // Sync weighs a setting changed here by when it was saved.
             self.sync.settings_saved_ms = textweaver_sync::wall_ms();
@@ -1629,7 +1641,7 @@ impl App {
         let recent = self
             .settings_saved_at
             .is_some_and(|t| now.saturating_duration_since(t) < SETTINGS_SAVE_INTERVAL);
-        if recent && self.settings != self.settings_loaded {
+        if recent && self.settings_as_saved(&self.settings) != self.settings_loaded {
             return Ok(());
         }
         self.save_settings()
@@ -2355,6 +2367,13 @@ impl App {
 
     /// Runs an action (after its confirmation, if it needs one).
     fn run_action(&mut self, a: ActionId) -> Vec<Effect> {
+        // A Morse learning tool while the tools are off (a bound key,
+        // JSON-RPC, a recent row, an exact id in the palette) says so and
+        // does nothing else, before an open prompt is left (beta 7 learning
+        // spec, R5).
+        if self.learning_hidden(a) {
+            return self.learning_refused();
+        }
         if self.session.is_none() && needs_document(a) {
             let open = self.key(ActionId::Open);
             let msg = self.msg_args("app-no-document-open", &args!["key" => open]);

@@ -7,3 +7,27 @@
 # textweaver-lexicon checks that each id is in English, is missing from at
 # least one language, and that every message a language lacks is listed.
 # See docs/dev/messages.md.
+action-cw-learning
+action-cw-practice-lesson
+choice-speech-cw-practice-order-custom
+choice-speech-cw-practice-order-cwa
+choice-speech-cw-practice-order-lcwo
+cw-learning-described
+cw-learning-hidden
+cw-learning-off
+cw-learning-on
+name-cw-learning
+name-cw-practice-lesson
+name-cw-practice-mode
+section-morse-practice
+setting-speech-cw-learning
+setting-speech-cw-learning-help
+setting-speech-cw-practice-listen-pause-ms
+setting-speech-cw-practice-listen-pause-ms-help
+setting-speech-cw-practice-order
+setting-speech-cw-practice-order-custom
+setting-speech-cw-practice-order-custom-help
+setting-speech-cw-practice-order-help
+setting-speech-cw-practice-session-minutes
+setting-speech-cw-practice-session-minutes-help
+settings-applies-learning

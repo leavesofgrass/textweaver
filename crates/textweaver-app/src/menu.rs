@@ -89,6 +89,23 @@ pub const PENDING: &[ActionId] = &[
     ActionId::SendCheckIn,
 ];
 
+/// The Morse code learning tools (beta 7): offered in the menus, the
+/// command palette and JSON-RPC's menus only while `[speech.cw] learning`
+/// is on ([`App::is_available`]). Run some other way while it is off, each
+/// says the tools are off and does nothing else. Key setup and keying are
+/// not here: they are always offered.
+pub const LEARNING: &[ActionId] = &[
+    ActionId::CwPracticeKoch,
+    ActionId::CwPracticeCharacters,
+    ActionId::CwPracticeWords,
+    ActionId::CwPracticeCallsigns,
+    ActionId::CwPracticeDocument,
+    ActionId::CwPracticeMode,
+    ActionId::CwPracticeLesson,
+    ActionId::CwPracticeProgress,
+    ActionId::CwTree,
+];
+
 /// Commands that are deliberately in no menu: the keys that open the
 /// menus and the context menu, and Enter in reading mode (Activate), whose
 /// two halves are Follow link and Read from cursor, each in a menu.
@@ -186,8 +203,9 @@ pub enum MenuId {
     Sync,
     /// Reading, Bookmarks and notes, Study cards.
     Cards,
-    /// Tools, Morse code practice.
-    CwPractice,
+    /// Tools, Morse code: key setup, and the learning tools behind their
+    /// switch (beta 7).
+    Morse,
     /// Tools, Live documents: everything about live documents (beta 5,
     /// phase 8).
     Live,
@@ -260,7 +278,7 @@ impl MenuId {
         MenuId::SpeechCursor,
         MenuId::Sync,
         MenuId::Cards,
-        MenuId::CwPractice,
+        MenuId::Morse,
         MenuId::Live,
         MenuId::LiveReading,
         MenuId::LiveBroker,
@@ -301,7 +319,7 @@ impl MenuId {
             MenuId::SpeechCursor => "speech-cursor",
             MenuId::Sync => "sync",
             MenuId::Cards => "cards",
-            MenuId::CwPractice => "cw-practice",
+            MenuId::Morse => "morse",
             MenuId::Live => "live",
             MenuId::LiveReading => "live-reading",
             MenuId::LiveBroker => "live-broker",
@@ -714,9 +732,7 @@ impl MenuId {
                 Do(A::Summarize),
                 Do(A::ReadingLevel),
                 Do(A::ReadingStatistics),
-                Sub(MenuId::CwPractice),
-                Do(A::CwSetupKey),
-                Do(A::CwChooseInput),
+                Sub(MenuId::Morse),
                 Sep,
                 Sub(MenuId::Sync),
                 Sub(MenuId::Live),
@@ -739,7 +755,14 @@ impl MenuId {
                 Do(A::ExportCardsAnki),
                 Do(A::ImportCardsAnki),
             ],
-            MenuId::CwPractice => &[
+            // Beta 7: key setup is always here; the rest are the learning
+            // tools ([`LEARNING`]), shown while their switch is on.
+            MenuId::Morse => &[
+                Do(A::CwSetupKey),
+                Do(A::CwChooseInput),
+                Sep,
+                Do(A::CwLearning),
+                Sep,
                 Do(A::CwPracticeKoch),
                 Do(A::CwPracticeCharacters),
                 Do(A::CwPracticeWords),
@@ -747,7 +770,7 @@ impl MenuId {
                 Do(A::CwPracticeDocument),
                 Sep,
                 Do(A::CwPracticeMode),
-                Sep,
+                Do(A::CwPracticeLesson),
                 Do(A::CwPracticeProgress),
                 Sep,
                 Do(A::CwTree),
@@ -805,6 +828,7 @@ pub fn bound_setting(a: ActionId) -> Option<&'static str> {
         A::ToggleFocusMode => "gui.focus_mode",
         A::ShowPreview => "preview.pane",
         A::LiveToggleSpeak => "live.speak_new_entries",
+        A::CwLearning => "speech.cw.learning",
         _ => return None,
     })
 }
@@ -1108,8 +1132,12 @@ impl App {
     }
 
     /// True when `action` can run: a registered command that works in this
-    /// build, or any command but a pending one ([`PENDING`]).
+    /// build, or any command but a pending one ([`PENDING`]); a Morse
+    /// learning tool ([`LEARNING`]) only while the tools are on.
     pub fn is_available(&self, action: ActionId) -> bool {
+        if self.learning_hidden(action) {
+            return false;
+        }
         match self.menu.handlers.iter().find(|(a, _, _)| *a == action) {
             Some((_, availability, _)) => *availability == Availability::Available,
             None => !PENDING.contains(&action),
@@ -1131,6 +1159,11 @@ impl App {
         if let Some(h) = self.registered_handler(action) {
             return h(self);
         }
+        self.say_not_available(action)
+    }
+
+    /// Says that `action` is not available in this version.
+    pub(crate) fn say_not_available(&mut self, action: ActionId) -> Vec<Effect> {
         let name = action_name(self.cat(), action);
         let msg = self.msg_args("menu-not-available", &args!["name" => name]);
         self.error(&msg);
@@ -1666,6 +1699,12 @@ impl App {
                 &args!["name" => name, "help" => help, "keys" => keys],
             ),
         };
+        // A learning tool hidden now says so (beta 7 learning spec, R7).
+        let msg = if self.learning_hidden(action) {
+            c.fmt("cw-learning-described", &args!["described" => msg])
+        } else {
+            msg
+        };
         self.tell(&msg);
         vec![Effect::Redraw]
     }
@@ -1805,8 +1844,42 @@ mod tests {
         assert_eq!(keys, vec![Some('p'), Some('e'), Some('x'), Some('i')]);
     }
 
+    /// Commands declared before they work, registered as not available:
+    /// the Koch lesson, until the learning spec's second builder (B3)
+    /// registers its handler and empties this list.
+    const NOT_YET_AVAILABLE: &[ActionId] = &[A::CwPracticeLesson];
+
+    /// An app as `for_tests` makes it, with the Morse learning tools on
+    /// or off.
+    fn app_with_learning(on: bool) -> App {
+        let mut config = crate::AppConfig::for_tests();
+        if on {
+            crate::testing::learning_tools_on(&mut config.settings);
+        }
+        App::new(config)
+    }
+
+    /// The commands no menu of `app` shows, but those in no menu at all.
+    fn hidden_in_menus(app: &App) -> Vec<ActionId> {
+        let shown: Vec<ActionId> = MenuId::ALL
+            .iter()
+            .flat_map(|&m| app.menu_view(m).items)
+            .filter_map(|i| match i.kind {
+                MenuItemKind::Action(a) => Some(a),
+                _ => None,
+            })
+            .collect();
+        ActionId::ALL
+            .iter()
+            .copied()
+            .filter(|a| !shown.contains(a) && !NOT_IN_MENUS.contains(a))
+            .collect()
+    }
+
     /// Every command is in a menu, except the key that opens them and the
-    /// pending commands, whose modules have not registered handlers yet.
+    /// pending commands, whose modules have not registered handlers yet,
+    /// and the commands declared before they work. With the Morse learning
+    /// tools on.
     #[test]
     fn every_action_is_in_a_menu() {
         let listed = actions_in_menus();
@@ -1816,28 +1889,94 @@ mod tests {
             .filter(|a| !listed.contains(a) && !NOT_IN_MENUS.contains(a))
             .collect();
         assert!(missing.is_empty(), "in no menu: {missing:?}");
-        let app = App::new(crate::AppConfig::for_tests());
-        let shown: Vec<ActionId> = MenuId::ALL
+        let app = app_with_learning(true);
+        let hidden = hidden_in_menus(&app);
+        let pending: Vec<ActionId> = ActionId::ALL
             .iter()
-            .flat_map(|&m| app.menu_view(m).items)
-            .filter_map(|i| match i.kind {
-                MenuItemKind::Action(a) => Some(a),
-                _ => None,
+            .copied()
+            .filter(|a| {
+                (PENDING.contains(a) && !app.is_available(*a)) || NOT_YET_AVAILABLE.contains(a)
             })
-            .collect();
-        let hidden: Vec<ActionId> = ActionId::ALL
-            .iter()
-            .copied()
-            .filter(|a| !shown.contains(a) && !NOT_IN_MENUS.contains(a))
-            .collect();
-        let pending: Vec<ActionId> = PENDING
-            .iter()
-            .copied()
-            .filter(|a| !app.is_available(*a))
             .collect();
         assert_eq!(
             hidden, pending,
             "hidden commands must be exactly the pending ones"
+        );
+    }
+
+    /// The twin with the Morse learning tools off, as a new install has
+    /// them: exactly the learning tools are hidden besides, and the Morse
+    /// code menu reads key setup, key input and the switch, not checked.
+    #[test]
+    fn every_action_is_in_a_menu_with_the_learning_tools_off() {
+        let app = app_with_learning(false);
+        let hidden = hidden_in_menus(&app);
+        let expected: Vec<ActionId> = ActionId::ALL
+            .iter()
+            .copied()
+            .filter(|a| {
+                (PENDING.contains(a) && !app.is_available(*a))
+                    || NOT_YET_AVAILABLE.contains(a)
+                    || LEARNING.contains(a)
+            })
+            .collect();
+        assert_eq!(hidden, expected);
+        assert_eq!(
+            LEARNING,
+            [
+                A::CwPracticeKoch,
+                A::CwPracticeCharacters,
+                A::CwPracticeWords,
+                A::CwPracticeCallsigns,
+                A::CwPracticeDocument,
+                A::CwPracticeMode,
+                A::CwPracticeLesson,
+                A::CwPracticeProgress,
+                A::CwTree,
+            ]
+        );
+        let c = Catalog::english();
+        let morse: Vec<String> = app
+            .menu_view(MenuId::Morse)
+            .items
+            .iter()
+            .map(|i| i.line(&c))
+            .collect();
+        assert_eq!(
+            morse,
+            [
+                "Set up a Morse key",
+                "Choose a Morse key input",
+                "",
+                "Morse learning tools, not checked",
+            ]
+        );
+        let on = app_with_learning(true);
+        let morse: Vec<String> = on
+            .menu_view(MenuId::Morse)
+            .items
+            .iter()
+            .map(|i| i.line(&c))
+            .collect();
+        assert_eq!(
+            morse,
+            [
+                "Set up a Morse key",
+                "Choose a Morse key input",
+                "",
+                "Morse learning tools, checked",
+                "",
+                "Koch practice",
+                "Random character practice",
+                "Random word practice",
+                "Call sign practice",
+                "Practice from this document",
+                "",
+                "Practice mode",
+                "Practice progress",
+                "",
+                "Morse code tree",
+            ]
         );
     }
 

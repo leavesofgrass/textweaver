@@ -120,7 +120,7 @@ sync-stopped = أُوقفت المزامنة هنا. يبقى المجلد كم�
 prompt-sync-computer-name = اسم هذا الحاسوب، Enter يبقيه
 menu-sync = المزامنة
 menu-cards = بطاقات الدراسة
-menu-cw-practice = تمرين شفرة مورس
+menu-morse = شفرة مورس
 section-sync = المزامنة
 
 ## End of S4

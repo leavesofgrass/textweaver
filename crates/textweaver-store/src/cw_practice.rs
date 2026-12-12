@@ -184,6 +184,20 @@ impl CwPractice {
         }
     }
 
+    /// True when the learner has practiced before on this computer: the
+    /// record holds a Koch lesson above 1 or at least one round, or it
+    /// exists and cannot be read or parsed (a record exists all the same).
+    /// Reads with [`load`](Self::load), which has no side effects: a
+    /// damaged file is not set aside here. The learning tools' switch
+    /// (`[speech.cw] learning`) follows this while the user has never set
+    /// it.
+    pub fn practiced_before(paths: &Paths) -> bool {
+        match Self::load(paths) {
+            Ok(p) => p.koch_lesson > 1 || !p.recent.is_empty(),
+            Err(_) => true,
+        }
+    }
+
     /// [`load`](Self::load), with a file that does not parse set aside
     /// first, so the next save cannot write over what it holds. A file
     /// that exists and cannot be read, or could not be set aside, is
@@ -497,5 +511,37 @@ mod tests {
             CwPractice::load_checked(&Paths::under(dir.path())),
             Loaded::Read(p) if p.koch_lesson == 1
         ));
+    }
+
+    /// The learning tools' record rule reads the record without side
+    /// effects: no file, or lesson 1 with no rounds, is no practice; a
+    /// lesson above 1, a round, or a file that does not parse is practice,
+    /// and the damaged file stays where it is.
+    #[test]
+    fn practice_before_is_read_without_side_effects() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = data_paths(dir.path());
+        assert!(!CwPractice::practiced_before(&paths), "no file");
+        CwPractice::default().save(&paths).unwrap();
+        assert!(!CwPractice::practiced_before(&paths), "lesson 1, no rounds");
+        CwPractice {
+            koch_lesson: 2,
+            ..CwPractice::default()
+        }
+        .save(&paths)
+        .unwrap();
+        assert!(CwPractice::practiced_before(&paths), "lesson 2");
+        let mut p = CwPractice::default();
+        p.record(score(10));
+        p.save(&paths).unwrap();
+        assert!(CwPractice::practiced_before(&paths), "one round");
+        let damaged = "{ \"koch_lesson\": 9, ";
+        std::fs::write(paths.cw_practice_file(), damaged).unwrap();
+        assert!(CwPractice::practiced_before(&paths), "a damaged record");
+        assert_eq!(
+            std::fs::read_to_string(paths.cw_practice_file()).unwrap(),
+            damaged,
+            "nothing is set aside"
+        );
     }
 }

@@ -461,7 +461,9 @@ impl App {
             let settings_ms = self.sync.settings_saved_ms;
             let applied = std::mem::take(&mut self.sync.applied_groups);
             self.sync_send(SyncRequest::Groups(Box::new(GroupsRequest {
-                settings: Box::new(self.settings.clone()),
+                // An "on" only the record rule gave never travels
+                // (crate::cw_learning).
+                settings: Box::new(self.settings_as_saved(&self.settings)),
                 settings_ms,
                 force,
                 applied,

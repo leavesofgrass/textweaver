@@ -583,6 +583,13 @@ fn in_order(text: &str, letters: &str) -> bool {
 /// explanation is never in the row: F1 on the row says it
 /// (crate::command_list).
 pub(crate) fn palette_line(c: &Catalog, a: ActionId, key: Option<String>, recent: bool) -> String {
+    palette_line_named(c, crate::menu::action_name(c, a), key, recent)
+}
+
+/// [`palette_line`] with the row's name given: the Morse learning tools'
+/// switch, standing in for a hidden tool, says its state as its menu
+/// item does ("Morse learning tools, not checked").
+fn palette_line_named(c: &Catalog, name: String, key: Option<String>, recent: bool) -> String {
     let id = match (recent, key.is_some()) {
         (false, true) => "palette-item",
         (false, false) => "palette-item-no-keys",
@@ -592,7 +599,7 @@ pub(crate) fn palette_line(c: &Catalog, a: ActionId, key: Option<String>, recent
     c.fmt(
         id,
         &args![
-            "name" => crate::menu::action_name(c, a),
+            "name" => name,
             "keys" => key.unwrap_or_default()
         ],
     )
@@ -636,7 +643,21 @@ impl App {
     /// "Find next, F3". `recent` marks a recent command in words.
     pub(crate) fn palette_said(&self, a: ActionId, recent: bool) -> String {
         let key = main_chord(&self.keymap, a).map(|ch| mark_chord(self.cat(), &ch));
-        palette_line(self.cat(), a, key, recent)
+        palette_line_named(self.cat(), self.palette_name(a), key, recent)
+    }
+
+    /// A palette row's name. While the Morse learning tools are off, their
+    /// switch is offered in place of every hidden tool, so its row says
+    /// its state as the menu item does: "Morse learning tools, not
+    /// checked" (beta 7 learning review, finding 4).
+    fn palette_name(&self, a: ActionId) -> String {
+        let c = self.cat();
+        let name = crate::menu::action_name(c, a);
+        if a == ActionId::CwLearning && !self.settings.speech.cw.learning {
+            c.fmt("menu-not-checked", &args!["name" => name.as_str()])
+        } else {
+            name
+        }
     }
 
     /// Candidates for the command palette, best first ([`palette_matches`]),
@@ -649,7 +670,7 @@ impl App {
         let c = self.cat();
         let line = |a: ActionId, recent: bool| {
             let key = main_chord(&self.keymap, a).map(|ch| ch.to_string());
-            (a, palette_line(c, a, key, recent))
+            (a, palette_line_named(c, self.palette_name(a), key, recent))
         };
         let recent: Vec<ActionId> = if query.trim().is_empty() {
             self.recent_commands()
@@ -661,12 +682,16 @@ impl App {
             Vec::new()
         };
         let mut out: Vec<(ActionId, String)> = recent.iter().map(|&a| line(a, true)).collect();
-        out.extend(
-            palette_matches_in(c, query)
-                .into_iter()
-                .filter(|a| self.is_available(*a) && !recent.contains(a))
-                .map(|a| line(a, false)),
-        );
+        // A hidden Morse learning tool is found as the switch that shows
+        // it, in its place (beta 7 learning spec, goal 3 and R4).
+        let mut matched: Vec<ActionId> = Vec::new();
+        for a in palette_matches_in(c, query) {
+            let a = self.learning_stand_in(a);
+            if self.is_available(a) && !recent.contains(&a) && !matched.contains(&a) {
+                matched.push(a);
+            }
+        }
+        out.extend(matched.into_iter().map(|a| line(a, false)));
         out
     }
 
@@ -698,7 +723,17 @@ impl App {
         if let Some(c) = crate::command::NoteCommand::from_name(text) {
             return self.notes_command(c);
         }
-        match resolve_command_in(self.cat(), text) {
+        // An exact id runs that command; a typed name or words run the
+        // best match among the commands offered now, so "koch" with the
+        // Morse learning tools off reaches their switch (beta 7 learning
+        // spec, R4).
+        let resolved = ActionId::from_id(&normalize(text)).or_else(|| {
+            palette_matches_in(self.cat(), text)
+                .into_iter()
+                .map(|a| self.learning_stand_in(a))
+                .find(|a| self.is_available(*a))
+        });
+        match resolved {
             Some(ActionId::CommandPalette) => vec![Effect::Redraw],
             Some(a) => self.run_command(a),
             None => {

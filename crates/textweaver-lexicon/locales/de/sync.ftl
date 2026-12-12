@@ -117,7 +117,7 @@ sync-stopped = Sync hier aus. Der Ordner bleibt, wie er ist.
 prompt-sync-computer-name = Name dieses Computers, Enter behält ihn
 menu-sync = Sync
 menu-cards = Lernkarten
-menu-cw-practice = Morsecode üben
+menu-morse = Morsecode
 section-sync = Sync
 
 ## End of S4

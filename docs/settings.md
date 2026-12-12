@@ -367,7 +367,7 @@ Keyed text never answers a yes-or-no question with yes, and a secret field takes
 
 ### Morse practice
 
-Morse code practice, copying and sending, with the Koch method and the other drills, and the Morse code tree. See [Practice and training](cw.md#practice-and-training) and [The Morse code tree](cw.md#the-morse-code-tree). The [settings reference](settings-reference.md#morse-practice) lists every setting of this section; those below are the ones the guide describes.
+Morse code practice, copying and sending, with the Koch method and the other drills, and the Morse code tree. See [Practice and training](cw.md#practice-and-training) and [The Morse code tree](cw.md#the-morse-code-tree). The [settings reference](settings-reference.md#morse-code-learning) lists every setting of this section; those below are the ones the guide describes.
 
 - `speech.cw.practice_mode`, default `"copy"`: how a new practice round is answered, `"copy"` (textweaver sends a group and you type or key it) or `"send"` (textweaver shows a group and you key it). The command that switches between them changes this setting. A round keeps the mode it began in.
 - `speech.cw.practice_threshold`, default `90`: in Morse code practice, the score of a Koch copying round, in percent (50 to 100), that adds the next character.

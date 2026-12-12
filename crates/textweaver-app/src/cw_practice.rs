@@ -3,7 +3,7 @@
 //! characters missed.
 //!
 //! - **Two ways to practice** (`[speech.cw] practice_mode`, switched by
-//!   the command "Copy or send in practice"). Copying: a group is sent in
+//!   the command "Practice mode"). Copying: a group is sent in
 //!   Morse code and the learner types or keys what they heard. Sending: a
 //!   group is shown and the learner keys it. Every drill works both ways,
 //!   and a round keeps the way it started with.
@@ -70,12 +70,26 @@ use textweaver_cw::training::{
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_speech::{SayMode, SpeechService};
-use textweaver_store::CwPracticeMode;
 use textweaver_store::cw_practice::{CwPractice, Drill, Loaded, PracticeScore, WordSource};
+
+use textweaver_store::{CwPracticeMode, CwPracticeModeChoice};
 
 use crate::app::{App, Mode};
 use crate::command::{Effect, PromptPurpose};
 use crate::cw_source::{CwKeyState, QuietStart};
+
+/// The way a round is practiced for the setting's mode. Until builder B's
+/// work in the beta 7 learning spec (B1) adds listening and echo practice,
+/// a stored listen or echo practices by copying: the setting keeps the
+/// value, and nothing is lost when that work lands.
+fn practice_mode_now(mode: CwPracticeModeChoice) -> CwPracticeMode {
+    match mode {
+        CwPracticeModeChoice::Send => CwPracticeMode::Send,
+        CwPracticeModeChoice::Copy | CwPracticeModeChoice::Listen | CwPracticeModeChoice::Echo => {
+            CwPracticeMode::Copy
+        }
+    }
+}
 
 /// The engine id of CW.
 const CW: &str = textweaver_engines::cw::BACKEND_ID;
@@ -398,6 +412,13 @@ impl App {
         self.cw_practice.keying_stand_in
     }
 
+    /// For tests: [`cw_practice_running`](Self::cw_practice_running), seen
+    /// from outside the crate (a round put away by a sync arrival).
+    #[doc(hidden)]
+    pub fn cw_practice_in_round(&self) -> bool {
+        self.cw_practice_running()
+    }
+
     /// True while a round is under way, copy or sending, a sending round
     /// that stands still included. The code tree opens only while this is
     /// false, and never releases practice's engine while it is true.
@@ -499,15 +520,21 @@ impl App {
         parts.join(" ")
     }
 
-    /// The command that switches between copying and sending. No engine
-    /// reads the setting, so none is told.
+    /// The command "Practice mode". No engine reads the setting, so none
+    /// is told.
+    ///
+    /// For now it steps between copying and sending only, and a stored
+    /// listen or echo steps on to sending as copying would: listening and
+    /// echo practice are builder B's work in the beta 7 learning spec (B1),
+    /// which makes this step through all four ways in the order copy,
+    /// send, listen, echo.
     fn cw_practice_mode_switch(&mut self) -> Vec<Effect> {
         let cw = &mut self.settings.speech.cw;
-        cw.practice_mode = match cw.practice_mode {
-            CwPracticeMode::Copy => CwPracticeMode::Send,
-            CwPracticeMode::Send => CwPracticeMode::Copy,
+        cw.practice_mode = match practice_mode_now(cw.practice_mode) {
+            CwPracticeMode::Copy => CwPracticeModeChoice::Send,
+            CwPracticeMode::Send => CwPracticeModeChoice::Copy,
         };
-        let id = match cw.practice_mode {
+        let id = match practice_mode_now(cw.practice_mode) {
             CwPracticeMode::Send => "cw-practice-mode-send",
             CwPracticeMode::Copy => "cw-practice-mode-copy",
         };
@@ -613,7 +640,7 @@ impl App {
     /// Starts a round: ends one under way, says what it practices, and
     /// opens the first group.
     fn start_cw_practice(&mut self, drill: Drill, words: WordSource) -> Vec<Effect> {
-        let mode = self.settings.speech.cw.practice_mode;
+        let mode = practice_mode_now(self.settings.speech.cw.practice_mode);
         let notice = self.take_practice_notice();
         // A document round needs words; with too few nothing changes.
         let (mut pool, mut selection) = (Vec::new(), false);
@@ -1764,6 +1791,7 @@ mod tests {
                 ..crate::AppConfig::for_tests()
             });
             let _ = app.update_settings(|s| {
+                crate::testing::learning_tools_on(s);
                 s.speech.cw.practice_groups = 2;
                 s.speech.cw.practice_group = 5;
             });
@@ -1794,7 +1822,7 @@ mod tests {
         assert!(!app.cw_practice_running());
 
         // A sending round, with keying the stand-in.
-        let _ = app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeMode::Send);
+        let _ = app.update_settings(|s| s.speech.cw.practice_mode = CwPracticeModeChoice::Send);
         app.set_cw_practice_keying(Some(PracticeKeying {
             start: QuietStart::Started,
             state: Some(CwKeyState {

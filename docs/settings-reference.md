@@ -28,7 +28,7 @@
 - `[preview]`: Editing.
 - `[reading]`: Reading, Documents, Math.
 - `[reading_aids]`: Spacing, font and ruler, Word aids, Word by word (RSVP).
-- `[speech]`: Voice and speech, Pauses and verbosity, Speaking text, Reading, Highlight, Morse code, Morse code: keys, Morse code: typing, Morse practice.
+- `[speech]`: Voice and speech, Pauses and verbosity, Speaking text, Reading, Highlight, Morse code, Morse code: keys, Morse code: typing, Morse code: learning.
 - `[stats]`: Library and study tools.
 - `[summary]`: Library and study tools.
 - `[sync]`: Sync.
@@ -195,17 +195,22 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.cw.code_shift_figures`: default `"3# 5% 6^ 7& 8*"`. CW Shift figures. What Shift types before a figure, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. Text. Syncs between computers.
 - `speech.cw.code_shift_signs`: default `` ",< .> /\ '` ([ )] -~ !|" ``. CW Shift signs. What Shift types before a sign, as pairs. Each pair is the character keyed, then the sign typed, with a space between pairs. A letter after Shift is always its capital. Text. Syncs between computers.
 
-## Morse practice
+## Morse code: learning
 
-- `speech.cw.practice_mode`: default copying (`"copy"`). CW practice mode. Whether you copy what is sent or send what is shown. Copying: textweaver sends a group and you type or key what you heard. Sending: textweaver shows a group and you key it, which needs CW keying. Choices: `"copy"` (copying), `"send"` (sending). Syncs between computers.
-- `speech.cw.practice_threshold`: default 90 percent. CW practice pass mark. The score in a Koch practice round, in percent, that adds the next character. The Koch method uses 90. From 50 to 100 percent, in steps of 5. Syncs between computers.
-- `speech.cw.practice_group`: default 5 characters. CW practice group size. How many characters each practice group has. From 2 to 10 characters, in steps of 1. Syncs between computers.
-- `speech.cw.practice_groups`: default 10 groups. CW practice round length. How many groups a practice round has. After the last, the round's score is said and kept. From 1 to 50 groups, in steps of 1. Syncs between computers.
-- `speech.cw.practice_weighting`: default on (`true`). CW practice favors misses. Characters you missed lately come up more often in practice. This applies to Koch and random character groups, up to four times as often as a character you never miss. On or off: `true` or `false`. Syncs between computers.
-- `speech.cw.practice_delay_ms`: default 1000 milliseconds. CW practice start delay. The quiet before each group is sent. It comes after the time textweaver's own spoken messages are expected to take. From 0 to 5000 milliseconds, in steps of 250. Syncs between computers.
-- `speech.cw.practice_send_pause_ms`: default 3000 milliseconds. CW practice sending pause. How long the key must be quiet before a sent group is checked. Enter on the keyboard checks it at once. From 1000 to 10000 milliseconds, in steps of 250. Syncs between computers.
-- `speech.cw.tree_sound`: default on (`true`). Sound the code in the code tree. In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again. On or off: `true` or `false`. Syncs between computers.
-- `speech.cw.tree_lesson_only`: default off (`false`). Code tree shows the lesson only. The Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this too. On or off: `true` or `false`. Syncs between computers.
+- `speech.cw.learning`: default off (`false`). Morse learning tools. Shows the Morse code learning tools in menus and the palette. They are the practice drills, practice progress and the Morse code tree. Keying with a Morse key does not need this. On or off: `true` or `false`. Syncs between computers.
+- `speech.cw.practice_mode`: default copying (`"copy"`). CW practice mode. Whether you copy what is sent or send what is shown. Copying: textweaver sends a group and you type or key what you heard. Sending: textweaver shows a group and you key it, which needs CW keying. Choices: `"copy"` (copying), `"send"` (sending). Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_threshold`: default 90 percent. CW practice pass mark. The score in a Koch practice round, in percent, that adds the next character. The Koch method uses 90. From 50 to 100 percent, in steps of 5. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_group`: default 5 characters. CW practice group size. How many characters each practice group has. From 1 to 10 characters, in steps of 1. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_groups`: default 10 groups. CW practice round length. How many groups a practice round has. After the last, the round's score is said and kept. From 1 to 50 groups, in steps of 1. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_weighting`: default on (`true`). CW practice favors misses. Characters you missed lately come up more often in practice. This applies to Koch and random character groups, up to four times as often as a character you never miss. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_delay_ms`: default 1000 milliseconds. CW practice start delay. The quiet before each group is sent. It comes after the time textweaver's own spoken messages are expected to take. From 0 to 5000 milliseconds, in steps of 250. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_send_pause_ms`: default 3000 milliseconds. CW practice sending pause. How long the key must be quiet before a sent group is checked. Enter on the keyboard checks it at once. From 1000 to 10000 milliseconds, in steps of 250. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_listen_pause_ms`: default 1300 milliseconds. CW practice listening pause. In listening practice, the pause between a group sounded and its spoken answer. From 200 to 5000 milliseconds, in steps of 100. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_order`: default Learn CW Online (`"lcwo"`). CW practice character order. The order in which Koch practice adds characters. Learn CW Online's order is the default; CW Academy's beginner order and an order of your own are the others. Choices: `"lcwo"` (Learn CW Online), `"cwa"` (CW Academy), `"custom"` (your own). Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_order_custom`: default empty (`""`). CW practice own order. Your own Koch order: the characters in the order to learn them. It is used when the character order is your own. Text. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.practice_session_minutes`: default 15 minutes. CW practice session reminder. After this many minutes of practice, a reminder suggests stopping. 0 turns it off. The reminder never stops a round. From 0 to 60 minutes, in steps of 5. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.tree_sound`: default on (`true`). Sound the code in the code tree. In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.tree_lesson_only`: default off (`false`). Code tree shows the lesson only. The Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this too. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
 
 ## Display
 
@@ -387,6 +392,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
              textweaver writes these itself, such as a question already asked.              They are in the file, but not on the settings screen.
 
+- `speech.cw.learning_explicit`: default off (`false`). Morse learning tools set. Set when you turn the Morse learning tools on or off. A practice record then no longer turns them on. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.midi_input_name`: default empty (`""`). CW MIDI input name. The name of the chosen MIDI input, kept to find it again when its identity changes. Text; empty means not set. Stays on this computer.
 - `display.theme_explicit`: default off (`false`). Theme picked. Set when you pick a theme; it stops following the system. On or off: `true` or `false`. Syncs between computers.
 - `accessibility.hybrid_offered`: default off (`false`). Hybrid mode offered. Set once textweaver has found a screen reader at startup and switched to hybrid mode. It does this only while the mode was never chosen. On or off: `true` or `false`. Stays on this computer.

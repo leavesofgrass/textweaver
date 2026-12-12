@@ -1059,10 +1059,53 @@ mod tests {
         out
     }
 
+    /// [`app`] with the Morse learning tools on or off.
+    fn app_with_learning(on: bool) -> App {
+        let mut config = AppConfig::for_tests();
+        config.keymap = textweaver_app::keymap::Keymap::defaults(
+            Platform::current(),
+            textweaver_app::keymap::Frontend::Gui,
+        );
+        if on {
+            textweaver_app::testing::learning_tools_on(&mut config.settings);
+        }
+        App::new(config)
+    }
+
+    /// The native menus with the Morse learning tools on: the learning
+    /// items are there.
     #[test]
     fn the_seven_menus_come_from_the_model() {
-        let app = app();
-        let t = tree(&app);
+        let app = app_with_learning(true);
+        let ours = seven_menus_from_the_model(&app);
+        for a in [
+            ActionId::CwLearning,
+            ActionId::CwPracticeKoch,
+            ActionId::CwPracticeMode,
+            ActionId::CwPracticeProgress,
+            ActionId::CwTree,
+        ] {
+            assert!(ours.contains(&a), "{a:?} is in the native menus");
+        }
+    }
+
+    /// The twin with the tools off, as a new install has them: the switch
+    /// is there and no learning tool is.
+    #[test]
+    fn the_seven_menus_come_from_the_model_with_the_learning_tools_off() {
+        let app = app_with_learning(false);
+        let ours = seven_menus_from_the_model(&app);
+        assert!(ours.contains(&ActionId::CwLearning));
+        assert!(ours.contains(&ActionId::CwSetupKey));
+        for a in textweaver_app::menu::LEARNING {
+            assert!(!ours.contains(a), "{a:?} is hidden from the native menus");
+        }
+    }
+
+    /// The seven menus come from the model: every command its menus offer
+    /// in `app` now, and no other. Returns the commands, sorted.
+    fn seven_menus_from_the_model(app: &App) -> Vec<ActionId> {
+        let t = tree(app);
         let ids: Vec<MenuId> = t.iter().map(|m| m.id).collect();
         assert_eq!(ids, MenuId::TOP.to_vec());
         for m in &t {
@@ -1080,6 +1123,7 @@ mod tests {
         model.sort_by_key(|a| a.id());
         model.dedup();
         assert_eq!(ours, model);
+        ours
     }
 
     /// Every key a menu shows is bound to that command in the keymap the

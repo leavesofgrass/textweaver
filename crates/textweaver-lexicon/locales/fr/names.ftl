@@ -124,7 +124,6 @@ name-cw-practice-characters = Entraînement aux caractères au hasard
 name-cw-practice-words = Entraînement aux mots au hasard
 name-cw-practice-callsigns = Entraînement aux indicatifs
 name-cw-practice-document = S’entraîner sur ce document
-name-cw-practice-mode = Copie ou envoi à l’entraînement
 name-cw-practice-progress = Progression de l’entraînement
 name-cw-tree = Arbre du code Morse
 name-cycle-verbosity = Niveau de détail

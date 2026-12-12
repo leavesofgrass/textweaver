@@ -477,7 +477,9 @@ impl App {
         let mut actions: Vec<(String, ActionId)> = ActionId::ALL
             .iter()
             .copied()
-            .filter(|&a| can_be_button(a) && bar_of(gui, a).is_none())
+            // A command not offered now (a hidden Morse learning tool, one
+            // not in this version) is not offered here either.
+            .filter(|&a| can_be_button(a) && bar_of(gui, a).is_none() && self.is_available(a))
             .map(|a| (crate::menu::action_name(self.cat(), a), a))
             .collect();
         if actions.is_empty() {

@@ -124,7 +124,6 @@ name-cw-practice-characters = Práctica con caracteres al azar
 name-cw-practice-words = Práctica con palabras al azar
 name-cw-practice-callsigns = Práctica con indicativos
 name-cw-practice-document = Práctica con este documento
-name-cw-practice-mode = Copiar o enviar en la práctica
 name-cw-practice-progress = Progreso de la práctica
 name-cw-tree = Árbol del código Morse
 name-cycle-verbosity = Detalle

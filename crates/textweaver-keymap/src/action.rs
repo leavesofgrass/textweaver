@@ -435,6 +435,12 @@ actions! {
     RestartSpeech = "restart_speech", Voice,
         "Restart speech with the current settings (after the speech engine stopped working)",
         gui ["g:Shift+F8"], term ["g:Shift+F8"], shared [];
+    // Beta 7: the switch for the Morse code learning tools below. Its help
+    // names the tools, so a palette search for one finds the switch while
+    // they are hidden. No default key.
+    CwLearning = "cw_learning", Voice,
+        "Turn the Morse code learning tools on or off: Koch practice, random character, word and call sign practice, the Koch lesson, practice progress and the Morse code tree",
+        gui [], term [], shared [];
     CwPracticeKoch = "cw_practice_koch", Voice,
         "Morse code practice, Koch method: groups of the characters learned so far",
         gui [], term [], shared [];
@@ -453,6 +459,11 @@ actions! {
         gui [], term [], shared [];
     CwPracticeMode = "cw_practice_mode", Voice,
         "Morse code practice: switch between copying what is sent and sending what is shown",
+        gui [], term [], shared [];
+    // Beta 7: declared by the learning spec's first builder and not yet
+    // available; its prompt is the second builder's work (B3).
+    CwPracticeLesson = "cw_practice_lesson", Voice,
+        "Morse code practice: set the Koch lesson for the character order in use",
         gui [], term [], shared [];
     CwPracticeProgress = "cw_practice_progress", Voice,
         "Say the Morse code practice progress: the Koch lesson and the latest scores",
