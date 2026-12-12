@@ -138,6 +138,10 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.code_palette", Portable),
     ("speech.cw.code_shift_figures", Portable),
     ("speech.cw.code_shift_signs", Portable),
+    // The learning tools' switch, and the mark that the user set it, travel
+    // together, as the theme and its mark do.
+    ("speech.cw.learning", Portable),
+    ("speech.cw.learning_explicit", Portable),
     ("speech.cw.practice_threshold", Portable),
     ("speech.cw.practice_group", Portable),
     ("speech.cw.practice_groups", Portable),
@@ -145,6 +149,10 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.practice_mode", Portable),
     ("speech.cw.practice_weighting", Portable),
     ("speech.cw.practice_send_pause_ms", Portable),
+    ("speech.cw.practice_listen_pause_ms", Portable),
+    ("speech.cw.practice_order", Portable),
+    ("speech.cw.practice_order_custom", Portable),
+    ("speech.cw.practice_session_minutes", Portable),
     ("speech.cw.tree_sound", Portable),
     ("speech.cw.tree_lesson_only", Portable),
     ("speech.voice_params", Machine),
