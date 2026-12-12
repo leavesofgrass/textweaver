@@ -297,7 +297,26 @@ fn the_koch_lesson_is_available_and_asks_for_a_lesson() {
     let (mut app, _said) = app_at(Settings::default(), None);
     app.dispatch(Command::Action(ActionId::CwPracticeLesson));
     assert!(app.prompt_model().is_none());
-    assert_ne!(app.status_text(), "Koch lesson, 1 to 40:");
+    assert_eq!(
+        app.status_text(),
+        "Morse learning tools are off. Turn them on in Tools, Morse code."
+    );
+}
+
+/// Turning the tools off closes the progress list, as it closes the tree.
+#[test]
+fn turning_the_tools_off_closes_the_progress_list() {
+    let mut s = Settings::default();
+    learning_tools_on(&mut s);
+    let (mut app, _said) = app_at(s, None);
+    app.dispatch(Command::Action(ActionId::CwPracticeProgress));
+    assert_eq!(
+        app.list_model().map(|l| l.title.clone()).as_deref(),
+        Some("Practice progress")
+    );
+    app.dispatch(Command::Action(ActionId::CwLearning));
+    assert!(!app.settings().speech.cw.learning);
+    assert!(app.list_model().is_none(), "the progress list is closed");
 }
 
 /// Saves the settings and waits for the writer.

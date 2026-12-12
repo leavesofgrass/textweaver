@@ -10,6 +10,7 @@
 action-cw-learning
 action-cw-practice-lesson
 action-cw-practice-mode
+action-cw-practice-progress
 action-cw-tree
 choice-speech-cw-practice-mode-echo
 choice-speech-cw-practice-mode-listen
@@ -31,7 +32,6 @@ cw-practice-lesson-set
 cw-practice-listen-again
 cw-practice-listen-answer
 cw-practice-listen-done
-cw-practice-listen-group
 cw-practice-listen-hint
 cw-practice-listen-more
 cw-practice-listen-refused
@@ -42,6 +42,7 @@ cw-practice-order-custom
 cw-practice-order-cwa
 cw-practice-order-dropped
 cw-practice-order-fallback
+cw-practice-order-prosigns
 cw-practice-reminder
 cw-progress-confused-copy
 cw-progress-confused-copy-short
@@ -55,6 +56,7 @@ cw-progress-mode-copy
 cw-progress-mode-echo
 cw-progress-mode-listen
 cw-progress-mode-send
+cw-progress-newest
 cw-progress-none
 cw-progress-send
 cw-progress-today

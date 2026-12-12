@@ -125,7 +125,6 @@ action-cw-practice-characters = Morsecode üben: Gruppen zufälliger Zeichen
 action-cw-practice-words = Morsecode üben: zufällige Wörter
 action-cw-practice-callsigns = Morsecode üben: erfundene Rufzeichen
 action-cw-practice-document = Morsecode üben: Wörter aus dem geöffneten Dokument oder aus der Auswahl
-action-cw-practice-progress = Den Übungsfortschritt im Morsecode ansagen: die Koch-Lektion und die letzten Ergebnisse
 action-cycle-verbosity = Durch die Ausführlichkeit wechseln: niedrig, normal, hoch
 action-cycle-punctuation = Durch die Interpunktionsstufe wechseln: keine, etwas, alle
 action-find = Text im Dokument suchen

@@ -464,7 +464,7 @@ actions! {
         "Morse code practice: set the Koch lesson for the character order in use",
         gui [], term [], shared [];
     CwPracticeProgress = "cw_practice_progress", Voice,
-        "Say the Morse code practice progress: the Koch lesson and the latest scores",
+        "Morse code practice progress as a list: the lesson, the latest scores, and what was missed",
         gui [], term [], shared [];
     CwTree = "cw_tree", Voice,
         "Morse code tree: a map of how the codes relate, to explore by key and hear. Learn the codes by sound, with the drills",

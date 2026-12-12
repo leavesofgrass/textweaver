@@ -88,22 +88,63 @@ pub fn koch_new_character(lesson: u8) -> char {
     chars[chars.len() - 1]
 }
 
+/// An order of the learner's own, as [`parse_order`] reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnOrder {
+    /// Each character with a Morse code, upper case, once, in the order
+    /// written.
+    pub chars: Vec<char>,
+    /// How many characters were left out: no code, or a repeat. Prosigns
+    /// left out are not counted here.
+    pub left_out: usize,
+    /// The prosigns left out, as written in upper case (`<SK>`), once
+    /// each, in the order written: a practice answer cannot tell them
+    /// apart, so they cannot be judged.
+    pub prosigns: Vec<String>,
+}
+
+/// The letters of a prosign at the start of `after` (the text just after a
+/// `<`): two or three ASCII letters, then `>`.
+fn prosign_letters(after: &str) -> Option<&str> {
+    let close = after.char_indices().take(4).find(|&(_, c)| c == '>')?.0;
+    let letters = &after[..close];
+    ((2..=3).contains(&letters.len()) && letters.chars().all(|c| c.is_ascii_alphabetic()))
+        .then_some(letters)
+}
+
 /// An order of the learner's own, read from `text`: each character with a
-/// Morse code, upper case, once, in the order written, and how many were
-/// left out (no code, or a repeat). White space separates nothing and is
-/// skipped. `<AR>`, `<AS>`, `<BT>` and `<KN>` (either case) count as the
-/// one character that shares their code (`+`, `&`, `=`, `(`), as a keyed
-/// answer folds them ([`keyed_answer`]); any other prosign in angle
-/// brackets is left out, since an answer cannot tell it apart.
-pub fn parse_order(text: &str) -> (Vec<char>, usize) {
-    let mut kept: Vec<char> = Vec::new();
-    let mut left_out = 0usize;
-    let mut add = |c: Option<char>, kept: &mut Vec<char>| match c {
-        Some(c) if !kept.contains(&c) => kept.push(c),
-        _ => left_out += 1,
+/// Morse code, upper case, once, in the order written, and what was left
+/// out. White space separates nothing and is skipped. `<AR>`, `<AS>`,
+/// `<BT>` and `<KN>` (either case) count as the one character that shares
+/// their code (`+`, `&`, `=`, `(`), as a keyed answer folds them
+/// ([`keyed_answer`]); any other prosign in angle brackets is left out and
+/// named, since an answer folds it to the same stand-in as every other
+/// and so cannot be judged.
+pub fn parse_order(text: &str) -> OwnOrder {
+    let mut out = OwnOrder::default();
+    let add = |c: Option<char>, out: &mut OwnOrder| match c {
+        Some(c) if !out.chars.contains(&c) => out.chars.push(c),
+        _ => out.left_out += 1,
     };
-    let folded = keyed_answer(text);
-    for c in folded.chars() {
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let after = &rest[c.len_utf8()..];
+        if c == '<'
+            && let Some(letters) = prosign_letters(after)
+        {
+            rest = &after[letters.len() + 1..];
+            match FOLDED.iter().find(|(p, _)| p.eq_ignore_ascii_case(letters)) {
+                Some(&(_, sign)) => add(Some(sign), &mut out),
+                None => {
+                    let name = format!("<{}>", letters.to_ascii_uppercase());
+                    if !out.prosigns.contains(&name) {
+                        out.prosigns.push(name);
+                    }
+                }
+            }
+            continue;
+        }
+        rest = after;
         if c.is_whitespace() {
             continue;
         }
@@ -112,9 +153,9 @@ pub fn parse_order(text: &str) -> (Vec<char>, usize) {
             (Some(u), None) => Some(u),
             _ => None,
         };
-        add(one.filter(|&u| crate::table::code(u).is_some()), &mut kept);
+        add(one.filter(|&u| crate::table::code(u).is_some()), &mut out);
     }
-    (kept, left_out)
+    out
 }
 
 /// True when `correct` of `total` reaches `threshold_percent`: the Koch
@@ -627,19 +668,38 @@ mod tests {
     /// ruling R25).
     #[test]
     fn an_own_order_is_read_case_by_case() {
+        let read = |text: &str| {
+            let o = parse_order(text);
+            (o.chars, o.left_out, o.prosigns)
+        };
+        let none: Vec<String> = Vec::new();
         // Lower case folds to upper; white space separates nothing.
-        assert_eq!(parse_order("k m r"), (vec!['K', 'M', 'R'], 0));
+        assert_eq!(read("k m r"), (vec!['K', 'M', 'R'], 0, none.clone()));
         // A repeat and a character with no code are left out.
-        assert_eq!(parse_order("KMk#"), (vec!['K', 'M'], 2));
-        // `<AR>` is one character, the one that shares its code.
-        assert_eq!(parse_order("K<AR>M<bt>"), (vec!['K', '+', 'M', '='], 0));
-        // A prosign with no character of its own is left out.
-        assert_eq!(parse_order("KM<SK>"), (vec!['K', 'M'], 1));
+        assert_eq!(read("KMk#"), (vec!['K', 'M'], 2, none.clone()));
+        // `<AR>` is one character, the one that shares its code; so are
+        // `<AS>`, `<BT>` and `<KN>`, in either case.
+        assert_eq!(
+            read("K<AR>M<bt><as><Kn>"),
+            (vec!['K', '+', 'M', '=', '&', '('], 0, none.clone())
+        );
+        // A prosign with no character of its own is left out and named,
+        // once, and not counted with the characters.
+        assert_eq!(
+            read("KM<SK><bk><sk>#"),
+            (
+                vec!['K', 'M'],
+                1,
+                vec!["<SK>".to_owned(), "<BK>".to_owned()]
+            )
+        );
+        // Angle brackets that hold no prosign are characters with no code.
+        assert_eq!(read("KM<S>"), (vec!['K', 'M', 'S'], 2, none.clone()));
         // A character with a code outside the default order is accepted.
-        assert_eq!(parse_order("@!KM"), (vec!['@', '!', 'K', 'M'], 0));
+        assert_eq!(read("@!KM"), (vec!['@', '!', 'K', 'M'], 0, none.clone()));
         // Empty is no characters, so too few.
-        assert_eq!(parse_order(""), (vec![], 0));
-        assert_eq!(parse_order("  "), (vec![], 0));
+        assert_eq!(read(""), (vec![], 0, none.clone()));
+        assert_eq!(read("  "), (vec![], 0, none));
     }
 
     #[test]

@@ -388,7 +388,6 @@ cw-setup-saved-stayed = Not all was put back. Still changed: { $settings }.
 cw-practice-mode-listen = Practice by listening: hear it, then hear the answer.
 cw-practice-mode-echo = Practice by echo: hear it, then key it back.
 cw-practice-listen-start = Listening. Each group, a pause, then the answer.
-cw-practice-listen-group = Listening. Group { $n } of { $groups }.
 cw-practice-listen-again = Again. Listening, group { $n } of { $groups }.
 # $answer is the group, its characters named and spaced.
 cw-practice-listen-answer = Answer: { $answer }.
@@ -404,7 +403,7 @@ cw-practice-listen-refused = Listening needs a speaking voice. CW is the speech 
 cw-practice-echo = Echo practice.
 cw-practice-echo-keying-on = Echo practice: CW keying on for this round.
 cw-practice-echo-group = Key what you heard. Group { $n } of { $groups }.
-cw-practice-echo-again = Again. Key what you heard. Group { $n } of { $groups }.
+cw-practice-echo-again = Again. Key it. Group { $n } of { $groups }.
 cw-practice-echo-refused = Echo practice needs a speaking voice. CW is the speech engine.
 # The character order, said when a round starts and as a progress row.
 cw-practice-order-cwa = Order: CW Academy.
@@ -415,6 +414,12 @@ cw-practice-order-dropped =
        *[other] Own order: { $count } characters left out.
     }
 cw-practice-order-fallback = Own order too short. Learn CW Online's order is used.
+# $names: the prosigns left out, as written (<SK>), joined by a comma.
+cw-practice-order-prosigns =
+    { $count ->
+        [one] Own order: { $names } left out. It cannot be judged yet.
+       *[other] Own order: { $names } left out. They cannot be judged yet.
+    }
 # Choose the Koch lesson.
 cw-practice-lesson-ask = Koch lesson, 1 to { $total }:
 cw-practice-lesson-set =
@@ -431,7 +436,9 @@ cw-practice-reminder =
     }
 # Practice progress, one row each.
 cw-progress-none = No practice yet. Try Koch practice.
-cw-progress-lesson = Lesson: { $lesson } of { $total }, newest { $new }.
+cw-progress-lesson = Lesson: { $lesson } of { $total }.
+# The newest character of the lesson, on a row of its own.
+cw-progress-newest = Newest: { $new }.
 cw-progress-mode-copy = Mode: copying.
 cw-progress-mode-send = Mode: sending.
 cw-progress-mode-listen = Mode: listening.

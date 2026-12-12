@@ -835,15 +835,24 @@ impl App {
             return vec![Effect::Redraw];
         };
         // A listening round's prompt takes no typing: Enter and Space sound
-        // the group again, Escape stops, and any other key says so.
+        // the group again, Escape stops, and any other key says so. A
+        // graphical field sends its whole text instead of a key: the same
+        // text is nothing, white space only is Space, anything else is
+        // another key; the model's text stays empty either way, and the
+        // field is drawn again from it.
         if mb.purpose == PromptPurpose::CwListen {
-            match key {
-                PromptKey::Enter | PromptKey::Escape => {}
-                PromptKey::Char(' ') => {
-                    self.prompt_model = None;
-                    return self.dispatch_inner(Command::Answer(String::new()));
+            let repeat = match &key {
+                PromptKey::Enter | PromptKey::Escape => false,
+                PromptKey::Char(' ') => true,
+                PromptKey::SetText(text) if *text == mb.text() => {
+                    return vec![Effect::Redraw];
                 }
+                PromptKey::SetText(text) if text.chars().all(char::is_whitespace) => true,
                 _ => return self.cw_listen_hint(),
+            };
+            if repeat {
+                self.prompt_model = None;
+                return self.dispatch_inner(Command::Answer(String::new()));
             }
         }
         let mut echo: Option<String> = None;

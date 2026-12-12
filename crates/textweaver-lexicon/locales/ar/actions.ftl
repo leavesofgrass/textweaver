@@ -125,7 +125,6 @@ action-cw-practice-characters = تمرين شفرة مورس: مجموعات م�
 action-cw-practice-words = تمرين شفرة مورس: كلمات عشوائية
 action-cw-practice-callsigns = تمرين شفرة مورس: إشارات نداء مختلقة
 action-cw-practice-document = تمرين شفرة مورس: كلمات من المستند المفتوح أو من التحديد
-action-cw-practice-progress = اذكر تقدم تمرين شفرة مورس: درس كوخ وآخر النتائج
 action-cycle-verbosity = التنقل بين مستويات ما يقوله textweaver: منخفض، عادي، مرتفع
 action-cycle-punctuation = التنقل بين مقدار علامات الترقيم المنطوقة: لا شيء، بعضها، كلها
 action-find = البحث عن نص في المستند

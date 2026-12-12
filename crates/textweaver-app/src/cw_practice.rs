@@ -132,6 +132,8 @@ pub(crate) struct OrderInUse {
     pub chars: Vec<char>,
     /// The learner's own order left this many characters out.
     pub left_out: usize,
+    /// The prosigns the learner's own order left out, by name (`<SK>`).
+    pub prosigns: Vec<String>,
     /// The learner's own order was too short, so Learn CW Online's is used.
     pub fell_back: bool,
 }
@@ -455,9 +457,10 @@ fn fitting_list(names: &[String], make: &dyn Fn(&str) -> String) -> Option<Strin
     best
 }
 
-/// The answer of a listening group as said: "Answer: K M R U.", cut at a
-/// character boundary to fit [`LINE_CELLS`] with "and more" when it is
-/// long. `make(names, more)` renders the line.
+/// The answer of a listening group as the status line shows it: "Answer:
+/// K M R U.", cut at a character boundary to fit [`LINE_CELLS`] with "and
+/// more" when it is long (it is said whole). `make(names, more)` renders
+/// the line.
 fn listen_answer_line(names: &[String], make: &dyn Fn(&str, bool) -> String) -> String {
     let all = make(&names.join(" "), false);
     if all.chars().count() <= LINE_CELLS {
@@ -560,29 +563,32 @@ impl App {
     /// The character order practice uses now.
     pub(crate) fn practice_order(&self) -> OrderInUse {
         let cw = &self.settings.speech.cw;
-        let lcwo = |left_out, fell_back| OrderInUse {
+        let lcwo = |fell_back| OrderInUse {
             order: CwPracticeOrder::Lcwo,
             chars: KOCH_ORDER.to_vec(),
-            left_out,
+            left_out: 0,
+            prosigns: Vec::new(),
             fell_back,
         };
         match cw.practice_order {
-            CwPracticeOrder::Lcwo => lcwo(0, false),
+            CwPracticeOrder::Lcwo => lcwo(false),
             CwPracticeOrder::Cwa => OrderInUse {
                 order: CwPracticeOrder::Cwa,
                 chars: CWA_ORDER.to_vec(),
                 left_out: 0,
+                prosigns: Vec::new(),
                 fell_back: false,
             },
             CwPracticeOrder::Custom => {
-                let (chars, left_out) = training::parse_order(&cw.practice_order_custom);
-                if chars.len() < 2 {
-                    lcwo(left_out, true)
+                let own = training::parse_order(&cw.practice_order_custom);
+                if own.chars.len() < 2 {
+                    lcwo(true)
                 } else {
                     OrderInUse {
                         order: CwPracticeOrder::Custom,
-                        chars,
-                        left_out,
+                        chars: own.chars,
+                        left_out: own.left_out,
+                        prosigns: own.prosigns,
                         fell_back: false,
                     }
                 }
@@ -612,10 +618,20 @@ impl App {
         let mut out = Vec::new();
         if order.fell_back {
             out.push(self.msg("cw-practice-order-fallback"));
-        } else if order.left_out > 0 {
+        }
+        if order.left_out > 0 {
             out.push(self.msg_args(
                 "cw-practice-order-dropped",
                 &args!["count" => order.left_out],
+            ));
+        }
+        if !order.prosigns.is_empty() {
+            out.push(self.msg_args(
+                "cw-practice-order-prosigns",
+                &args![
+                    "names" => order.prosigns.join(", "),
+                    "count" => order.prosigns.len()
+                ],
             ));
         }
         if let Some(id) = order_id(order.order) {
@@ -740,14 +756,16 @@ impl App {
             return vec![self.msg("cw-progress-none")];
         }
         let mut rows = Vec::new();
-        let new = order_characters(&order.chars, lesson)
-            .last()
-            .map(|&c| self.char_name(c))
-            .unwrap_or_default();
         rows.push(self.msg_args(
             "cw-progress-lesson",
-            &args!["lesson" => lesson, "total" => order.lessons(), "new" => new],
+            &args!["lesson" => lesson, "total" => order.lessons()],
         ));
+        // The newest character on a row of its own: the longest name in
+        // any language still fits 40 characters there.
+        if let Some(&c) = order_characters(&order.chars, lesson).last() {
+            let new = self.char_name(c);
+            rows.push(self.msg_args("cw-progress-newest", &args!["new" => new]));
+        }
         if let Some(id) = order_id(order.order) {
             rows.push(self.msg(id));
         }
@@ -780,12 +798,13 @@ impl App {
             (CwPracticeMode::Copy, "cw-progress-missed-copy"),
             (CwPracticeMode::Send, "cw-progress-missed-send"),
         ] {
-            let names: Vec<String> = weakest(&p, mode, &order.chars)
-                .into_iter()
-                .map(|c| self.char_name(c))
-                .collect();
+            let weak = weakest(&p, mode, &order.chars);
+            let names: Vec<String> = weak.iter().map(|&c| self.char_name(c)).collect();
             let make = |chars: &str| self.msg_args(id, &args!["chars" => chars]);
-            rows.extend(fitting_list(&names, &make));
+            // When not even one name fits the line, the characters
+            // themselves do, so the row is never lost.
+            let bare: Vec<String> = weak.iter().map(char::to_string).collect();
+            rows.extend(fitting_list(&names, &make).or_else(|| fitting_list(&bare, &make)));
         }
         for (mode, id, short) in [
             (
@@ -799,21 +818,28 @@ impl App {
                 "cw-progress-confused-send-short",
             ),
         ] {
-            for (sent, answered, count) in p.confusion_counts(mode).into_iter().take(WEAK_SHOWN) {
-                let (sent, answered) = (self.char_name(sent), self.char_name(answered));
+            for (sent_c, answered_c, count) in p.confusion_counts(mode).into_iter().take(WEAK_SHOWN)
+            {
+                let (sent, answered) = (self.char_name(sent_c), self.char_name(answered_c));
                 let full = self.msg_args(
                     id,
                     &args!["sent" => sent.as_str(), "answered" => answered.as_str(), "count" => count],
                 );
-                let short = self.msg_args(
+                let named = self.msg_args(
                     short,
                     &args!["sent" => sent.as_str(), "answered" => answered.as_str()],
                 );
-                rows.extend(
-                    [full, short]
-                        .into_iter()
-                        .find(|r| r.chars().count() <= LINE_CELLS),
+                // Two long names: the characters themselves, so the row is
+                // never lost.
+                let bare = self.msg_args(
+                    short,
+                    &args!["sent" => sent_c.to_string(), "answered" => answered_c.to_string()],
                 );
+                let shown = [full, named]
+                    .into_iter()
+                    .find(|r| r.chars().count() <= LINE_CELLS)
+                    .unwrap_or(bare);
+                rows.push(shown);
             }
         }
         let seconds = p.time_on(&self.practice_date());
@@ -824,13 +850,13 @@ impl App {
         rows
     }
 
-    /// The command "Practice progress": a notice owed is said, then the
-    /// rows as a list that opens on row 1. Escape closes it.
+    /// The command "Practice progress": the rows as a list that opens on
+    /// row 1. A notice owed about the file is row 1, so opening the list
+    /// cannot cut it off. Escape closes it.
     fn cw_practice_progress_list(&mut self) -> Vec<Effect> {
-        if let Some(notice) = self.take_practice_notice() {
-            self.tell(&notice);
-        }
-        let items = self.cw_practice_progress_rows();
+        let notice = self.take_practice_notice();
+        let mut items: Vec<String> = notice.into_iter().collect();
+        items.extend(self.cw_practice_progress_rows());
         let title = self.msg("name-cw-practice-progress");
         self.list = Some(crate::app::ListKind::Info);
         vec![Effect::ShowList { title, items }]
@@ -867,7 +893,15 @@ impl App {
         let order = self.practice_order();
         let lesson = self.practice_lesson_in(&order);
         let label = self.msg_args("cw-practice-lesson-ask", &args!["total" => order.lessons()]);
-        let said = join_said(notice, label.clone());
+        // A learner's own order too short to use: said first, as a Koch
+        // round says it, so the lesson set is known to be Learn CW
+        // Online's.
+        let mut first: Vec<String> = notice.into_iter().collect();
+        if order.fell_back {
+            first.push(self.msg("cw-practice-order-fallback"));
+        }
+        let first = (!first.is_empty()).then(|| first.join(" "));
+        let said = join_said(first, label.clone());
         if !self.mode.is_prompt() {
             self.return_mode = self.mode;
         }
@@ -1388,14 +1422,24 @@ impl App {
     }
 
     /// Sets the mode for a practice prompt of `purpose`, says `said`, and
-    /// gives the prompt with `label`.
-    fn practice_prompt(&mut self, purpose: PromptPurpose, label: String, said: &str) -> Effect {
+    /// gives the prompt with `label`. With `shown`, the status line shows
+    /// that in place of `said`, which is still said whole.
+    fn practice_prompt(
+        &mut self,
+        purpose: PromptPurpose,
+        label: String,
+        said: &str,
+        shown: Option<&str>,
+    ) -> Effect {
         if !self.mode.is_prompt() {
             self.return_mode = self.mode;
         }
         self.mode = Mode::for_prompt(purpose);
         self.prompt_purpose = purpose;
-        self.tell(said);
+        match shown {
+            Some(shown) => self.tell_shown(said, shown),
+            None => self.tell(said),
+        }
         Effect::Prompt { label, purpose }
     }
 
@@ -1403,21 +1447,37 @@ impl App {
     /// first; `again` says it is sounded again. Then sounds the group and
     /// times its answer: the listening pause after the group has sounded.
     fn open_listen_prompt(&mut self, before: &str, again: bool) -> Vec<Effect> {
+        self.open_listen_prompt_shown(before, None, again)
+    }
+
+    /// [`open_listen_prompt`](Self::open_listen_prompt), with the status
+    /// line showing `shown_before` in place of `before`, which is said
+    /// whole: a long answer is said in full and shown cut to one line.
+    fn open_listen_prompt_shown(
+        &mut self,
+        before: &str,
+        shown_before: Option<&str>,
+        again: bool,
+    ) -> Vec<Effect> {
         let Some(round) = self.cw_practice.round.as_ref() else {
             return vec![Effect::Redraw];
         };
         let (n, groups, group) = (round.n, round.groups, round.group.clone());
+        // "Listening." was said when the round started: a group's label is
+        // the copy round's, "Group 1 of 10.", so the word is not said
+        // before every group.
         let id = if again {
             "cw-practice-listen-again"
         } else {
-            "cw-practice-listen-group"
+            "cw-practice-group"
         };
         let label = self.msg_args(id, &args!["n" => n, "groups" => groups]);
         let said = join_said(
             (!before.is_empty()).then(|| before.to_owned()),
             label.clone(),
         );
-        let prompt = self.practice_prompt(PromptPurpose::CwListen, label, &said);
+        let shown = shown_before.map(|s| join_said(Some(s.to_owned()), label.clone()));
+        let prompt = self.practice_prompt(PromptPurpose::CwListen, label, &said, shown.as_deref());
         self.cw_sound(&group, &said);
         let pause = self.settings.speech.cw.practice_listen_pause_ms.clamp(
             textweaver_store::CW_PRACTICE_LISTEN_PAUSE_MS.0,
@@ -1449,7 +1509,7 @@ impl App {
             (!before.is_empty()).then(|| before.to_owned()),
             label.clone(),
         );
-        let prompt = self.practice_prompt(PromptPurpose::CwEcho, label, &said);
+        let prompt = self.practice_prompt(PromptPurpose::CwEcho, label, &said, None);
         self.cw_sound(&group, &said);
         let at = self.sound_ends(&group, &said);
         if let Some(r) = self.cw_practice.round.as_mut() {
@@ -1475,9 +1535,9 @@ impl App {
         vec![Effect::Redraw]
     }
 
-    /// A listening group's time has come: its answer is said, spaced, cut
-    /// to 40 characters with "and more", then the next group, or the
-    /// round's end.
+    /// A listening group's time has come: its answer is said whole,
+    /// spaced, and shown on the status line cut to 40 characters with
+    /// "and more" (R17), then the next group, or the round's end.
     fn listen_answer(&mut self) -> Vec<Effect> {
         let Some(round) = self.cw_practice.round.as_mut() else {
             return vec![Effect::Redraw];
@@ -1504,10 +1564,14 @@ impl App {
             };
             self.msg_args(id, &args!["answer" => answer])
         };
+        let whole = make(&names.join(" "), false);
         let line = listen_answer_line(&names, &make);
         if self.next_group() {
-            let before = self.with_reminder(line);
-            return self.open_listen_prompt(&before, false);
+            let reminder = self.practice_reminder();
+            let before = join_said(Some(whole), reminder.clone().unwrap_or_default());
+            let shown = join_said(Some(line), reminder.unwrap_or_default());
+            let (before, shown) = (before.trim_end(), shown.trim_end());
+            return self.open_listen_prompt_shown(before, Some(shown), false);
         }
         // Reached from the tick, not an answer: the prompt goes as an
         // answer would take it.
@@ -1521,7 +1585,7 @@ impl App {
         if self.mode.is_prompt() && self.prompt_purpose == PromptPurpose::CwListen {
             self.leave_prompt();
         }
-        self.finish_round(&line)
+        self.finish_round_shown(&whole, Some(&line))
     }
 
     /// `said`, then the session reminder when it is due.
@@ -1692,6 +1756,17 @@ impl App {
                     }
                     if let Some(r) = self.cw_practice.round.as_mut() {
                         r.accept_at = None;
+                    }
+                    // Keying is taken from now: what still waits from
+                    // before, keyed while the group sounded, is dropped
+                    // quietly, and the answer is cleared a last time.
+                    self.cw_typing_drop_waiting();
+                    if let Some(p) = self
+                        .prompt_model
+                        .as_mut()
+                        .filter(|p| p.purpose == PromptPurpose::CwEcho)
+                    {
+                        p.set_text("");
                     }
                 }
             }
@@ -2074,6 +2149,13 @@ impl App {
     /// character when a copy round reached the pass mark, keeps the score,
     /// and puts back keying practice turned on.
     fn finish_round(&mut self, last: &str) -> Vec<Effect> {
+        self.finish_round_shown(last, None)
+    }
+
+    /// [`finish_round`](Self::finish_round), with the status line showing
+    /// `shown_last` in place of `last`, which is said whole (a listening
+    /// round's long last answer).
+    fn finish_round_shown(&mut self, last: &str, shown_last: Option<&str>) -> Vec<Effect> {
         // Its time is in the reminder's count from here on.
         let reminder = self.practice_reminder();
         let Some(round) = self.cw_practice.round.take() else {
@@ -2086,12 +2168,17 @@ impl App {
         let Some(recorded) = round.recorded() else {
             // Listening keeps no score; its time is kept.
             let done = self.msg_args("cw-practice-listen-done", &args!["groups" => round.groups]);
-            let mut said = format!("{last} {done}");
-            if let Some(r) = reminder {
-                said = format!("{said} {r}");
-            }
+            let line = |first: &str| {
+                let mut said = format!("{first} {done}");
+                if let Some(r) = &reminder {
+                    said = format!("{said} {r}");
+                }
+                said
+            };
+            let said = line(last);
+            let shown = line(shown_last.unwrap_or(last));
             self.save_practice_progress();
-            self.tell(&said);
+            self.tell_shown(&said, &shown);
             return vec![Effect::Redraw];
         };
         let percent = training::percent(round.correct, round.total);

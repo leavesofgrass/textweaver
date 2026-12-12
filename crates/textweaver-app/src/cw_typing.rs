@@ -649,6 +649,16 @@ impl App {
         !self.cw_typing.waiting.is_empty()
     }
 
+    /// Drops what waits in the keyed queue, saying nothing: echo practice
+    /// starts taking keying once its group has sounded, and what was
+    /// keyed before that is not an answer.
+    pub(crate) fn cw_typing_drop_waiting(&mut self) {
+        let t = &mut self.cw_typing;
+        t.waiting.clear();
+        t.queued_at = None;
+        t.held = false;
+    }
+
     /// Shift waits for the next character: the keyed line shows it.
     pub(crate) fn cw_shift_waiting(&self) -> bool {
         self.cw_typing.shift

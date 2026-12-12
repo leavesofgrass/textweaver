@@ -1460,6 +1460,20 @@ pub fn secret_edit(
     (secret, caret)
 }
 
+/// After the prompt's field changed to `field` and the app's prompt model
+/// was told: the text the field must show instead, when the app keeps the
+/// field's text itself. A listening round's prompt takes no typing (the
+/// beta 7 learning spec's R16), so a key typed there is drawn away again
+/// and the field stays empty. `None` for every other prompt, and when the
+/// field already shows the app's text.
+pub fn held_field_text(app: &App, field: &str) -> Option<String> {
+    let model = app
+        .prompt_model()
+        .filter(|p| p.purpose == PromptPurpose::CwListen)?;
+    let text = model.shown_text();
+    (text != field).then_some(text)
+}
+
 /// The command palette as a dialog: a filter field over the list of
 /// `items`, and a footer with its hint and Close. Returns the dialog and
 /// the field's id (to focus it).
@@ -3795,8 +3809,18 @@ impl Gui {
         let Some(model) = self.app.prompt_model().filter(|p| p.is_masked()) else {
             let effects = self
                 .app
-                .dispatch(Command::PromptKey(PromptKey::SetText(field)));
-            self.prompt_reopened(ctx, effects);
+                .dispatch(Command::PromptKey(PromptKey::SetText(field.clone())));
+            if self.prompt_reopened(ctx, effects) {
+                return;
+            }
+            // A field the app keeps empty (a listening round's) shows what
+            // the app holds, so nothing typed stays in it.
+            if let Some(text) = held_field_text(&self.app, &field) {
+                ctx.render_root(self.window_id)
+                    .edit_widget_with_tag(PROMPT_FIELD, |mut f| {
+                        TextArea::reset_text(&mut f, &text)
+                    });
+            }
             return;
         };
         // Where the edit was: the field's selection before it (all stars,

@@ -1222,6 +1222,24 @@ impl App {
         self.say_at(text, Verbosity::Low, Priority::Polite);
     }
 
+    /// [`tell`](Self::tell) `text`, said whole by the voice and the screen
+    /// reader, with the status line showing `shown` in its place: a long
+    /// line is heard in full and shown cut to one Braille line. A message
+    /// that does not reach the status line leaves it as it was.
+    pub(crate) fn tell_shown(&mut self, text: &str, shown: &str) {
+        let before = self.status.seq;
+        self.tell(text);
+        if text == shown || self.status.seq == before {
+            return;
+        }
+        let written = crate::help::written_text(shown);
+        let line = self.screen_text(&written);
+        let line = self.after_screen_sentence(line, Priority::Polite);
+        // The same announcement, shown shorter: the text is replaced, not
+        // announced again.
+        self.status.current = Some(line);
+    }
+
     /// Announces a structural or state detail (Normal verbosity), a
     /// routine confirmation ([`Importance::Routine`]).
     pub(crate) fn note(&mut self, text: &str) {

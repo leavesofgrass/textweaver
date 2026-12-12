@@ -372,7 +372,8 @@ fn progress_names_the_lesson_and_the_latest_rounds() {
     assert_eq!(
         list_rows(&app),
         [
-            "Lesson: 2 of 40, newest U.",
+            "Lesson: 2 of 40.",
+            "Newest: U.",
             "Mode: copying.",
             "Copying: 100 percent.",
             "Today: 2 minutes.",
@@ -1466,7 +1467,8 @@ fn progress_names_the_characters_missed_most() {
     assert_eq!(
         list_rows(&app),
         [
-            "Lesson: 1 of 40, newest M.",
+            "Lesson: 1 of 40.",
+            "Newest: M.",
             "Mode: copying.",
             "Missed copying: K, R.",
             "Missed sending: R.",
@@ -1600,16 +1602,33 @@ fn an_unreadable_file_is_said_once_and_a_failed_save_is_said_once() {
         assert_eq!(app.cw_koch_lesson(), 1);
         assert!(said_texts(&said).is_empty(), "{:?}", said_texts(&said));
         app.dispatch(Command::Action(first));
-        let status = app.status_text();
-        assert!(
-            status.starts_with(
-                "Practice progress was damaged. It starts again, and the old file is kept as cw-practice.corrupt-"
-            ),
-            "{status}"
-        );
+        const DAMAGED: &str = "Practice progress was damaged. It starts again, and the old file is kept as cw-practice.corrupt-";
+        if first == ActionId::CwPracticeProgress {
+            // Progress shows it as its first row, so the list opening
+            // cannot cut it off (review finding 7).
+            let rows = list_rows(&app);
+            assert!(rows[0].starts_with(DAMAGED), "{rows:?}");
+            assert_eq!(rows[1], "No practice yet. Try Koch practice.");
+            assert_eq!(app.list_model().unwrap().selected, 0);
+        } else {
+            let status = app.status_text();
+            assert!(status.starts_with(DAMAGED), "{status}");
+        }
         app.dispatch(Command::Cancel);
         app.dispatch(Command::Action(ActionId::CwPracticeProgress));
-        assert_eq!(count_said(&said, "was damaged"), 1);
+        // Never again: not said, not a row.
+        assert!(
+            list_rows(&app).iter().all(|r| !r.contains("was damaged")),
+            "{:?}",
+            list_rows(&app)
+        );
+        // Said once: by the round, or as the list's first row.
+        assert_eq!(
+            count_said(&said, "was damaged"),
+            1,
+            "{:?}",
+            said_texts(&said)
+        );
         let kept = std::fs::read_dir(&paths.data_dir)
             .unwrap()
             .filter_map(Result::ok)
@@ -1625,11 +1644,11 @@ fn an_unreadable_file_is_said_once_and_a_failed_save_is_said_once() {
     let (mut app, log, said) = cw_app_said(paths.clone());
     app.dispatch(Command::Action(ActionId::CwPracticeProgress));
     assert!(
-        app.status_text()
-            .starts_with("Could not read practice progress: "),
-        "{}",
-        app.status_text()
+        list_rows(&app)[0].starts_with("Could not read practice progress: "),
+        "{:?}",
+        list_rows(&app)
     );
+    app.dispatch(Command::Cancel);
     copy_a_perfect_round(&mut app, &log);
     app.wait_for_writes();
     app.tick(Instant::now());

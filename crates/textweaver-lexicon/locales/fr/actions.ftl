@@ -125,7 +125,6 @@ action-cw-practice-characters = S’entraîner au morse : groupes de caractères
 action-cw-practice-words = S’entraîner au morse : mots au hasard
 action-cw-practice-callsigns = S’entraîner au morse : indicatifs inventés
 action-cw-practice-document = S’entraîner au morse : mots du document ouvert, ou de la sélection
-action-cw-practice-progress = Annoncer la progression de l’entraînement au morse : la leçon Koch et les derniers scores
 action-cycle-verbosity = Faire défiler la verbosité de textweaver : faible, normale, élevée
 action-cycle-punctuation = Faire défiler la ponctuation dite : aucune, quelques signes, tous
 action-find = Rechercher du texte dans le document

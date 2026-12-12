@@ -125,7 +125,6 @@ action-cw-practice-characters = Práctica de código Morse: grupos de caracteres
 action-cw-practice-words = Práctica de código Morse: palabras al azar
 action-cw-practice-callsigns = Práctica de código Morse: indicativos inventados
 action-cw-practice-document = Práctica de código Morse: palabras del documento abierto o de la selección
-action-cw-practice-progress = Decir el progreso de la práctica de código Morse: la lección Koch y las últimas puntuaciones
 action-cycle-verbosity = Recorrer cuánto dice textweaver: bajo, normal, alto
 action-cycle-punctuation = Recorrer cuánta puntuación se dice: ninguna, algo, toda
 action-find = Buscar texto en el documento

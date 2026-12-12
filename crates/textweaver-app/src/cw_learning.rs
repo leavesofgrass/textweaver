@@ -144,7 +144,8 @@ impl App {
         }
     }
 
-    /// Stops a practice round, leaving its prompt, and closes the tree.
+    /// Stops a practice round, leaving its prompt, and closes the tree and
+    /// the progress list.
     /// Keying is left as it was, except that a sending round gives back
     /// keying it turned on, as it always does.
     fn cw_learning_put_away(&mut self) {
@@ -177,6 +178,17 @@ impl App {
         }
         if self.list == Some(ListKind::CwTree) {
             // The tree's tick lets its state go once its list is gone.
+            self.list = None;
+            self.list_model = None;
+        }
+        // The progress list closes too, as the tree does.
+        let progress = self.msg("name-cw-practice-progress");
+        if self.list == Some(ListKind::Info)
+            && self
+                .list_model
+                .as_ref()
+                .is_some_and(|l| l.title == progress)
+        {
             self.list = None;
             self.list_model = None;
         }

@@ -256,7 +256,7 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Morse code practice: words from the open document, or from the selection | palette | palette | palette | `cw_practice_document` |
 | Morse code practice: step through copying, sending, listening and echo | palette | palette | palette | `cw_practice_mode` |
 | Morse code practice: set the Koch lesson for the character order in use | palette | palette | palette | `cw_practice_lesson` |
-| Say the Morse code practice progress: the Koch lesson and the latest scores | palette | palette | palette | `cw_practice_progress` |
+| Morse code practice progress as a list: the lesson, the latest scores, and what was missed | palette | palette | palette | `cw_practice_progress` |
 | Morse code tree: a map of how the codes relate, to explore by key and hear. Learn the codes by sound, with the drills | palette | palette | palette | `cw_tree` |
 | Cycle how much textweaver says: low, normal, high | `Alt+Shift+V` | `Alt+Shift+V` | `Cmd+Option+Shift+V` | `cycle_verbosity` |
 | Cycle how much punctuation is spoken: none, some, all | `Alt+Shift+N` | `Alt+Shift+N` | `Cmd+Option+Shift+N` | `cycle_punctuation` |
@@ -646,7 +646,7 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | Morse code practice: words from the open document, or from the selection | `cw_practice_document` |
 | Morse code practice: step through copying, sending, listening and echo | `cw_practice_mode` |
 | Morse code practice: set the Koch lesson for the character order in use | `cw_practice_lesson` |
-| Say the Morse code practice progress: the Koch lesson and the latest scores | `cw_practice_progress` |
+| Morse code practice progress as a list: the lesson, the latest scores, and what was missed | `cw_practice_progress` |
 | Morse code tree: a map of how the codes relate, to explore by key and hear. Learn the codes by sound, with the drills | `cw_tree` |
 | Choose how Find and Replace match: case, whole words, regular expression, across lines | `search_options` |
 | Highlight the selection or the sentence with a name chosen from the highlight palette | `highlight_as` |
