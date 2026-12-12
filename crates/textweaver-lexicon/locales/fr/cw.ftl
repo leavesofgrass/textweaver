@@ -402,7 +402,7 @@ cw-practice-listen-done =
 cw-practice-listen-refused = L’écoute exige une voix parlée. CW est le moteur vocal.
 cw-practice-echo = Entraînement à l’écho.
 cw-practice-echo-keying-on = Entraînement à l’écho : manipulation CW activée pour cette série.
-cw-practice-echo-group = Manipulez ce que vous avez entendu. Groupe { $n } sur { $groups }.
+cw-practice-echo-group = Manipulez le groupe. Groupe { $n } sur { $groups }.
 cw-practice-echo-again = Encore. Manipulez-le. Groupe { $n } sur { $groups }.
 cw-practice-echo-refused = L’écho exige une voix parlée. CW est le moteur vocal.
 # The character order, said when a round starts and as a progress row.
