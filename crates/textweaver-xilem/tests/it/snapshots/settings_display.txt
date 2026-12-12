@@ -19,7 +19,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Morse code, 15 settings"
           - ListBoxOption "Morse code: keys, 11 settings"
           - ListBoxOption "Morse code: typing, 10 settings"
-          - ListBoxOption "Morse practice, 9 settings"
+          - ListBoxOption "Morse code: learning, 1 setting"
           - ListBoxOption "Display, 4 settings" [selected]
           - ListBoxOption "Colors, 13 settings"
           - ListBoxOption "Spacing, font and ruler, 12 settings"
@@ -34,7 +34,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Live documents, 13 settings"
           - ListBoxOption "Sync, 15 settings"
           - ListBoxOption "Updates and components, 3 settings"
-          - ListBoxOption "All settings, 260 settings"
+          - ListBoxOption "All settings, 265 settings"
       - Group "Display settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "Theme"]
         - ComboBox "Theme" value="Galaxy, meets AA" description="The color theme." [selected]
         - CheckBox "Follow the system theme" description="Use a theme like the system's, light, dark, or high contrast, unless you picked one." [checked]
