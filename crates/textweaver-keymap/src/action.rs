@@ -682,6 +682,57 @@ actions! {
     SyncStop = "sync_stop", File,
         "Stop syncing on this computer; the sync folder is left as it is",
         gui [], term [], shared [];
+    Catalogs = "catalogs", File,
+        "Book catalogs: the list of saved servers; Enter opens one and lists its books",
+        gui [], term [], shared [];
+    CatalogAdd = "catalog_add", File,
+        "Add a book catalog or position sync server in one form: its name, address, user name and password",
+        gui [], term [], shared [];
+    CatalogAddKnown = "catalog_add_known", File,
+        "Add a known catalog from a short list of free public libraries, with its address filled in",
+        gui [], term [], shared [];
+    CatalogEdit = "catalog_edit", File,
+        "Edit a saved server in the same form, filled in: the open one, or one chosen from a list",
+        gui [], term [], shared [];
+    CatalogForget = "catalog_forget", File,
+        "Forget a saved server and its password, after a question; the books downloaded from it stay",
+        gui [], term [], shared [];
+    CatalogSwitch = "catalog_switch", File,
+        "Switch to another saved catalog, chosen from a list, at its first page",
+        gui [], term [], shared [];
+    CatalogSearch = "catalog_search", File,
+        "Search this catalog: type words, and the books it finds are listed",
+        gui [], term [], shared [];
+    CatalogSearchAll = "catalog_search_all", File,
+        "Search all catalogs at once: type words, and the books each one finds are listed, server by server",
+        gui [], term [], shared [];
+    CatalogReload = "catalog_reload", File,
+        "Reload the catalog page shown, asking the server again",
+        gui [], term [], shared [];
+    CatalogDownloads = "catalog_downloads", File,
+        "Downloads: the books downloading and downloaded from catalogs, each with its state in words",
+        gui [], term [], shared [];
+    CatalogCheckNew = "catalog_check_new", File,
+        "Check each saved catalog for new books now, and say how many each has",
+        gui [], term [], shared [];
+    CatalogExport = "catalog_export", File,
+        "Save a server as a file to share or move, without its password or a secret address",
+        gui [], term [], shared [];
+    CatalogImport = "catalog_import", File,
+        "Add a server from a file saved on another computer; the password is asked for",
+        gui [], term [], shared [];
+    CatalogForgetPassword = "catalog_forget_password", File,
+        "Forget a server's password kept in the system credential store; it is asked for again when needed",
+        gui [], term [], shared [];
+    CatalogSignOut = "catalog_sign_out", File,
+        "Sign out of a server: drop the password held for this session only",
+        gui [], term [], shared [];
+    PositionSyncNow = "position_sync_now", File,
+        "Sync my place now: send this book's place to its sync server and fetch the newest from other devices",
+        gui [], term [], shared [];
+    PositionSyncBook = "position_sync_book", File,
+        "Position sync for this book: choose its sync server, or none",
+        gui [], term [], shared [];
     OpenLiveSource = "open_live_source", File,
         "Open a live source: list the live sources set up, and Enter connects to one and shows its log as it grows",
         gui [], term [], shared [];

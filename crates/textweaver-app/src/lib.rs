@@ -163,6 +163,7 @@ pub mod braille_view;
 pub mod browse;
 pub mod buttons;
 mod cards;
+mod catalogs;
 pub mod changes;
 // In-reader export, preview, and citations: the full modules with the
 // `publish` feature, stand-ins that say "not in this build" without it.
