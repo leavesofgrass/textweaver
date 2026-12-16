@@ -1452,9 +1452,14 @@ fn the_size_steps_follow_the_rules() {
         tree_size(Whole, 100, Larger, f(87)),
         (Follow, 100, SizeSaid::Follow)
     );
+    // Leaving the whole tree at a limit says the limit too.
     assert_eq!(
         tree_size(Whole, 100, Smaller, f(87)),
-        (Follow, 75, SizeSaid::Follow)
+        (Follow, 75, SizeSaid::FollowSmallest)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Smaller, fit(75, false)),
+        (Follow, 75, SizeSaid::FollowSmallest)
     );
     assert_eq!(
         tree_size(Whole, 100, Larger, f(40)),
@@ -1462,7 +1467,15 @@ fn the_size_steps_follow_the_rules() {
     );
     assert_eq!(
         tree_size(Whole, 100, Larger, f(300)),
-        (Follow, 300, SizeSaid::Follow)
+        (Follow, 300, SizeSaid::FollowLargest)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Larger, f(270)),
+        (Follow, 300, SizeSaid::FollowLargest)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Smaller, f(300)),
+        (Follow, 275, SizeSaid::Follow)
     );
     assert_eq!(
         tree_size(Whole, 100, Smaller, f(190)),
@@ -1563,10 +1576,16 @@ fn each_size_change_is_said_and_saved() {
     assert_eq!(
         texts(&said),
         [
-            "Follow my place. Zoom 75 percent.",
+            "Follow my place. 75 percent, smallest.",
             "Zoom 75 percent, the smallest."
         ]
     );
+    // The largest, from the whole tree at the largest size in view.
+    app.cw_tree_size(CwTreeSize::Whole, fit(300, true));
+    clear(&said);
+    app.cw_tree_size(CwTreeSize::Larger, fit(300, true));
+    assert_eq!(texts(&said), ["Follow my place. 300 percent, largest."]);
+    assert_eq!(app.settings().speech.cw.tree_zoom, 300);
     // The rows are unchanged by a size change.
     assert_eq!(rows(&app)[0], "Start. No code yet.");
 }
@@ -1599,10 +1618,10 @@ fn the_windows_opening_names_the_zoom_keys() {
     open(&mut app);
     let t = texts(&said).join(" ");
     assert!(
-        t.contains("Any character: find it. Page Up, Page Down: zoom. End: view."),
+        t.contains("Any character: find it. Page Up, Down: zoom. End: change view."),
         "{t:?}"
     );
-    assert!(!t.contains("Control paddles"), "{t:?}");
+    assert!(!t.contains("While keying"), "{t:?}");
 }
 
 #[test]
@@ -1614,7 +1633,7 @@ fn with_control_paddles_keying_the_opening_says_to_use_page_keys() {
     open(&mut app);
     let t = texts(&said).join(" ");
     assert!(
-        t.contains("End: view. Control paddles: zoom with Page keys."),
+        t.contains("End: change view. While keying, zoom with Page Up, Down."),
         "{t:?}"
     );
 }
@@ -1650,6 +1669,8 @@ fn the_size_lines_lead_within_forty_cells() {
         .collect();
         for id in [
             "cw-tree-size-follow",
+            "cw-tree-size-follow-largest",
+            "cw-tree-size-follow-smallest",
             "cw-tree-size-zoom",
             "cw-tree-size-largest",
             "cw-tree-size-smallest",

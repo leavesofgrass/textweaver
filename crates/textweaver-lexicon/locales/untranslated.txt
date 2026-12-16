@@ -19,6 +19,8 @@ cw-tree-button-zoom-out
 cw-tree-keys-paddle
 cw-tree-keys-zoom
 cw-tree-size-follow
+cw-tree-size-follow-largest
+cw-tree-size-follow-smallest
 cw-tree-size-largest
 cw-tree-size-smallest
 cw-tree-size-whole

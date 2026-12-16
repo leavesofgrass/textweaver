@@ -124,6 +124,10 @@ pub enum SizeSaid {
     Whole,
     /// "Follow my place. Zoom 100 percent."
     Follow,
+    /// Following the place, at the largest zoom.
+    FollowLargest,
+    /// Following the place, at the smallest zoom.
+    FollowSmallest,
     /// "Zoom 125 percent."
     Zoom,
     /// At the largest zoom.
@@ -156,7 +160,17 @@ pub fn tree_size(
         (CwTreeSize::Larger | CwTreeSize::Smaller, Whole) => {
             let from = cw_tree_zoom_step(fit.percent);
             let to = step(from, op == CwTreeSize::Larger);
-            (Follow, to, SizeSaid::Follow)
+            // At a limit, the limit is said too, so a press that leaves
+            // the whole tree is never heard as a size that grew or shrank
+            // when it could not.
+            let said = if op == CwTreeSize::Larger && to == hi {
+                SizeSaid::FollowLargest
+            } else if op == CwTreeSize::Smaller && to == lo {
+                SizeSaid::FollowSmallest
+            } else {
+                SizeSaid::Follow
+            };
+            (Follow, to, said)
         }
         (CwTreeSize::Larger | CwTreeSize::Smaller, Follow) => {
             let to = step(zoom, op == CwTreeSize::Larger);
@@ -383,6 +397,12 @@ impl App {
                 SizeSaid::Whole if fit.fits => app.msg("cw-tree-size-whole"),
                 SizeSaid::Whole => app.msg("cw-tree-size-whole-scrolls"),
                 SizeSaid::Follow => app.msg_args("cw-tree-size-follow", &args!["percent" => zoom]),
+                SizeSaid::FollowLargest => {
+                    app.msg_args("cw-tree-size-follow-largest", &args!["percent" => zoom])
+                }
+                SizeSaid::FollowSmallest => {
+                    app.msg_args("cw-tree-size-follow-smallest", &args!["percent" => zoom])
+                }
                 SizeSaid::Zoom => app.msg_args("cw-tree-size-zoom", &args!["percent" => zoom]),
                 SizeSaid::Largest => {
                     app.msg_args("cw-tree-size-largest", &args!["percent" => zoom])
@@ -406,6 +426,24 @@ impl App {
                 Priority::Assertive,
                 Importance::Result,
             );
+            vec![Effect::Redraw]
+        })
+    }
+
+    /// The frontend's whole-tree drawing found it cannot fit, on opening
+    /// or after a resize: says that it is at the smallest size and
+    /// scrolls, once for each such change, at a size change's importance;
+    /// polite, so the tree's opening is said first. Nothing unless the
+    /// tree is the list shown and its view is the whole tree.
+    pub fn cw_tree_whole_scrolls(&mut self) -> Vec<Effect> {
+        self.entry(|app| {
+            if app.cw_tree_live().is_none()
+                || app.settings.speech.cw.tree_view != CwTreeViewMode::Whole
+            {
+                return Vec::new();
+            }
+            let msg = app.msg("cw-tree-size-whole-scrolls");
+            app.say_kind(&msg, Verbosity::Low, Priority::Polite, Importance::Result);
             vec![Effect::Redraw]
         })
     }
