@@ -41,6 +41,22 @@ pub const COMMANDS: &[ActionId] = &[
 /// them. Ids are stable: a lane changes the words, not the id.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const MESSAGES: &[&str] = &[
+    "catalog-reason-no-network",
+    "catalog-reason-timeout",
+    "catalog-reason-name-not-found",
+    "catalog-reason-refused",
+    "catalog-reason-closed",
+    "catalog-reason-server-fault",
+    "catalog-reason-not-there",
+    "catalog-reason-redirects",
+    "catalog-reason-unreadable",
+    "catalog-reason-too-large",
+    "catalog-reason-stalled",
+    "catalog-reason-not-saved",
+    "catalog-reason-certificate-expired",
+    "catalog-reason-certificate-unknown",
+    "catalog-reason-certificate-host",
+    "catalog-reason-other",
     "catalog-no-server",
     "catalog-servers-empty-hint",
     "catalog-signed-in",
@@ -53,6 +69,7 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-address-bad",
     "catalog-address-missing",
     "catalog-secret-address-kept",
+    "catalog-keep-password-ask",
     "catalog-plain-http-ask",
     "position-sync-plain-http-ask",
     "catalog-private-link-ask",
@@ -69,11 +86,18 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-imported",
     "catalog-import-bad",
     "catalog-loading",
+    "catalog-offline",
+    "catalog-stopped",
     "catalog-sign-in-refused",
     "catalog-unreachable",
     "catalog-not-a-catalog",
+    "catalog-not-a-catalog-other",
     "catalog-certificate-bad",
     "catalog-wait-asked",
+    "catalog-redirect-refused",
+    "catalog-library-sign-in",
+    "catalog-digest-unsupported",
+    "catalog-other-host-sign-in",
     "catalog-level-entered",
     "catalog-level-empty",
     "catalog-more-loading",
@@ -90,30 +114,46 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-book-borrow",
     "catalog-book-buy",
     "catalog-unreadable-format-ask",
+    "catalog-comic-pages",
     "catalog-download-started",
     "catalog-download-progress",
     "catalog-download-done",
     "catalog-download-failed",
     "catalog-download-too-large",
+    "catalog-download-large-ask",
+    "catalog-plain-download-ask",
     "catalog-download-not-a-book",
+    "catalog-download-mismatch-ask",
     "catalog-download-queued",
     "catalog-downloads-empty",
+    "catalog-downloads-waiting",
+    "catalog-download-cancel-ask",
+    "catalog-download-running-ask",
     "catalog-download-newer",
     "catalog-download-exists",
     "catalog-check-ask",
+    "catalog-check-first",
     "catalog-new-books",
     "catalog-new-books-none",
+    "catalog-shelves-changed",
     "catalog-check-needs-password",
+    "catalog-check-stopped",
+    "catalog-check-unavailable",
+    "position-sync-signed-in",
     "position-sync-sent",
     "position-sync-up-to-date",
     "position-sync-ahead-ask",
     "position-sync-behind-ask",
     "position-sync-moved",
+    "position-sync-not-found",
+    "position-sync-offer-dropped",
     "position-sync-none",
     "position-sync-off",
     "position-sync-no-server",
     "position-sync-failed",
+    "position-sync-unreachable",
     "position-sync-refused",
+    "position-sync-no-fingerprint",
     "position-sync-pending",
     "position-sync-book-set",
     "position-sync-book-none",
@@ -195,11 +235,29 @@ mod tests {
     use crate::command::Command;
 
     #[test]
-    fn every_catalog_command_is_pending_until_registered_and_in_the_menu() {
+    fn every_catalog_command_is_pending_until_registered() {
         for action in COMMANDS {
             assert!(crate::menu::PENDING.contains(action), "{action:?}");
         }
         assert_eq!(COMMANDS.len(), 17);
+    }
+
+    /// A message that says why a request failed takes one of textweaver's
+    /// own fixed sentences, never a library's words or an address.
+    #[test]
+    fn failures_take_a_fixed_reason_and_echo_no_address() {
+        let en = textweaver_lexicon::i18n::Catalog::english();
+        for id in MESSAGES {
+            let vars = en.variables(id);
+            assert!(
+                !vars.iter().any(|v| v == "error" || v == "address"),
+                "{id}: {vars:?}"
+            );
+            if id.starts_with("catalog-reason-") {
+                assert!(vars.is_empty(), "{id}: {vars:?}");
+                assert!(en.tr(id).ends_with('.'), "{id}");
+            }
+        }
     }
 
     #[test]
@@ -227,7 +285,7 @@ mod tests {
             } else if cfg!(feature = "catalogs") {
                 "Book catalogs are not built yet"
             } else {
-                "Catalogs are not in this version"
+                "Book catalogs are not in this version"
             };
             assert!(said.contains(expected), "{action:?}: {said}");
         }

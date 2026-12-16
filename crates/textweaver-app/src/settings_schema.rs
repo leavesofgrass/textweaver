@@ -2231,8 +2231,8 @@ pub const INFO: &[Info] = &[
     ),
     choice(
         "catalogs.sync_ahead",
-        "When another place is further on",
-        "What happens when another device read further more recently. Ask, always go there, or never go.",
+        "When another device is further on",
+        "What happens when another device's newer place is further on than yours. Ask, always go there, or never go.",
         &[
             ("ask", "ask"),
             ("always", "always go there"),
@@ -2241,7 +2241,7 @@ pub const INFO: &[Info] = &[
     ),
     choice(
         "catalogs.sync_behind",
-        "When another place is behind",
+        "When another device is behind",
         "What happens when another device's newer place is behind yours. Stay quietly, or ask.",
         &[("ignore", "stay quietly"), ("ask", "ask")],
     ),

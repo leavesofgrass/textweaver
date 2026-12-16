@@ -689,7 +689,7 @@ actions! {
         "Add a book catalog or position sync server in one form: its name, address, user name and password",
         gui [], term [], shared [];
     CatalogAddKnown = "catalog_add_known", File,
-        "Add a known catalog from a short list of free public libraries, with its address filled in",
+        "Add a known catalog from a short list of free book sites, with its address filled in",
         gui [], term [], shared [];
     CatalogEdit = "catalog_edit", File,
         "Edit a saved server in the same form, filled in: the open one, or one chosen from a list",

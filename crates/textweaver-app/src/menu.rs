@@ -2144,6 +2144,24 @@ mod tests {
         }
     }
 
+    /// Tools, Catalogs holds every catalog and position sync command once.
+    #[test]
+    fn the_catalogs_submenu_holds_every_catalog_command() {
+        let in_menu: Vec<ActionId> = MenuId::Catalogs
+            .entries()
+            .iter()
+            .filter_map(|e| match e {
+                Do(a) => Some(*a),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(in_menu.len(), crate::catalogs::COMMANDS.len());
+        for action in crate::catalogs::COMMANDS {
+            assert!(in_menu.contains(action), "{action:?}");
+        }
+        assert!(MenuId::Tools.entries().contains(&Sub(MenuId::Catalogs)));
+    }
+
     /// Each menu stays short enough to hear through (about 20 items).
     #[test]
     fn menus_stay_short() {
