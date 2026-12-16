@@ -1,0 +1,41 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:dc="http://purl.org/dc/terms/">
+  <id>calibre:catalog</id>
+  <title>calibre Library</title>
+  <author>
+    <name>calibre</name>
+    <uri>https://calibre.example</uri>
+  </author>
+  <updated>2026-12-01T18:22:05+00:00</updated>
+  <link href="/opds" rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <link href="/opds" rel="self" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <link href="/opds/search" rel="search" title="Search" type="application/opensearchdescription+xml"/>
+  <entry>
+    <title>By Newest</title>
+    <id>calibre:newest</id>
+    <updated>2026-12-01T18:22:05+00:00</updated>
+    <content type="text">Books sorted by date</content>
+    <link href="/opds/navcatalog/4f6e6577657374" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  </entry>
+  <entry>
+    <title>By Title</title>
+    <id>calibre:title</id>
+    <updated>2026-12-01T18:22:05+00:00</updated>
+    <content type="text">Books sorted by title</content>
+    <link href="/opds/navcatalog/4f7469746c65" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  </entry>
+  <entry>
+    <title>Authors</title>
+    <id>calibre:authors</id>
+    <updated>2026-12-01T18:22:05+00:00</updated>
+    <content type="text">26 authors</content>
+    <link href="/opds/navcatalog/4e617574686f7273" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  </entry>
+  <entry>
+    <title>Series</title>
+    <id>calibre:series</id>
+    <updated>2026-12-01T18:22:05+00:00</updated>
+    <content type="text">4 series</content>
+    <link href="/opds/navcatalog/4e736572696573" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  </entry>
+</feed>

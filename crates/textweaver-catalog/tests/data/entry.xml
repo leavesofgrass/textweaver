@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<entry xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:schema="http://schema.org/" xmlns:calibre="http://calibre.kovidgoyal.net/2009/metadata">
+  <id>urn:entry:whitman</id>
+  <title>Leaves of Grass</title>
+  <author><name>Walt Whitman</name></author>
+  <contributor><name>Fay Example</name></contributor>
+  <dc:language>en</dc:language>
+  <dc:issued>1855</dc:issued>
+  <dc:publisher>An Example Press</dc:publisher>
+  <calibre:series>Collected Poems</calibre:series>
+  <calibre:series_index>1</calibre:series_index>
+  <schema:accessMode>textual</schema:accessMode>
+  <schema:accessModeSufficient>textual</schema:accessModeSufficient>
+  <schema:accessibilityFeature>tableOfContents</schema:accessibilityFeature>
+  <schema:accessibilityFeature>printPageNumbers</schema:accessibilityFeature>
+  <schema:accessibilityHazard>noFlashingHazard, noMotionSimulationHazard, noSoundHazard</schema:accessibilityHazard>
+  <schema:accessibilitySummary>Fully navigable by headings.</schema:accessibilitySummary>
+  <summary>Poems.</summary>
+  <link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/whitman.epub"/>
+  <link rel="alternate" type="text/html" href="/whitman.html"/>
+</entry>

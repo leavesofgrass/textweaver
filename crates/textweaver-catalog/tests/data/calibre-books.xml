@@ -1,0 +1,43 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:dc="http://purl.org/dc/terms/">
+  <id>calibre:navcatalog:4f6e6577657374</id>
+  <title>calibre Library: By Newest</title>
+  <updated>2026-12-01T18:22:05+00:00</updated>
+  <link href="/opds" rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <link href="/opds" rel="up" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+  <link href="/opds/navcatalog/4f6e6577657374?offset=2" rel="next" title="Next" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  <link href="/opds/search" rel="search" title="Search" type="application/opensearchdescription+xml"/>
+  <entry>
+    <title>Moby-Dick</title>
+    <author>
+      <name>Herman Melville</name>
+    </author>
+    <id>urn:uuid:9f1a3c2e-1111-4a6b-8c1d-000000000001</id>
+    <updated>2026-11-30T10:00:00+00:00</updated>
+    <published>1851-10-18T00:00:00+00:00</published>
+    <dc:language>en</dc:language>
+    <link type="application/epub+zip" href="/get/epub/12/Calibre_Library" rel="http://opds-spec.org/acquisition" length="845221"/>
+    <link type="application/x-mobipocket-ebook" href="/get/mobi/12/Calibre_Library" rel="http://opds-spec.org/acquisition" length="912004"/>
+    <link type="image/jpeg" href="/get/cover/12/Calibre_Library" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/12/Calibre_Library" rel="http://opds-spec.org/thumbnail"/>
+    <content type="xhtml">
+      <div xmlns="http://www.w3.org/1999/xhtml">
+        <div>TAGS: Sea stories, Whaling<br/>SERIES: [1] of Sea Tales</div>
+        <p class="description">The voyage of the <b>Pequod</b> &amp; its captain.</p>
+      </div>
+    </content>
+  </entry>
+  <entry>
+    <title>Emma</title>
+    <author>
+      <name>Jane Austen</name>
+    </author>
+    <id>urn:uuid:9f1a3c2e-1111-4a6b-8c1d-000000000002</id>
+    <updated>2026-11-29T10:00:00+00:00</updated>
+    <link type="application/pdf" href="/get/pdf/7/Calibre_Library" rel="http://opds-spec.org/acquisition" length="1544000"/>
+    <link type="application/epub+zip" href="/get/epub/7/Calibre_Library" rel="http://opds-spec.org/acquisition" length="402220"/>
+    <content type="xhtml">
+      <div xmlns="http://www.w3.org/1999/xhtml"><p>A comedy of manners.</p></div>
+    </content>
+  </entry>
+</feed>

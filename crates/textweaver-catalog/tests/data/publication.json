@@ -1,0 +1,11 @@
+{
+  "metadata": {
+    "title": "Pride and Prejudice",
+    "author": "Jane Austen",
+    "identifier": "urn:isbn:0000000000"
+  },
+  "links": [
+    { "rel": "self", "href": "/publications/pp.json", "type": "application/opds-publication+json" },
+    { "rel": "http://opds-spec.org/acquisition/open-access", "href": "/publications/pp.epub", "type": "application/epub+zip" }
+  ]
+}

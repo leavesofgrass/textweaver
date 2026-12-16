@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xml:lang="en">
+  <id>https://library.example/ebooks/2701.opds</id>
+  <updated>2026-12-16T09:00:00Z</updated>
+  <title>Moby Dick; Or, The Whale by Herman Melville</title>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog" href="/ebooks/2701.opds"/>
+  <link rel="start" type="application/atom+xml;profile=opds-catalog" href="/ebooks.opds/"/>
+  <entry>
+    <updated>2026-12-16T09:00:00Z</updated>
+    <title>Moby Dick; Or, The Whale</title>
+    <content type="xhtml">
+      <div xmlns="http://www.w3.org/1999/xhtml">
+        <p>This edition had all images removed.</p>
+        <p>Title: Moby Dick; Or, The Whale</p>
+      </div>
+    </content>
+    <id>urn:library:2701</id>
+    <published>2001-07-01T00:00:00+00:00</published>
+    <rights>Public domain in the USA.</rights>
+    <author>
+      <name>Melville, Herman</name>
+    </author>
+    <category scheme="http://purl.org/dc/terms/LCSH" term="Whaling -- Fiction"/>
+    <category scheme="http://purl.org/dc/terms/LCSH" term="Sea stories"/>
+    <dcterms:language>en</dcterms:language>
+    <link type="application/epub+zip" rel="http://opds-spec.org/acquisition" title="EPUB3 (E-readers incl. Send-to-Kindle)" href="/ebooks/2701.epub3.images" length="1192456"/>
+    <link type="application/epub+zip" rel="http://opds-spec.org/acquisition" title="EPUB (older E-readers)" href="/ebooks/2701.epub.images" length="1201112"/>
+    <link type="application/x-mobipocket-ebook" rel="http://opds-spec.org/acquisition" title="Kindle" href="/ebooks/2701.kf8.images" length="1820021"/>
+    <link type="text/html" rel="http://opds-spec.org/acquisition" title="HTML" href="/ebooks/2701.html.images"/>
+    <link type="text/plain" rel="http://opds-spec.org/acquisition" title="Plain text" href="/ebooks/2701.txt.utf-8"/>
+    <link type="text/html" rel="alternate" title="Web page" href="https://library.example/ebooks/2701"/>
+    <link type="image/jpeg" rel="http://opds-spec.org/image" href="/cache/epub/2701/pg2701.cover.medium.jpg"/>
+    <link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:image/png;base64,iVBORw0KGgo="/>
+  </entry>
+</feed>

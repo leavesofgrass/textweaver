@@ -1,0 +1,7 @@
+{
+  "id": "https://library.example/auth",
+  "title": "Example Public Library",
+  "authentication": [
+    { "type": "http://opds-spec.org/auth/oauth/implicit", "links": [ { "rel": "authenticate", "href": "https://library.example/oauth" } ] }
+  ]
+}

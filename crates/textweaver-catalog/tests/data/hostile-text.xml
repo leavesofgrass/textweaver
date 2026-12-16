@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:hostile:text</id>
+  <title>Hidden&#x200B; &#x202E;txt.exe&#x202C; marks&#xAD;</title>
+  <entry>
+    <id>urn:hostile:text:1</id>
+    <title>Tab&#x9;and line&#xA;&#xD;break and tags&#xE0041;&#xE0042; and joiner&#x2060;s</title>
+    <author><name>Ada&#x9;&#x9;Example&#xFEFF;</name></author>
+    <summary type="html">&lt;script&gt;alert("x")&lt;/script&gt;&lt;p&gt;Safe &amp;amp; sound.&lt;/p&gt;</summary>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/a.epub"/>
+  </entry>
+  <entry>
+    <id>urn:hostile:text:2</id>
+    <title>ספר הדקדוק (מהדורה 2)</title>
+    <author><name>מחבר לדוגמה</name></author>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/b.epub"/>
+  </entry>
+  <entry>
+    <id>urn:hostile:text:3</id>
+    <title>A very long title that goes on and on, far past what a row can carry on one Braille line or even several of them, so that the row must cut it at a word and keep the whole of it for Details only</title>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/c.epub"/>
+  </entry>
+</feed>

@@ -27,6 +27,16 @@ pub mod opds2;
 /// link, filled with the reader's words, percent-encoded.
 pub mod search;
 
+pub use model::{
+    Accessibility, AccessibilityFacts, Acquisition, BookState, CatalogError, CatalogKind, Context,
+    Entry, EntryKind, Facet, FacetGroup, Format, Link, Local, MARKUP_INPUT_MAX, MAX_DEPTH,
+    MAX_PAGE_BYTES, MAX_ROWS, MAX_STACKED_MARKS, MIN_KEY_CHARS, MediaType, NotCatalog, Page,
+    Paging, Price, Protection, ROW_TITLE_MAX, Rel, RowWords, SUMMARY_MAX, SecretLink, SecretPrefix,
+    Series, TEXT_MAX, clean_text, date_seconds, is_invisible, isolate, parse_page, sniff,
+    strip_markup,
+};
+pub use search::{FillError, SearchTarget, SearchTemplate, TemplateStyle, parse_description};
+
 /// KOSync's wire forms: the sign-in headers and key, the place sent and
 /// the place received, read within the limits a hostile server is held to.
 pub mod kosync;

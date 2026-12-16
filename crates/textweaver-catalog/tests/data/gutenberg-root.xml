@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:relevance="http://a9.com/-/opensearch/extensions/relevance/1.0/" xml:lang="en">
+  <id>https://library.example/ebooks.opds/</id>
+  <updated>2026-12-16T09:00:00Z</updated>
+  <title>Free ebooks since 1971.</title>
+  <subtitle>Free ebooks since 1971.</subtitle>
+  <author><name>A Free Library</name><uri>https://library.example</uri></author>
+  <icon>https://library.example/gutenberg/favicon.ico</icon>
+  <link rel="search" type="application/opensearchdescription+xml" title="Search the catalog" href="https://library.example/catalog/osd-books.xml"/>
+  <link rel="self" title="This page" type="application/atom+xml;profile=opds-catalog" href="/ebooks.opds/"/>
+  <link rel="alternate" type="text/html" title="HTML version of this page" href="https://library.example/ebooks/"/>
+  <link rel="start" title="Start Page" type="application/atom+xml;profile=opds-catalog" href="/ebooks.opds/"/>
+  <opensearch:itemsPerPage>25</opensearch:itemsPerPage>
+  <opensearch:startIndex>1</opensearch:startIndex>
+  <entry>
+    <updated>2026-12-16T09:00:00Z</updated>
+    <title>Popular</title>
+    <content type="text">Our most popular books.</content>
+    <id>https://library.example/ebooks/search.opds/?sort_order=downloads</id>
+    <link type="application/atom+xml;profile=opds-catalog" href="/ebooks/search.opds/?sort_order=downloads"/>
+    <link type="image/png" rel="http://opds-spec.org/image/thumbnail" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="/>
+  </entry>
+  <entry>
+    <updated>2026-12-16T09:00:00Z</updated>
+    <title>Latest</title>
+    <content type="text">Our latest releases.</content>
+    <id>https://library.example/ebooks/search.opds/?sort_order=release_date</id>
+    <link type="application/atom+xml;profile=opds-catalog" href="/ebooks/search.opds/?sort_order=release_date"/>
+  </entry>
+  <entry>
+    <updated>2026-12-16T09:00:00Z</updated>
+    <title>Random</title>
+    <content type="text">Random books.</content>
+    <id>https://library.example/ebooks/search.opds/?sort_order=random</id>
+    <link type="application/atom+xml;profile=opds-catalog" href="/ebooks/search.opds/?sort_order=random"/>
+  </entry>
+</feed>
