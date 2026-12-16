@@ -59,6 +59,10 @@ const HTTP_ALLOWED: &[(&str, &str)] = &[
         "textweaver-formats/src/web.rs",
         "opening a web page the reader asked for: a document, not a component",
     ),
+    (
+        "textweaver-app/src/catalog_http/net.rs",
+        "book catalogs and position sync: pages, places and books the reader chose, not components",
+    ),
 ];
 
 /// The only files that call the shared downloader or install from a
