@@ -650,13 +650,31 @@ With keying on, the tree takes everything you key, before anything else can: not
 
 ### Walk by clicking
 
-In the graphical app the tree is a dialog with the six rows, a line saying what the drawing shows ("Dotted line: dit. Solid line: dah."), the drawing, and Close. The terminal app shows the rows only.
+In the graphical app the tree is a dialog that fills the window, with the six rows, a line saying what the drawing shows ("Dotted line: dit. Solid line: dah."), the drawing, then the buttons Zoom in, Zoom out, the view button, and Close. In a window at least 900 pixels wide (at the standard text size) the rows and that line sit in a column beside the drawing; in a narrower one they sit above it. The focus order is the same in both. The terminal app shows the rows only.
 
 - **In the rows,** a single click puts the focus on a row, and a double click acts like Enter.
-- **In the drawing,** a single click on a place moves the tree there. The drawing shows the start at the left and each place one column to the right of its parent, a dit child above a dah child. Dit lines are dotted and thin, dah lines solid and half again as wide, both in the text color: no meaning is carried by a color. A place with a character draws it in a circle, an empty place is a small circle, and the start is a square. The current place is filled solid, with one ring around it; the place last keyed has two rings. The mouse wheel scrolls the drawing up and down.
+- **In the drawing,** a single click on a place moves the tree there. The drawing shows the start at the left and each place one column to the right of its parent, a dit child above a dah child. Dit lines are dotted and thin, dah lines solid and half again as wide, both in the text color: no meaning is carried by a color. A place with a character draws it in a circle, an empty place is a small circle, and the start is a square. The current place is filled solid, with one ring around it; the place last keyed has two rings. The mouse wheel scrolls the drawing up and down, and with Shift, across.
 - **Keys in the drawing** are Up or the left bracket for dit, Down or the right bracket for dah, Left or Backspace for back, Home for the start, Enter or Space to say the place, any other character to find it, and Escape to close.
 
 The rows do everything the drawing does, so the drawing is for sighted use and for pointing; you need neither the drawing nor the mouse.
+
+### The drawing's size and view
+
+The drawing has two views, set by **Code tree view** (`tree_view`):
+
+- **The whole tree** (the default) makes the circles as large as they can be with every place in view. When even the smallest size, 24 pixels at the standard text size, does not fit, the drawing stays at that size and scrolls with the place, and textweaver says "Whole tree, smallest size. It scrolls." It says so when the tree opens that way and again each time a resize makes it so, once each time.
+- **Follow my place** draws at **Code tree zoom** (`tree_zoom`), 75 to 300 percent in steps of 25, and scrolls to keep the place and the levels after it in view.
+
+In the graphical app these keys size the drawing from anywhere in the dialog: the rows, the drawing and the buttons.
+
+- **Page Up and Page Down** zoom in and out by one step. From the whole tree, the first step starts at the size nearest the one in view and switches to following your place: "Follow my place. Zoom 125 percent." At a limit the limit is said, as in "Zoom 300 percent, the largest." or, leaving the whole tree, "Follow my place. 300 percent, largest."
+- **End** switches between the whole tree and following your place, keeping the zoom.
+- **The app's text size keys** do the same as Page Up and Page Down, and the reset key shows the whole tree. They size the text again once the tree is closed.
+- **Control with the mouse wheel** zooms the drawing.
+
+So in the graphical app's rows, Page Up, Page Down and End size the drawing and no longer move among the rows; the terminal app keeps them as list keys. Every change is said and saved in the settings. While keying with Control keys as your paddles, use Page Up and Page Down to zoom, since a Control key keys an element first; the tree's opening says so.
+
+**Code tree direction** (`tree_direction`) sets which way the drawing runs: **left to right**, with the start at the left; **top down**, with the start at the top, dit to the left and dah to the right, as printed charts draw it; or **automatic** (the default), the way that gives the larger circles in the room the drawing has. The keys and what a screen reader hears are the same either way.
 
 ### What a screen reader hears in the graphical app
 
