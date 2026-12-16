@@ -313,6 +313,37 @@ mod tests {
             }
         }
         assert!(partial_md5(&mut Broken).is_err());
+
+        // A source that fails from its third sample on: an error, never a
+        // digest of the samples before it.
+        struct FailsLater(Cursor<Vec<u8>>);
+        impl Read for FailsLater {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                if self.0.position() >= OFFSETS[2] {
+                    return Err(io::Error::other("unreadable"));
+                }
+                self.0.read(buf)
+            }
+        }
+        impl Seek for FailsLater {
+            fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+                self.0.seek(to)
+            }
+        }
+        assert!(partial_md5(&mut FailsLater(Cursor::new(pattern(200_000)))).is_err());
+    }
+
+    #[test]
+    fn every_size_differs_from_the_wrong_variant() {
+        let v = vectors();
+        for case in v["synthetic"].as_array().unwrap() {
+            let size = usize::try_from(case["size"].as_u64().unwrap()).unwrap();
+            let data = pattern(size);
+            let ours = partial_md5(&mut Cursor::new(data.clone()))
+                .unwrap()
+                .to_hex();
+            assert_ne!(ours, wrong_variant(&data), "size {size}");
+        }
     }
 
     #[test]

@@ -29,6 +29,10 @@ pub const FRACTION_PREFIX: &str = "tw:";
 /// Most bytes of a position string taken from a server (R6).
 pub const MAX_PROGRESS_BYTES: usize = 4_096;
 
+/// Most chapters taken from one book's table: 100,000, far past any real
+/// book; entries beyond it are not used.
+pub const MAX_CHAPTERS: usize = 100_000;
+
 /// A share of a book, from 0 to 1, kept in ten-thousandths: the protocol's
 /// `percentage`, cut (never rounded up) to four decimals as KOReader cuts
 /// it, so a place is never reported further on than it is.
@@ -124,19 +128,27 @@ pub struct Chapters {
 }
 
 impl Chapters {
-    /// The table, made safe to use: entries past `itemrefs` or repeated
-    /// are dropped, starts are cut to `text_len`, and the entries are put
-    /// in order of their start.
+    /// The table, made safe to use: only the first [`MAX_CHAPTERS`]
+    /// entries are taken; entries past `itemrefs` are dropped, and of a
+    /// repeated itemref the first is kept; starts are cut to `text_len`,
+    /// and the entries are put in order of their start. In n log n time,
+    /// since a book's package file can list any number of entries.
     pub fn new(starts: Vec<ChapterStart>, itemrefs: usize, text_len: usize) -> Chapters {
-        let mut kept: Vec<ChapterStart> = Vec::with_capacity(starts.len());
-        for s in starts {
-            if s.itemref < itemrefs && !kept.iter().any(|k| k.itemref == s.itemref) {
-                kept.push(ChapterStart {
-                    itemref: s.itemref,
-                    start: s.start.min(text_len),
-                });
-            }
-        }
+        // (itemref, place in the input, start): sorting by the first two
+        // keeps the first of each repeated itemref in front.
+        let mut kept: Vec<(usize, usize, usize)> = starts
+            .into_iter()
+            .take(MAX_CHAPTERS)
+            .enumerate()
+            .filter(|(_, s)| s.itemref < itemrefs)
+            .map(|(i, s)| (s.itemref, i, s.start.min(text_len)))
+            .collect();
+        kept.sort_unstable();
+        kept.dedup_by_key(|k| k.0);
+        let mut kept: Vec<ChapterStart> = kept
+            .into_iter()
+            .map(|(itemref, _, start)| ChapterStart { itemref, start })
+            .collect();
         kept.sort_by_key(|s| (s.start, s.itemref));
         Chapters {
             starts: kept,
@@ -261,13 +273,11 @@ fn chapter_number(t: &str) -> Option<u32> {
         }
         None => rest,
     };
-    let rest = rest.strip_prefix("DocFragment[")?;
-    let close = rest.find(']')?;
-    let digits = &rest[..close];
+    // No index arithmetic on the server's text: split at the bracket.
+    let (digits, after) = rest.strip_prefix("DocFragment[")?.split_once(']')?;
     if digits.is_empty() || digits.len() > 9 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let after = &rest[close + 1..];
     if !(after.is_empty() || after.starts_with('/') || after.starts_with('.')) {
         return None;
     }
@@ -441,7 +451,10 @@ impl Landing {
 }
 
 /// Which way places travel with a server (R6; the server's
-/// `sync_direction`).
+/// `sync_direction`). [`decide`] applies it; nothing else here does. The
+/// app must not send to a server whose direction does not
+/// [`send`](Direction::sends), and must act on a received place only
+/// through [`decide`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {
     /// Send this device's place and take the others'.
@@ -685,6 +698,37 @@ mod tests {
     }
 
     #[test]
+    fn a_huge_table_is_built_quickly_and_capped() {
+        // 300,000 entries, every itemref twice, in reverse: quadratic
+        // work would take minutes.
+        let n = 150_000;
+        let starts: Vec<ChapterStart> = (0..n)
+            .rev()
+            .flat_map(|i| {
+                [
+                    ChapterStart {
+                        itemref: i,
+                        start: i * 10,
+                    },
+                    ChapterStart {
+                        itemref: i,
+                        start: 5,
+                    },
+                ]
+            })
+            .collect();
+        let began = std::time::Instant::now();
+        let c = Chapters::new(starts, n, n * 10);
+        assert!(began.elapsed() < std::time::Duration::from_secs(5));
+        // The first MAX_CHAPTERS entries are 50,000 itemrefs, each twice;
+        // the first of each pair is kept.
+        assert_eq!(c.starts.len(), MAX_CHAPTERS / 2);
+        let top = u32::try_from(n).unwrap();
+        assert_eq!(c.range(top), Some(1_499_990..1_500_000));
+        assert_eq!(c.range(1), None, "past the cap");
+    }
+
+    #[test]
     fn fractions_are_cut_to_four_decimals() {
         assert_eq!(Fraction::from_share(4_231, 10_000), f(4_231));
         assert_eq!(Fraction::from_share(1, 3), f(3_333));
@@ -777,6 +821,19 @@ mod tests {
             "tw:.",
             "TW:0.5",
             "0.4231",
+            // Non-ASCII in every part of the forms.
+            "/body/DocFragment[\u{e9}]/body",
+            "/body/DocFragment[9\u{e9}]/body",
+            "/body/DocFragment[\u{1f600}9]/body",
+            "/body/DocFragment[9]\u{20ac}",
+            "/b\u{f6}dy/DocFragment[9]",
+            "/body/DocFr\u{e4}gment[9]",
+            "/body[\u{2160}]/DocFragment[9]",
+            "\u{661}\u{662}",
+            "1\u{e9}",
+            "tw:0.\u{e9}",
+            "tw:\u{20ac}",
+            "tw\u{ff1a}0.5",
         ] {
             assert_eq!(parse_progress(s), Progress::Unknown, "{s:?}");
         }
@@ -1088,6 +1145,98 @@ mod tests {
             decide(&here(9, 4_200), &offer(4, 0, None), ask),
             Decision::Ask(Way::Behind)
         );
+    }
+
+    /// A small fixed generator (xorshift), so the strings below are the
+    /// same on every run and need no new dependency.
+    struct Gen(u64);
+
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        /// A string of pieces that look like a position, with non-ASCII,
+        /// control and hidden characters in any place.
+        fn progress(&mut self) -> String {
+            const PIECES: &[&str] = &[
+                "/body",
+                "/body[1]",
+                "/DocFragment[",
+                "DocFragment[",
+                "]",
+                "[1]",
+                "/",
+                ".",
+                "0",
+                "1",
+                "9",
+                "42",
+                "99999999999",
+                "tw:",
+                "0.",
+                "4231",
+                "text()",
+                "-",
+                "+",
+                " ",
+                "\u{e9}",
+                "\u{20ac}",
+                "\u{1f600}",
+                "\u{202e}",
+                "\u{ad}",
+                "\u{0}",
+                "\n",
+                "]\u{e9}",
+                "[\u{e9}",
+                "\u{e9}]",
+            ];
+            let mut s = String::new();
+            for _ in 0..self.below(12) {
+                s.push_str(PIECES[self.below(PIECES.len())]);
+            }
+            s
+        }
+    }
+
+    #[test]
+    fn no_position_string_makes_the_rules_panic() {
+        let c = book();
+        let empty = Chapters::default();
+        let books = [
+            Book::Chapters(&c),
+            Book::Chapters(&empty),
+            Book::Pages { count: 40 },
+            Book::Pages { count: 0 },
+            Book::Text { len: 0 },
+            Book::Text { len: 1_000 },
+        ];
+        for seed in [1_u64, 7, 42, 2_026, 0x9e37_79b9_7f4a_7c15] {
+            let mut g = Gen(seed);
+            for _ in 0..3_000 {
+                let s = g.progress();
+                let fraction = Fraction::from_f64(g.below(10_002) as f64 / 10_000.0);
+                let _ = parse_progress(&s);
+                for book in books {
+                    let landing = land(&s, fraction, book);
+                    if let Landing::Chapter { number, place, .. } = landing {
+                        let Book::Chapters(ch) = book else {
+                            panic!("a chapter in a book without chapters");
+                        };
+                        assert!(ch.range(number).is_some_and(|r| r.start <= place));
+                        assert!(place <= ch.text_len());
+                    }
+                    let _ = landing.spot(book);
+                }
+            }
+        }
     }
 
     #[test]
