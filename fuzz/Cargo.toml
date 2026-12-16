@@ -56,6 +56,9 @@ textweaver-qr = { path = "../crates/textweaver-qr" }
 textweaver-app = { path = "../crates/textweaver-app", default-features = false, optional = true }
 # Beta 6: the update check's release list and checksum files.
 textweaver-components = { path = "../crates/textweaver-components" }
+# Beta 7: catalog pages of both kinds, search descriptions, and the text
+# cleaner every server string goes through. No network crate.
+textweaver-catalog = { path = "../crates/textweaver-catalog" }
 
 [features]
 # The targets that link the app (`dib`): `--features app`.
@@ -353,6 +356,30 @@ bench = false
 [[bin]]
 name = "qr"
 path = "fuzz_targets/qr.rs"
+test = false
+doc = false
+bench = false
+
+# Beta 7: reading position sync. A sync server's answers to a fetch and a
+# send, and position strings from other devices.
+
+[[bin]]
+name = "kosync_fetch"
+path = "fuzz_targets/kosync_fetch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kosync_send"
+path = "fuzz_targets/kosync_send.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "position"
+path = "fuzz_targets/position.rs"
 test = false
 doc = false
 bench = false
