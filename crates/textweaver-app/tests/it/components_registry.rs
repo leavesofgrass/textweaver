@@ -110,7 +110,20 @@ fn every_download_goes_through_a_registered_component() {
     ];
     let mut bad = Vec::new();
     for (file, text) in sources() {
-        let uses_http = text.contains("ureq::") || text.contains("use ureq");
+        // The crate named in code: a path (`ureq::`), a `use`, an
+        // `extern crate`, or a rename (`use ::ureq as h`). Its name in a
+        // string, such as a log target, does not count.
+        let uses_http = text.match_indices("ureq").any(|(i, _)| {
+            let before = &text[..i];
+            let after = &text[i + 4..];
+            let ident = |c: char| c.is_alphanumeric() || c == '_';
+            !before.ends_with(ident)
+                && !after.starts_with(ident)
+                && (after.starts_with("::")
+                    || before.ends_with("use ")
+                    || before.ends_with("::")
+                    || before.ends_with("crate "))
+        });
         if uses_http && !HTTP_ALLOWED.iter().any(|(f, _)| *f == file) {
             bad.push(format!(
                 "{file} uses ureq; downloads go through textweaver-components"
