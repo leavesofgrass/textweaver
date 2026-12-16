@@ -38,6 +38,20 @@
 //! does not change, and the decoder is given unweighted times
 //! ([`ToneEdge::decode_ms`]).
 //!
+//! **Dah length** ([`KeyerOptions::dah_units`]): how long a timed dah
+//! sounds, in units, 2.5 to 4.0; 3 is standard. The silence after it
+//! stays one unit, and weighting still adds on top. The decoder is given
+//! every timed dah as three units, as it is given unweighted times, so
+//! what is decoded does not change. A dah keyed by hand is as long as the
+//! hand makes it.
+//!
+//! **Decoder time** ([`Keyer::decoder_clock_ms`]): the time a decoder is
+//! given is the caller's time less what the keyer added that a decoder
+//! must not hear: each timed dah's length past three units (or plus what
+//! it falls short), for every edge and for the decoder's clock,
+//! hand-keyed edges included. It never goes back. With the defaults it
+//! is the caller's time.
+//!
 //! Time is a virtual clock in milliseconds, given with every call, so the
 //! keyer is tested without waiting and driven by a real clock in the app:
 //! [`Keyer::next_deadline`] says when it next needs [`Keyer::advance`].
@@ -67,6 +81,13 @@ const MAX_UNIT_MS: f64 = 240.0;
 
 /// The lightest and heaviest weighting, in percent.
 const WEIGHT_RANGE: (u8, u8) = (25, 75);
+
+/// The shortest and longest timed dah, in units.
+pub const DAH_UNITS_RANGE: (f64, f64) = (2.5, 4.0);
+
+/// A standard dah, in units: the dah length by default, and what a
+/// decoder is given for every timed dah.
+pub const STANDARD_DAH_UNITS: f64 = 3.0;
 
 /// A contact of a key or paddle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,7 +134,8 @@ impl Element {
         }
     }
 
-    /// The element's tone, in units, unweighted.
+    /// The element's tone, in units, unweighted, with a standard dah:
+    /// what a decoder is given.
     fn units(self) -> f64 {
         match self {
             Element::Dit => 1.0,
@@ -178,6 +200,10 @@ pub struct KeyerOptions {
     /// Weighting, in percent: the share of a dit and its silence that
     /// is tone. 50 is standard. 25 to 75.
     pub weight: u8,
+    /// How long a timed dah sounds, in units: 2.5 to 4.0, 3 (standard)
+    /// by default. A dah keyed by hand, a bug's or a straight key's, is
+    /// as long as the hand makes it.
+    pub dah_units: f64,
 }
 
 impl Default for KeyerOptions {
@@ -188,6 +214,7 @@ impl Default for KeyerOptions {
             dit_memory: true,
             dah_memory: true,
             weight: 50,
+            dah_units: STANDARD_DAH_UNITS,
         }
     }
 }
@@ -215,7 +242,8 @@ impl KeyerOptions {
 
     /// These options with every field made safe to run on: a unit that is
     /// not a positive number becomes 60 ms, any other is kept within 20 to
-    /// 240 ms; the weight is kept within 25 to 75.
+    /// 240 ms; the weight is kept within 25 to 75; the dah length within
+    /// 2.5 to 4.0 units (3 if not a number).
     #[must_use]
     pub fn checked(self) -> Self {
         let unit_ms = if self.unit_ms.is_finite() && self.unit_ms > 0.0 {
@@ -223,10 +251,24 @@ impl KeyerOptions {
         } else {
             FALLBACK_UNIT_MS
         };
+        let dah_units = if self.dah_units.is_finite() {
+            self.dah_units.clamp(DAH_UNITS_RANGE.0, DAH_UNITS_RANGE.1)
+        } else {
+            STANDARD_DAH_UNITS
+        };
         KeyerOptions {
             unit_ms,
             weight: self.weight.clamp(WEIGHT_RANGE.0, WEIGHT_RANGE.1),
+            dah_units,
             ..self
+        }
+    }
+
+    /// How long `e` sounds, in units, unweighted.
+    fn sounded_units(&self, e: Element) -> f64 {
+        match e {
+            Element::Dit => 1.0,
+            Element::Dah => self.dah_units,
         }
     }
 
@@ -245,8 +287,9 @@ pub struct ToneEdge {
     pub at_ms: f64,
     /// On (true) or off.
     pub on: bool,
-    /// The time to give a decoder for this edge: the unweighted end of a
-    /// timed element, or the time the caller gave for a hand-keyed one.
+    /// The time to give a decoder for this edge, in decoder time (see the
+    /// module docs): the unweighted end of a timed element, with a dah of
+    /// three units, or the time the caller gave for a hand-keyed one.
     pub decode_ms: f64,
 }
 
@@ -293,6 +336,11 @@ pub struct Keyer {
     last_at: f64,
     last_decode: f64,
     edges: Vec<ToneEdge>,
+    /// Decoder time is the caller's time less this (see the module docs).
+    offset: f64,
+    /// Decoder time is never below this: the decoder time at which the
+    /// latest change of `offset` began.
+    hold: f64,
 }
 
 impl Keyer {
@@ -312,6 +360,8 @@ impl Keyer {
             last_at: f64::NEG_INFINITY,
             last_decode: f64::NEG_INFINITY,
             edges: Vec::new(),
+            offset: 0.0,
+            hold: f64::NEG_INFINITY,
         }
     }
 
@@ -334,6 +384,36 @@ impl Keyer {
     /// The latest time the keyer was given.
     pub fn clock_ms(&self) -> f64 {
         self.clock
+    }
+
+    /// The decoder time of the clock: the time to run a decoder to (see
+    /// the module docs). With the defaults it is [`Keyer::clock_ms`].
+    pub fn decoder_clock_ms(&self) -> f64 {
+        self.decoder_time(self.clock)
+    }
+
+    /// The caller's time at which decoder time reaches `decoder_ms`, as
+    /// things stand; the clock if it already has.
+    pub fn time_of_decoder_ms(&self, decoder_ms: f64) -> f64 {
+        if decoder_ms <= self.decoder_clock_ms() {
+            self.clock
+        } else {
+            decoder_ms + self.offset
+        }
+    }
+
+    /// The decoder time of the caller's time `at`.
+    fn decoder_time(&self, at: f64) -> f64 {
+        (at - self.offset).max(self.hold)
+    }
+
+    /// Decoder time from `at` on runs `ms` behind the caller's (ahead
+    /// when `ms` is below 0).
+    fn shift_decoder_time(&mut self, at: f64, ms: f64) {
+        if ms != 0.0 {
+            self.hold = self.hold.max(self.decoder_time(at));
+            self.offset += ms;
+        }
     }
 
     /// Moves the clock to `at_ms` if it is a later time, and gives the
@@ -452,6 +532,7 @@ impl Keyer {
             // Recorded only: a hand-keyed contact waits for the elements.
             return;
         }
+        let given = self.decoder_time(given);
         if self.manual_down() {
             self.set_tone(true, at, given);
             return;
@@ -462,7 +543,7 @@ impl Keyer {
             self.progress = Some(Progress {
                 element: None,
                 tone_end: at,
-                decode_end: at,
+                decode_end: self.decoder_time(at),
                 decision: at + space,
                 ended: true,
                 squeezed: false,
@@ -480,16 +561,21 @@ impl Keyer {
         self.memory.retain(|m| *m != e);
         let unit = self.options.unit_ms;
         let d = self.options.weight_ms();
-        let decode_end = at + e.units() * unit;
+        let sounded = self.options.sounded_units(e);
+        let sound_end = at + sounded * unit;
+        let decode_start = self.decoder_time(at);
         self.progress = Some(Progress {
             element: Some(e),
-            tone_end: decode_end + d,
-            decode_end,
-            decision: decode_end + unit,
+            tone_end: sound_end + d,
+            decode_end: decode_start + e.units() * unit,
+            decision: sound_end + unit,
             ended: false,
             squeezed: self.down[0] && self.down[1],
         });
-        self.set_tone(true, at, at);
+        self.set_tone(true, at, decode_start);
+        // A dah longer or shorter than three units: the decoder does not
+        // hear the difference.
+        self.shift_decoder_time(at, (sounded - e.units()) * unit);
         true
     }
 
@@ -570,7 +656,8 @@ impl Keyer {
                 None => {
                     self.memory.clear();
                     if self.manual_down() {
-                        self.set_tone(true, p.decision, p.decision);
+                        let decode = self.decoder_time(p.decision);
+                        self.set_tone(true, p.decision, decode);
                     }
                 }
             }
@@ -604,7 +691,8 @@ impl Keyer {
         self.memory.clear();
         self.owner = None;
         self.progress = None;
-        self.set_tone(false, at, at);
+        let decode = self.decoder_time(at);
+        self.set_tone(false, at, decode);
     }
 }
 
@@ -621,6 +709,7 @@ mod tests {
             dit_memory: true,
             dah_memory: true,
             weight: 50,
+            dah_units: 3.0,
         }
     }
 
@@ -1206,6 +1295,100 @@ mod tests {
         });
         let tones = tones_of(&mut k, &[(Dit, true, 0.0), (Dit, false, 0.2)]);
         assert!(close(&[tones[0].1], &[0.5]), "{tones:?}");
+    }
+
+    // Dah length.
+
+    #[test]
+    fn a_long_dah_sounds_longer_and_keeps_its_gap() {
+        // Dah held for two dahs at 3.5 units: 0 to 3.5, then one unit of
+        // silence, then 4.5 to 8.
+        let mut k = Keyer::new(KeyerOptions {
+            dah_units: 3.5,
+            ..opts(IambicB)
+        });
+        let tones = tones_of(&mut k, &[(Dah, true, 0.0), (Dah, false, 5.0)]);
+        assert!(close(&[tones[0].0, tones[0].1], &[0.0, 3.5]), "{tones:?}");
+        assert!(close(&[tones[1].0, tones[1].1], &[4.5, 8.0]), "{tones:?}");
+        // A dit is still one unit, one unit after a dah.
+        let mut k = Keyer::new(KeyerOptions {
+            dah_units: 4.0,
+            ..opts(IambicA)
+        });
+        let tones = tones_of(
+            &mut k,
+            &[
+                (Dah, true, 0.0),
+                (Dah, false, 1.0),
+                (Dit, true, 2.0),
+                (Dit, false, 2.5),
+            ],
+        );
+        assert!(close(&[tones[1].0, tones[1].1], &[5.0, 6.0]), "{tones:?}");
+    }
+
+    #[test]
+    fn a_long_dah_is_three_units_to_a_decoder() {
+        for dah_units in [2.5, 3.5, 4.0] {
+            let mut k = Keyer::new(KeyerOptions {
+                dah_units,
+                ..opts(IambicB)
+            });
+            k.input(Dah, true, 0.0);
+            k.input(Dah, false, 1.0 * U);
+            k.advance(100.0 * U);
+            let edges = k.take_edges();
+            let decode: Vec<f64> = edges.iter().map(|e| e.decode_ms / U).collect();
+            assert!(close(&decode, &[0.0, 3.0]), "{dah_units}: {decode:?}");
+            assert!(close(&[edges[1].at_ms / U], &[dah_units]), "{edges:?}");
+            // After it, decoder time is the caller's less the difference.
+            let shift = dah_units - 3.0;
+            assert!(close(&[k.decoder_clock_ms() / U], &[100.0 - shift]));
+            assert!(close(
+                &[k.time_of_decoder_ms(200.0 * U) / U],
+                &[200.0 + shift]
+            ));
+        }
+    }
+
+    #[test]
+    fn weighting_adds_on_top_of_a_long_dah() {
+        let mut k = Keyer::new(KeyerOptions {
+            dah_units: 3.5,
+            weight: 60,
+            ..opts(IambicB)
+        });
+        let tones = tones_of(&mut k, &[(Dah, true, 0.0), (Dah, false, 1.0)]);
+        assert!(close(&[tones[0].1], &[3.7]), "{tones:?}");
+        assert_eq!(k.next_deadline(), None);
+    }
+
+    #[test]
+    fn the_dah_length_is_kept_in_range() {
+        let dah = |d: f64| {
+            KeyerOptions {
+                dah_units: d,
+                ..KeyerOptions::default()
+            }
+            .checked()
+            .dah_units
+        };
+        assert_eq!(dah(1.0), 2.5);
+        assert_eq!(dah(9.0), 4.0);
+        assert_eq!(dah(3.4), 3.4);
+        assert_eq!(dah(f64::NAN), 3.0);
+        assert_eq!(dah(f64::INFINITY), 3.0);
+        assert_eq!(KeyerOptions::default().dah_units, 3.0);
+    }
+
+    #[test]
+    fn a_bugs_hand_dah_is_its_own_length() {
+        let mut k = Keyer::new(KeyerOptions {
+            dah_units: 4.0,
+            ..opts(Bug)
+        });
+        let tones = tones_of(&mut k, &[(Dah, true, 0.0), (Dah, false, 2.5)]);
+        assert_eq!(tones, [(0.0, 2.5)]);
     }
 
     // The types.

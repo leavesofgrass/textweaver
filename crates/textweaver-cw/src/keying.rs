@@ -75,19 +75,25 @@ impl KeyingCore {
     }
 
     /// Gives the keyer's new edges to the decoder, then runs the decoder
-    /// to the keyer's clock.
+    /// to the keyer's clock, in decoder time
+    /// ([`Keyer::decoder_clock_ms`]).
     fn settle(&mut self) {
         for edge in self.keyer.take_edges() {
             self.decoder.tone(edge.on, edge.decode_ms);
             self.edges.push(edge);
         }
-        self.decoder.advance(self.keyer.clock_ms());
+        self.decoder.advance(self.keyer.decoder_clock_ms());
         self.out.extend(self.decoder.take());
     }
 
-    /// When either next changes on its own, if it will.
+    /// When either next changes on its own, if it will, on the caller's
+    /// clock.
     pub fn next_deadline(&self) -> Option<f64> {
-        match (self.keyer.next_deadline(), self.decoder.next_deadline()) {
+        let decoder = self
+            .decoder
+            .next_deadline()
+            .map(|d| self.keyer.time_of_decoder_ms(d));
+        match (self.keyer.next_deadline(), decoder) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
@@ -259,6 +265,38 @@ mod tests {
         assert_eq!(standard.0, "st ");
         assert_eq!(run(25), standard);
         assert_eq!(run(75), standard);
+    }
+
+    #[test]
+    fn a_changed_dah_length_decodes_at_the_keyers_speed() {
+        for dah_units in [2.5, 3.0, 4.0] {
+            let keyer = KeyerOptions {
+                dah_units,
+                ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+            };
+            let u = keyer.unit_ms;
+            let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+            // Dahs alone: held through three dahs, an O.
+            k.input(Input::Dah, true, 0.0);
+            let end = (2.0 * (dah_units + 1.0) + 0.5) * u;
+            k.input(Input::Dah, false, end);
+            k.advance(end + 2.0 * dah_units * u);
+            assert!(
+                (k.decoder().unit_ms() - u).abs() < 1e-6,
+                "{dah_units}: {}",
+                k.decoder().unit_ms()
+            );
+            // Then a K, dah first, the dit tapped during the dah, the dah
+            // held on into the second dah: dah, dit, dah.
+            let t = end + 20.0 * u;
+            k.input(Input::Dah, true, t);
+            k.input(Input::Dit, true, t + 0.5 * u);
+            k.input(Input::Dit, false, t + 0.7 * u);
+            k.input(Input::Dah, false, t + (dah_units + 3.5) * u);
+            k.advance(t + 40.0 * u);
+            assert_eq!(text(&k.take()), "o k ", "{dah_units}");
+            assert!((k.decoder().unit_ms() - u).abs() < 1e-6, "{dah_units}");
+        }
     }
 
     #[test]
