@@ -44,6 +44,7 @@ members = [
     "crates/textweaver-mqtt",
     "crates/textweaver-broker",
     "crates/textweaver-qr",
+    "crates/textweaver-catalog",
     "xtask",
 ]
 # The vendored Xilem and Masonry snapshot is its own workspace (ADR-0027);
@@ -92,6 +93,7 @@ default-members = [
     "crates/textweaver-mqtt",
     "crates/textweaver-broker",
     "crates/textweaver-qr",
+    "crates/textweaver-catalog",
 ]
 
 [workspace.package]
@@ -170,6 +172,9 @@ textweaver-mqtt = { path = "crates/textweaver-mqtt" }
 textweaver-broker = { path = "crates/textweaver-broker" }
 # Beta 5, phase 7b: QR codes for join links.
 textweaver-qr = { path = "crates/textweaver-qr" }
+# Beta 7: book catalogs (OPDS) and position sync (KOSync), with no network
+# code: the model, the readers, the wire forms and the fingerprint.
+textweaver-catalog = { path = "crates/textweaver-catalog" }
 
 # text and formats
 ropey = "1.6"

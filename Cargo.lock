@@ -9948,6 +9948,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "textweaver-catalog"
+version = "0.1.0-beta.6"
+dependencies = [
+ "md-5 0.10.6",
+ "percent-encoding",
+ "roxmltree 0.21.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
+]
+
+[[package]]
 name = "textweaver-cite"
 version = "0.1.0-beta.6"
 dependencies = [

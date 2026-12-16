@@ -16,6 +16,13 @@
 //!   serde, serde_json, sha2 (document identity), thiserror, and log: it
 //!   reads and writes files in a folder, with no networking and no other
 //!   crates.
+//! - `textweaver-catalog` (beta 7, book catalogs and position sync) has
+//!   no network code: its own outside dependencies are only the readers
+//!   and hashes it names (roxmltree, serde, serde_json, md-5, url,
+//!   percent-encoding, thiserror, log), and nothing it reaches is a network
+//!   crate (ureq, rustls, rumqttc, keyring, tokio, or the workspace's
+//!   components, MQTT and broker crates). The lean reader never reaches it:
+//!   it is the app's `catalogs` feature.
 //! - `textweaver-tui` (the reader, `textweaver`) built without its default
 //!   features never reaches the conversion and citation stack: not the
 //!   convert, render, writers, or cite crates, and not their big
@@ -173,6 +180,37 @@ const SYNC_INTERNAL: [&str; 2] = [CORE, STORE];
 /// Outside crates sync may use: serialization, errors, logging, and sha2
 /// for document identity (a file's and a text's SHA-256).
 const SYNC_EXTERNAL: [&str; 5] = ["serde", "serde_json", "sha2", "thiserror", "log"];
+
+/// The catalog crate: book catalogs and position sync, with no network
+/// code (beta 7).
+const CATALOG: &str = "textweaver-catalog";
+
+/// Outside crates the catalog crate may use: the two catalog readers'
+/// parsers, KOSync's MD5, links and search templates, errors, and logging.
+const CATALOG_EXTERNAL: [&str; 8] = [
+    "roxmltree",
+    "serde",
+    "serde_json",
+    "md-5",
+    "url",
+    "percent-encoding",
+    "thiserror",
+    "log",
+];
+
+/// Network crates the catalog crate never reaches, through any feature:
+/// the workspace crates that hold network code, then outside ones.
+const CATALOG_NEVER: [&str; 9] = [
+    "textweaver-components",
+    "textweaver-mqtt",
+    "textweaver-broker",
+    "ureq",
+    "rustls",
+    "rumqttc",
+    "keyring",
+    "tokio",
+    "webpki-roots",
+];
 
 /// `cargo xtask deps`.
 pub fn run() -> anyhow::Result<()> {
@@ -514,6 +552,56 @@ fn violations(graph: &Graph) -> (Vec<String>, Vec<String>) {
             }
         }
     }
+
+    if let Some(catalog) = graph.get(CATALOG) {
+        for dep in catalog.external() {
+            if !CATALOG_EXTERNAL.contains(&dep) {
+                errors.push(format!(
+                    "{CATALOG} -> {dep} (the catalog crate has no network code and uses only {})",
+                    CATALOG_EXTERNAL.join(", ")
+                ));
+            }
+        }
+        // Every feature on, optional dependencies included.
+        let every: Vec<&str> = catalog
+            .features
+            .keys()
+            .map(String::as_str)
+            .chain(
+                catalog
+                    .deps
+                    .iter()
+                    .filter(|d| d.optional)
+                    .map(|d| d.key.as_str()),
+            )
+            .chain(["default"])
+            .collect();
+        let all = build(graph, CATALOG, &every);
+        for bad in CATALOG_NEVER {
+            if let Some(path) = all.internal.get(bad).or_else(|| all.external.get(bad)) {
+                errors.push(format!(
+                    "{CATALOG} reaches {bad} ({}); the catalog crate has no network code",
+                    path.join(" -> ")
+                ));
+            }
+        }
+    }
+
+    if graph.contains_key(READER) {
+        let lean = build(graph, READER, &[]);
+        let full = build(graph, READER, &["default"]);
+        if let Some(path) = lean.internal.get(CATALOG) {
+            errors.push(format!(
+                "{READER} reaches {CATALOG} without its default features ({}); catalogs belong behind the app's `catalogs` feature",
+                path.join(" -> ")
+            ));
+        } else if let Some(path) = full.internal.get(CATALOG) {
+            notes.push(format!(
+                "{READER} reaches {CATALOG} through the `catalogs` feature ({})",
+                path.join(" -> ")
+            ));
+        }
+    }
     (errors, notes)
 }
 
@@ -814,6 +902,83 @@ mod tests {
             errors
                 .iter()
                 .any(|e| e.contains("textweaver-sync is not in the workspace"))
+        );
+    }
+
+    /// The catalog crate keeps to its readers and hashes, and reaches no
+    /// network crate, directly, through a workspace crate, or through an
+    /// optional dependency a feature turns on.
+    #[test]
+    fn the_catalog_crate_reaches_no_network_crate() {
+        let mut g = good();
+        g.insert(CATALOG.into(), krate(&[], &["roxmltree", "md-5", "url"]));
+        let (errors, _) = violations(&g);
+        assert!(errors.is_empty(), "{errors:#?}");
+
+        add(&mut g, CATALOG, dep("ureq", false));
+        g.insert("textweaver-net".into(), krate(&[CORE], &["rustls"]));
+        add(&mut g, CATALOG, dep("textweaver-net", true));
+        add(
+            &mut g,
+            CATALOG,
+            Dep {
+                optional: true,
+                ..dep("textweaver-components", true)
+            },
+        );
+        g.insert("textweaver-components".into(), krate(&[CORE], &[]));
+        let (errors, _) = violations(&g);
+        for expected in [
+            "textweaver-catalog -> ureq (the catalog crate has no network code",
+            "textweaver-catalog reaches ureq",
+            "textweaver-catalog reaches rustls (textweaver-catalog -> textweaver-net -> rustls)",
+            "textweaver-catalog reaches textweaver-components",
+        ] {
+            assert!(
+                errors.iter().any(|e| e.contains(expected)),
+                "{expected} in {errors:#?}"
+            );
+        }
+    }
+
+    /// The lean reader never reaches the catalog crate; the full one does,
+    /// through the app's `catalogs` feature, and that is reported.
+    #[test]
+    fn catalogs_are_left_out_of_the_lean_reader() {
+        let catalog_graph = |reader_asks_default: bool| {
+            let mut g = reader_graph(reader_asks_default);
+            g.insert(CATALOG.into(), krate(&[], &["roxmltree"]));
+            let app = g.get_mut("textweaver-app").unwrap();
+            app.deps.push(Dep {
+                optional: true,
+                ..dep(CATALOG, true)
+            });
+            app.features
+                .insert("catalogs".into(), vec![format!("dep:{CATALOG}")]);
+            app.features
+                .insert("default".into(), vec!["publish".into(), "catalogs".into()]);
+            let reader = g.get_mut(READER).unwrap();
+            reader
+                .features
+                .insert("catalogs".into(), vec!["textweaver-app/catalogs".into()]);
+            reader
+                .features
+                .insert("default".into(), vec!["publish".into(), "catalogs".into()]);
+            g
+        };
+        let (errors, notes) = violations(&catalog_graph(false));
+        assert!(errors.is_empty(), "{errors:#?}");
+        assert!(
+            notes.iter().any(|n| n.contains(
+                "textweaver-tui reaches textweaver-catalog through the `catalogs` feature"
+            )),
+            "{notes:#?}"
+        );
+        let (errors, _) = violations(&catalog_graph(true));
+        assert!(
+            errors.iter().any(|e| e
+                .contains("textweaver-tui reaches textweaver-catalog without its default features")),
+            "{errors:#?}"
         );
     }
 
