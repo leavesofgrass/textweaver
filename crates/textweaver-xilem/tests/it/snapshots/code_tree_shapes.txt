@@ -1,0 +1,21 @@
+The Morse code tree's six rows, as a screen reader finds them, in both
+shapes of the dialog (rows beside the drawing, and above it), and the
+focus order from the rows. Written by tests/it/code_tree.rs; update
+with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+Rows beside the drawing:
+  - Start. No code yet.
+  - Dit: E
+  - Dah: T
+  - Back: none, this is the start
+  - Show: all 68 codes
+  - Keying: off
+  Focus order: rows, drawing, zoom in, zoom out, view, close
+Rows above the drawing:
+  - Start. No code yet.
+  - Dit: E
+  - Dah: T
+  - Back: none, this is the start
+  - Show: all 68 codes
+  - Keying: off
+  Focus order: rows, drawing, zoom in, zoom out, view, close

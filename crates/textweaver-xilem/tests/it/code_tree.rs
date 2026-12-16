@@ -289,7 +289,7 @@ fn a_keyed_path_reaches_the_open_dialog() {
 }
 
 #[test]
-fn the_dialogs_focus_order_is_rows_drawing_close() {
+fn the_dialogs_focus_order_is_rows_drawing_buttons_close() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     let mut h = opened(&mut app, (1100, 900));
@@ -303,6 +303,15 @@ fn the_dialogs_focus_order_is_rows_drawing_close() {
     );
     h.press_tab_key(false);
     assert_eq!(h.focused_widget_id(), Some(draw));
+    // The size buttons (beta 7, wave 4) come before Close.
+    for tag in [
+        code_tree::TREE_ZOOM_IN,
+        code_tree::TREE_ZOOM_OUT,
+        code_tree::TREE_VIEW,
+    ] {
+        h.press_tab_key(false);
+        assert_eq!(h.focused_widget_id(), Some(h.get_widget(tag).id()));
+    }
     h.press_tab_key(false);
     assert_eq!(h.focused_widget_id(), Some(close));
 }
@@ -517,10 +526,11 @@ fn the_place_and_the_last_keyed_node_are_marked_by_shape() {
 
 #[test]
 fn the_smallest_cell_is_kept_and_the_place_stays_in_view() {
-    // Small windows: the drawing has far less room than its 42 rows need.
-    // At 600 pixels it has more than two cells and shows the place whole;
-    // at 480 it has less than one, and the place is centered in it.
-    for (height, whole) in [(600, true), (480, false)] {
+    // Small windows: the drawing has far less room than its 27 leaves
+    // need, so the whole tree stays at the floor of 24 and scrolls with
+    // the place. Where the drawing has a cell of room the place shows
+    // whole; with less, the place is centered in it.
+    for height in [600, 480] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
         // The narrowest window textweaver allows: ten columns do not fit.
@@ -550,10 +560,19 @@ fn the_smallest_cell_is_kept_and_the_place_stays_in_view() {
                 b.x0 >= left - 1.0 && b.x1 <= right + 1.0,
                 "{height}, {at}: the place {b:?} is in view, {left} to {right}"
             );
-            // The known limit: at 480 pixels the drawing has under one
-            // cell of height, so only the place's own node shows.
-            assert_eq!(room < 24.0, !whole, "{height}: {room} pixels");
-            if whole {
+            assert!(!code_tree::fit_of(&mut h).fits, "{height}: it scrolls");
+            let cell = h.get_widget(CODE_TREE).inner().cell();
+            assert_eq!(cell, code_tree::FLOOR_CELL, "{height}");
+            let w = h.get_widget(CODE_TREE);
+            let room = w.ctx().border_box().size().height;
+            let tree = drawing(&h);
+            let b = tree
+                .children()
+                .nth(place)
+                .unwrap()
+                .bounding_box()
+                .expect("bounds");
+            if room >= cell {
                 assert!(
                     b.y0 >= top - 1.0 && b.y1 <= bottom + 1.0,
                     "{height}, {at}: the place {b:?} is in view, {top} to {bottom}"
@@ -577,4 +596,288 @@ fn the_smallest_cell_is_kept_and_the_place_stays_in_view() {
             "Close {close:?} is in the window"
         );
     }
+}
+
+// ---- The dialog's size and shape (beta 7, wave 4, lane T) ----
+
+/// The tab order from the rows: every control the focus reaches, by id.
+fn tab_order(h: &mut TestHarness<Root>) -> Vec<masonry::core::WidgetId> {
+    let rows = h.get_widget(LIST).id();
+    h.focus_on(Some(rows));
+    let mut seen = vec![rows];
+    for _ in 0..8 {
+        h.press_tab_key(false);
+        match h.focused_widget_id() {
+            Some(id) if id == rows => break,
+            Some(id) => seen.push(id),
+            None => break,
+        }
+    }
+    seen
+}
+
+#[test]
+fn the_tree_fills_the_window_and_other_dialogs_do_not() {
+    use masonry::kurbo::Size;
+    use textweaver_xilem::dialog::{FILL_MARGIN, WIDTH_TEXT, card_size};
+    for (w, ht) in [(1600, 900), (1100, 900), (700, 500)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let h = opened(&mut app, (w, ht));
+        let card = h.get_widget(code_tree::TREE_CARD).ctx().border_box().size();
+        let want = (
+            f64::from(w) - FILL_MARGIN * 2.0,
+            f64::from(ht) - FILL_MARGIN * 2.0,
+        );
+        assert!(
+            (card.width - want.0).abs() < 1.0 && (card.height - want.1).abs() < 1.0,
+            "{w} by {ht}: the card is {card:?}, not {want:?}"
+        );
+    }
+    // Every other dialog keeps its width and its own height.
+    let other = card_size(Size::new(1600.0, 900.0), false, WIDTH_TEXT, 300.0);
+    assert_eq!(other, Size::new(WIDTH_TEXT, 300.0));
+    let tall = card_size(Size::new(1600.0, 500.0), false, WIDTH_TEXT, 900.0);
+    assert_eq!(tall, Size::new(WIDTH_TEXT, 500.0 - FILL_MARGIN * 2.0));
+    let narrow = card_size(Size::new(400.0, 500.0), false, WIDTH_TEXT, 100.0);
+    assert_eq!(narrow.width, 400.0 - FILL_MARGIN * 2.0);
+}
+
+#[test]
+fn wide_the_rows_sit_beside_the_drawing_and_narrow_above_it() {
+    let mut orders = Vec::new();
+    let mut rows_text = Vec::new();
+    for (w, ht, wide) in [(1400, 900, true), (800, 900, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let mut h = opened(&mut app, (w, ht));
+        let card = h.get_widget(code_tree::TREE_CARD);
+        assert_eq!(card.inner().is_side_by_side(), wide, "{w}");
+        let list = h.access_node(h.get_widget(LIST).id()).unwrap();
+        let lb = list.bounding_box().expect("bounds");
+        let rows: Vec<String> = list
+            .children()
+            .map(|r| r.label().unwrap_or_default().to_string())
+            .collect();
+        let db = drawing(&h).bounding_box().expect("bounds");
+        let close = h
+            .access_node(h.get_widget(DIALOG_CLOSE).id())
+            .unwrap()
+            .bounding_box()
+            .expect("bounds");
+        if wide {
+            assert!(
+                db.x0 >= lb.x1,
+                "{w}: the drawing {db:?} right of the rows {lb:?}"
+            );
+            assert!(db.y0 <= lb.y0, "{w}: the drawing starts at the top");
+            assert!(
+                db.height() > lb.height(),
+                "{w}: the drawing is the full height"
+            );
+        } else {
+            assert!(
+                db.y0 >= lb.y1,
+                "{w}: the drawing {db:?} below the rows {lb:?}"
+            );
+        }
+        assert!(close.y0 >= db.y1, "{w}: Close below the drawing");
+        // The same order in both shapes, by tag.
+        let ids = tab_order(&mut h);
+        let name = |id| {
+            [
+                ("rows", Some(h.get_widget(LIST).id())),
+                ("drawing", Some(h.get_widget(CODE_TREE).id())),
+                ("zoom in", Some(h.get_widget(code_tree::TREE_ZOOM_IN).id())),
+                (
+                    "zoom out",
+                    Some(h.get_widget(code_tree::TREE_ZOOM_OUT).id()),
+                ),
+                ("view", Some(h.get_widget(code_tree::TREE_VIEW).id())),
+                ("close", Some(h.get_widget(DIALOG_CLOSE).id())),
+            ]
+            .into_iter()
+            .find(|(_, i)| *i == Some(id))
+            .map_or("other", |(n, _)| n)
+        };
+        orders.push(ids.into_iter().map(name).collect::<Vec<_>>());
+        rows_text.push(rows);
+    }
+    assert_eq!(
+        orders[0],
+        ["rows", "drawing", "zoom in", "zoom out", "view", "close"]
+    );
+    assert_eq!(orders[0], orders[1], "one focus order in both shapes");
+    assert_eq!(
+        rows_text[0], rows_text[1],
+        "the six rows alike in both shapes"
+    );
+    let mut text = String::from(
+        "The Morse code tree's six rows, as a screen reader finds them, in both\n\
+         shapes of the dialog (rows beside the drawing, and above it), and the\n\
+         focus order from the rows. Written by tests/it/code_tree.rs; update\n\
+         with TEXTWEAVER_UPDATE_SNAPSHOTS=1.\n\n",
+    );
+    for (shape, (rows, order)) in ["beside", "above"]
+        .iter()
+        .zip(rows_text.iter().zip(&orders))
+    {
+        let _ = writeln!(text, "Rows {shape} the drawing:");
+        for r in rows {
+            let _ = writeln!(text, "  - {r}");
+        }
+        let _ = writeln!(text, "  Focus order: {}", order.join(", "));
+    }
+    compare("code_tree_shapes", &text);
+}
+
+#[test]
+fn the_buttons_say_what_they_do_and_the_view_button_follows() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut h = opened(&mut app, (1400, 900));
+    let name =
+        |h: &TestHarness<Root>,
+         tag: masonry::core::WidgetTag<textweaver_xilem::widgets::ActionButton>| {
+            h.access_node(h.get_widget(tag).id())
+                .unwrap()
+                .label()
+                .unwrap_or_default()
+                .to_string()
+        };
+    assert_eq!(name(&h, code_tree::TREE_ZOOM_IN), "Zoom in");
+    assert_eq!(name(&h, code_tree::TREE_ZOOM_OUT), "Zoom out");
+    assert_eq!(name(&h, code_tree::TREE_VIEW), "Follow my place");
+    // A press is a size change the driver hands the app.
+    let id = h.get_widget(code_tree::TREE_ZOOM_IN).id();
+    assert_eq!(
+        code_tree::button_of(&mut h, id),
+        Some(textweaver_app::CwTreeSize::Larger)
+    );
+    let close = h.get_widget(DIALOG_CLOSE).id();
+    assert_eq!(code_tree::button_of(&mut h, close), None);
+    let fit = code_tree::fit_of(&mut h);
+    let _ = app.cw_tree_size(textweaver_app::CwTreeSize::Switch, fit);
+    sync(&app, &mut h);
+    assert_eq!(name(&h, code_tree::TREE_VIEW), "Whole tree");
+    assert_eq!(
+        app.settings().speech.cw.tree_view,
+        textweaver_app::store::CwTreeViewMode::Follow
+    );
+}
+
+#[test]
+fn page_keys_and_end_size_the_drawing_and_chords_go_to_the_driver() {
+    use textweaver_app::CwTreeSize;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut h = opened(&mut app, (1400, 900));
+    let draw = h.get_widget(CODE_TREE).id();
+    h.focus_on(Some(draw));
+    for (key, want) in [
+        (NamedKey::PageUp, CwTreeSize::Larger),
+        (NamedKey::PageDown, CwTreeSize::Smaller),
+        (NamedKey::End, CwTreeSize::Switch),
+    ] {
+        h.process_text_event(key_event(Key::Named(key)));
+        let (got, _) = h.pop_action::<CodeTreeAction>().expect("a size key");
+        assert_eq!(got, CodeTreeAction::Size(want), "{key:?}");
+    }
+    // The app's larger text key, in the drawing: the chord goes to the
+    // driver, whose keymap names it the text size command.
+    let platform = textweaver_app::keymap::Platform::current();
+    let larger = app.keymap().chords_for(ActionId::TextLarger);
+    let chord = larger.first().expect("a key for larger text");
+    h.process_text_event(TextEvent::Keyboard(textweaver_xilem::keys::press(
+        chord, platform,
+    )));
+    let (got, _) = h.pop_action::<CodeTreeAction>().expect("a chord");
+    assert_eq!(got, CodeTreeAction::Chord(*chord));
+    assert_eq!(
+        code_tree::size_of_command(
+            app.keymap()
+                .lookup(chord, textweaver_app::keymap::Layer::Global)
+        ),
+        Some(CwTreeSize::Larger)
+    );
+    // The rows hand Page Up, Page Down and End to the driver as list keys;
+    // the driver sizes the drawing with them while the tree is drawn.
+    let rows = h.get_widget(LIST).id();
+    h.focus_on(Some(rows));
+    for (key, want) in [
+        (NamedKey::PageUp, ListKey::PageUp),
+        (NamedKey::PageDown, ListKey::PageDown),
+        (NamedKey::End, ListKey::End),
+    ] {
+        h.process_text_event(key_event(Key::Named(key)));
+        let (got, _) = h
+            .pop_action::<textweaver_xilem::dialog::DialogAction>()
+            .expect("a list key");
+        assert_eq!(got, textweaver_xilem::dialog::DialogAction::Key(want));
+        assert!(code_tree::size_of_list_key(want).is_some());
+    }
+    // Only those keys and only the text size commands are taken.
+    assert_eq!(code_tree::size_of_list_key(ListKey::Home), None);
+    assert_eq!(code_tree::size_of_list_key(ListKey::Up), None);
+    assert_eq!(
+        code_tree::size_of_command(Some(ActionId::TextLarger)),
+        Some(CwTreeSize::Larger)
+    );
+    assert_eq!(
+        code_tree::size_of_command(Some(ActionId::TextSmaller)),
+        Some(CwTreeSize::Smaller)
+    );
+    assert_eq!(
+        code_tree::size_of_command(Some(ActionId::TextSizeReset)),
+        Some(CwTreeSize::Whole)
+    );
+    assert_eq!(code_tree::size_of_command(Some(ActionId::Help)), None);
+    assert_eq!(
+        code_tree::size_of_command(Some(ActionId::ContentsPanel)),
+        None
+    );
+    assert_eq!(code_tree::size_of_command(None), None);
+}
+
+#[test]
+fn the_whole_tree_and_following_draw_at_their_sizes() {
+    use textweaver_app::CwTreeSize;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut h = opened(&mut app, (1600, 900));
+    // The whole tree: every node inside the drawing.
+    let inside = |h: &TestHarness<Root>| {
+        let tree = drawing(h);
+        let frame = tree.bounding_box().expect("bounds");
+        tree.children().filter_map(|n| n.bounding_box()).all(|b| {
+            b.x0 >= frame.x0 - 1.0
+                && b.x1 <= frame.x1 + 1.0
+                && b.y0 >= frame.y0 - 1.0
+                && b.y1 <= frame.y1 + 1.0
+        })
+    };
+    let fit = code_tree::fit_of(&mut h);
+    assert!(fit.fits, "{fit:?}");
+    assert!(inside(&h), "the whole tree is in view");
+    let whole = h.get_widget(CODE_TREE).inner().cell();
+    assert!(whole >= code_tree::FLOOR_CELL, "{whole}");
+    // Follow at 300 percent: the cell is 96 and the place is in view.
+    let _ = app.update_settings(|s| s.speech.cw.tree_zoom = 275);
+    let _ = app.cw_tree_size(CwTreeSize::Switch, fit);
+    let _ = app.cw_tree_size(CwTreeSize::Larger, fit);
+    let _ = app.cw_tree_do(CwTreeMove::To(Code::parse("...--").unwrap()));
+    sync(&app, &mut h);
+    let w = h.get_widget(CODE_TREE);
+    assert_eq!(w.inner().cell(), code_tree::MIN_CELL * 3.0);
+    let place = w.inner().snapshot().place.unwrap();
+    let tree = drawing(&h);
+    let frame = tree.bounding_box().expect("bounds");
+    let b = tree.children().nth(place).unwrap().bounding_box().unwrap();
+    assert!(
+        b.x0 >= frame.x0 - 1.0
+            && b.x1 <= frame.x1 + 1.0
+            && b.y0 >= frame.y0 - 1.0
+            && b.y1 <= frame.y1 + 1.0,
+        "the place {b:?} in {frame:?}"
+    );
 }
