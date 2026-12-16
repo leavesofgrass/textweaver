@@ -300,6 +300,53 @@ mod tests {
     }
 
     #[test]
+    fn a_repeat_pause_does_not_end_the_letter() {
+        // 12 words per minute (a unit of 100 ms) and a pause of 300 ms: a
+        // held dit still types S, H and 5, not E and then more.
+        let keyer = KeyerOptions {
+            repeat_pause_ms: 300.0,
+            ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+        };
+        let u = keyer.unit_ms;
+        let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+        let mut t = 0.0;
+        for dits in [3.0, 4.0, 5.0] {
+            // Dits start at 0, then 5 (after the gap and the pause), 7, 9
+            // and 11 units; let go in the middle of the last.
+            k.input(Input::Dit, true, t);
+            k.input(Input::Dit, false, t + (2.0 * dits + 1.5) * u);
+            t += 40.0 * u;
+            k.advance(t);
+        }
+        assert_eq!(text(&k.take()), "s h 5 ");
+        // The decoder learned the keyer's own speed: the pause is not in
+        // what it heard.
+        assert!((k.decoder().unit_ms() - u).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_core_wakes_for_a_pause_and_for_the_letter_after_it() {
+        let keyer = KeyerOptions {
+            repeat_pause_ms: 300.0,
+            ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+        };
+        let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+        k.input(Input::Dit, true, 0.0);
+        k.advance(200.0);
+        // Pausing: the keyer wakes at the pause's end.
+        assert_eq!(k.next_deadline(), Some(500.0));
+        // Let go during the pause: the E ends two units of decoder time
+        // after its tone, which is 100 ms of silence before the pause and
+        // 100 ms after letting go at 300.
+        k.input(Input::Dit, false, 300.0);
+        assert_eq!(k.next_deadline(), Some(400.0));
+        k.advance(399.0);
+        assert!(k.take().is_empty());
+        k.advance(400.0);
+        assert_eq!(text(&k.take()), "e");
+    }
+
+    #[test]
     fn hand_keyed_lengths_come_from_the_times_given() {
         // Each contact handed over up to 15 ms late, with its true time.
         let mut k = core(KeyerMode::Straight, 20);
