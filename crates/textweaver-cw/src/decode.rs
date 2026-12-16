@@ -781,6 +781,39 @@ mod tests {
         assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
     }
 
+    /// The letter gap: the same keying is two letters at today's 2.0 and
+    /// one at 4.0, and the word gap in effect stays at least one unit
+    /// above it.
+    #[test]
+    fn the_letter_gap_joins_or_splits_letters() {
+        let keyed = |char_gap_units: f64| {
+            let mut d = Decoder::with_options(DecoderOptions {
+                char_gap_units,
+                ..DecoderOptions::default()
+            });
+            // Two dits three units apart.
+            let t = key(&mut d, 0.0, &[1.0]);
+            let t = key(&mut d, t + 2.0 * 60.0, &[1.0]);
+            d.advance(t + 1000.0 * 60.0);
+            render(&d.take())
+        };
+        assert_eq!(keyed(2.0), "ee ");
+        assert_eq!(keyed(4.0), "i ");
+        let in_effect = |char_gap_units: f64, word_gap_units: f64| {
+            DecoderOptions {
+                char_gap_units,
+                word_gap_units,
+                ..DecoderOptions::default()
+            }
+            .checked()
+            .word_gap_units
+        };
+        assert_eq!(in_effect(2.0, 5.0), 5.0);
+        assert_eq!(in_effect(4.5, 5.0), 5.5);
+        assert_eq!(in_effect(6.0, 4.0), 7.0);
+        assert_eq!(DecoderOptions::default().char_gap_units, 2.0);
+    }
+
     #[test]
     fn the_word_gap_is_an_option() {
         let mut d = Decoder::with_options(DecoderOptions {
