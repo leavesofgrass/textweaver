@@ -51,7 +51,7 @@ pub mod table;
 pub mod timing;
 pub mod training;
 
-pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, ToneLengths, decode};
+pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, Patience, ToneLengths, decode};
 pub use input::{
     ContactMerge, Expired, Held, KeyAdapter, KeyMap, KeyMods, KeyName, KeyNameError, KeyPhase,
     KeyVerdict, MidiMap, MouseAdapter, MouseButton, PAIR_MS, PAIRS_TO_REFUSE, QUIET_MS,
