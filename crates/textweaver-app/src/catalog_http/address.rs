@@ -1,9 +1,16 @@
 //! Addresses: only `http` and `https` (R1), their origins, the private
 //! ranges of R4, and the joining of a redirect's `Location` to the
-//! address it came from (RFC 3986, section 5.2). Pure: no socket here.
+//! address it came from. Pure: no socket here.
+//!
+//! Addresses are read and joined by the `url` crate only, as the catalog
+//! crate reads a page's links, so the two never disagree about where a
+//! link leads (a backslash, an encoded dot, `http:g`). Like the catalog
+//! crate, a backslash is refused outright rather than read as a slash.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
+
+use url::Url;
 
 use super::auth::Secret;
 use super::net::Uri;
@@ -20,6 +27,7 @@ const MAX_ADDRESS: usize = 8 * 1024;
 /// shown to the reader, [`Address::host`] is what is shown.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Address {
+    url: Url,
     uri: Uri,
     secret: bool,
 }
@@ -30,13 +38,23 @@ pub enum AddressError {
     /// Not `http` or `https` (a file, a share, `javascript:`, `data:`,
     /// or no scheme).
     Scheme,
-    /// A control character, a space, or more than 8 KiB.
+    /// A control character, a space, a backslash, or more than 8 KiB.
     Characters,
     /// No host, or a host and port that do not parse.
     Host,
     /// A user name or password inside the address: they go in the
     /// server's fields, never in an address the client sends.
     UserInfo,
+}
+
+/// True for text no address may hold: a control character, any space,
+/// or a backslash (which the web's address rules read as a slash, and
+/// which on Windows names a share). Also too long.
+fn bad_text(text: &str) -> bool {
+    text.len() > MAX_ADDRESS
+        || text
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
 }
 
 impl Address {
@@ -52,49 +70,39 @@ impl Address {
     }
 
     fn parse_with(text: &str, secret: bool) -> Result<Address, AddressError> {
-        if text.len() > MAX_ADDRESS
-            || text
-                .chars()
-                .any(|c| c.is_control() || c.is_whitespace() || !c.is_ascii())
-        {
-            // A non-ASCII address is refused too: whoever made it (the
-            // catalog parser's resolver) percent-encodes.
+        if bad_text(text) {
             return Err(AddressError::Characters);
         }
-        let colon = text.find(':').ok_or(AddressError::Scheme)?;
-        let scheme = text[..colon].to_ascii_lowercase();
-        if scheme != "http" && scheme != "https" {
+        let url = Url::parse(text).map_err(|e| match e {
+            url::ParseError::RelativeUrlWithoutBase => AddressError::Scheme,
+            _ => AddressError::Host,
+        })?;
+        Address::from_url(url, secret)
+    }
+
+    /// Checks a parsed address: the scheme, no user name, a host; the
+    /// fragment, never sent, is dropped.
+    fn from_url(mut url: Url, secret: bool) -> Result<Address, AddressError> {
+        if url.scheme() != "http" && url.scheme() != "https" {
             return Err(AddressError::Scheme);
         }
-        let rest = &text[colon + 1..];
-        let Some(after) = rest.strip_prefix("//") else {
-            return Err(AddressError::Host);
-        };
-        let authority_end = after.find(['/', '?', '#']).unwrap_or(after.len());
-        let authority = &after[..authority_end];
-        if authority.contains('@') {
+        if !url.username().is_empty() || url.password().is_some() {
             return Err(AddressError::UserInfo);
         }
-        if authority.is_empty() {
+        if url.host_str().is_none_or(|h| h.is_empty() || h == "[]") {
             return Err(AddressError::Host);
         }
-        // The fragment is never sent.
-        let without_fragment = match text.find('#') {
-            Some(i) => &text[..i],
-            None => text,
-        };
-        let normalized = format!("{scheme}{}", &without_fragment[colon..]);
-        let uri: Uri = normalized.parse().map_err(|_| AddressError::Host)?;
-        let host = uri.host().unwrap_or("");
-        if host.is_empty() || host == "[]" {
-            return Err(AddressError::Host);
+        url.set_fragment(None);
+        if url.as_str().len() > MAX_ADDRESS {
+            return Err(AddressError::Characters);
         }
-        Ok(Address { uri, secret })
+        let uri: Uri = url.as_str().parse().map_err(|_| AddressError::Host)?;
+        Ok(Address { url, uri, secret })
     }
 
     /// True for `https`.
     pub fn is_https(&self) -> bool {
-        self.uri.scheme_str() == Some("https")
+        self.url.scheme() == "https"
     }
 
     /// True when the address holds a key (R2).
@@ -105,7 +113,7 @@ impl Address {
     /// The host name, lower-cased, without the brackets of an IPv6
     /// address: what is shown where an address must be shown.
     pub fn host(&self) -> String {
-        let host = self.uri.host().unwrap_or("");
+        let host = self.url.host_str().unwrap_or("");
         host.trim_start_matches('[')
             .trim_end_matches(']')
             .to_ascii_lowercase()
@@ -113,8 +121,8 @@ impl Address {
 
     /// The port, the scheme's own when none is written.
     pub fn port(&self) -> u16 {
-        self.uri
-            .port_u16()
+        self.url
+            .port_or_known_default()
             .unwrap_or(if self.is_https() { 443 } else { 80 })
     }
 
@@ -132,23 +140,36 @@ impl Address {
         self.uri.path_and_query().map_or("/", |p| p.as_str())
     }
 
+    /// The path's segments, for finding a key in it.
+    pub(super) fn last_segment(&self) -> Option<String> {
+        self.url
+            .path_segments()?
+            .rev()
+            .find(|s| !s.is_empty())
+            .map(str::to_owned)
+    }
+
     /// The full address, for the moment of a request, or for the catalog
     /// parser to resolve a page's links against. Never shown or logged.
     pub fn expose(&self) -> String {
-        self.uri.to_string()
+        self.url.as_str().to_owned()
     }
 
     pub(super) fn uri(&self) -> &Uri {
         &self.uri
     }
 
-    /// The address a redirect's `Location` names, joined to this one
-    /// (RFC 3986, section 5.2.2). It keeps this address's secret mark,
-    /// so a key carried on is never shown. An error when the result is
-    /// not an address the client may request.
+    /// The address a redirect's `Location` names, joined to this one by
+    /// the `url` crate, as the catalog crate joins a page's links. It
+    /// keeps this address's secret mark, so a key carried on is never
+    /// shown. An error when the result is not an address the client may
+    /// request.
     pub fn join(&self, reference: &str) -> Result<Address, AddressError> {
-        let joined = join_reference(&self.expose(), reference).ok_or(AddressError::Host)?;
-        Address::parse_with(&joined, self.secret)
+        if bad_text(reference) {
+            return Err(AddressError::Characters);
+        }
+        let joined = self.url.join(reference).map_err(|_| AddressError::Host)?;
+        Address::from_url(joined, self.secret)
     }
 }
 
@@ -178,8 +199,10 @@ pub struct Origin {
 /// True for an address on a private network as R4 defines it: loopback,
 /// the three private IPv4 ranges, link-local, the shared range
 /// 100.64.0.0/10, unique-local IPv6. Also the unspecified, broadcast
-/// and multicast addresses, which no catalog lives at, and an IPv4
-/// address inside IPv6 (mapped or compatible) by its IPv4 rule.
+/// and multicast addresses, which no catalog lives at; the old IPv6
+/// site-local range fec0::/10; and an IPv4 address inside IPv6 (mapped,
+/// compatible, NAT64's 64:ff9b::/96, or 6to4's 2002::/16) by its IPv4
+/// rule.
 pub fn is_private_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
@@ -206,13 +229,28 @@ pub fn is_private_ip(ip: IpAddr) -> bool {
             {
                 return is_private_ip(IpAddr::V4(v4));
             }
+            // NAT64: 64:ff9b::a.b.c.d.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return is_private_ip(IpAddr::V4(embedded_v4(s[6], s[7])));
+            }
+            // 6to4: 2002:aabb:ccdd::.
+            if s[0] == 0x2002 {
+                return is_private_ip(IpAddr::V4(embedded_v4(s[1], s[2])));
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || (s[0] & 0xfe00) == 0xfc00
                 || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] & 0xffc0) == 0xfec0
         }
     }
+}
+
+fn embedded_v4(high: u16, low: u16) -> Ipv4Addr {
+    let [a, b] = high.to_be_bytes();
+    let [c, d] = low.to_be_bytes();
+    Ipv4Addr::new(a, b, c, d)
 }
 
 /// True for a host that is private by its name or its literal address,
@@ -228,125 +266,6 @@ pub fn is_private_host(host: &str) -> bool {
         return true;
     }
     host.parse::<IpAddr>().is_ok_and(is_private_ip)
-}
-
-/// Joins a reference to a base address, as RFC 3986 section 5.2.2 says,
-/// with the fragment dropped. `None` when the base has no scheme.
-fn join_reference(base: &str, reference: &str) -> Option<String> {
-    let reference = match reference.find('#') {
-        Some(i) => &reference[..i],
-        None => reference,
-    };
-    let (b_scheme, b_rest) = base.split_once(':')?;
-    let (b_authority, b_path, b_query) = split_hier(b_rest);
-    // A scheme of its own: letters first, then letters, digits, + - .
-    if let Some(colon) = reference.find(':') {
-        let head = &reference[..colon];
-        if !head.is_empty()
-            && head.starts_with(|c: char| c.is_ascii_alphabetic())
-            && head
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
-        {
-            let (r_authority, r_path, r_query) = split_hier(&reference[colon + 1..]);
-            return Some(assemble(
-                head,
-                r_authority,
-                &remove_dot_segments(r_path),
-                r_query,
-            ));
-        }
-    }
-    let (r_authority, r_path, r_query) = split_hier(reference);
-    if r_authority.is_some() {
-        return Some(assemble(
-            b_scheme,
-            r_authority,
-            &remove_dot_segments(r_path),
-            r_query,
-        ));
-    }
-    if r_path.is_empty() {
-        let query = if r_query.is_some() { r_query } else { b_query };
-        return Some(assemble(b_scheme, b_authority, b_path, query));
-    }
-    let path = if r_path.starts_with('/') {
-        remove_dot_segments(r_path)
-    } else {
-        let merged = if b_authority.is_some() && b_path.is_empty() {
-            format!("/{r_path}")
-        } else {
-            match b_path.rfind('/') {
-                Some(i) => format!("{}{}", &b_path[..=i], r_path),
-                None => r_path.to_string(),
-            }
-        };
-        remove_dot_segments(&merged)
-    };
-    Some(assemble(b_scheme, b_authority, &path, r_query))
-}
-
-/// Splits what follows a scheme's colon into authority, path and query.
-fn split_hier(text: &str) -> (Option<&str>, &str, Option<&str>) {
-    let (before_query, query) = match text.find('?') {
-        Some(i) => (&text[..i], Some(&text[i + 1..])),
-        None => (text, None),
-    };
-    if let Some(after) = before_query.strip_prefix("//") {
-        let end = after.find('/').unwrap_or(after.len());
-        (Some(&after[..end]), &after[end..], query)
-    } else {
-        (None, before_query, query)
-    }
-}
-
-fn assemble(scheme: &str, authority: Option<&str>, path: &str, query: Option<&str>) -> String {
-    let mut out = format!("{scheme}:");
-    if let Some(a) = authority {
-        out.push_str("//");
-        out.push_str(a);
-    }
-    out.push_str(path);
-    if let Some(q) = query {
-        out.push('?');
-        out.push_str(q);
-    }
-    out
-}
-
-/// RFC 3986, section 5.2.4.
-fn remove_dot_segments(path: &str) -> String {
-    let mut input = path.to_string();
-    let mut output = String::new();
-    while !input.is_empty() {
-        if let Some(rest) = input.strip_prefix("../") {
-            input = rest.to_string();
-        } else if let Some(rest) = input.strip_prefix("./") {
-            input = rest.to_string();
-        } else if input.starts_with("/./") {
-            input = input[2..].to_string();
-        } else if input == "/." {
-            input = "/".to_string();
-        } else if input.starts_with("/../") || input == "/.." {
-            input = if input == "/.." {
-                "/".to_string()
-            } else {
-                input[3..].to_string()
-            };
-            match output.rfind('/') {
-                Some(i) => output.truncate(i),
-                None => output.clear(),
-            }
-        } else if input == "." || input == ".." {
-            input.clear();
-        } else {
-            let start = usize::from(input.starts_with('/'));
-            let end = input[start..].find('/').map_or(input.len(), |i| i + start);
-            output.push_str(&input[..end]);
-            input = input[end..].to_string();
-        }
-    }
-    output
 }
 
 #[cfg(test)]
@@ -371,22 +290,33 @@ mod tests {
         ] {
             assert_eq!(Address::parse(bad), Err(AddressError::Scheme), "{bad}");
         }
-        assert_eq!(
-            Address::parse("https://books.example/a\nb"),
-            Err(AddressError::Characters)
+        for bad in [
+            "https://books.example/a\nb",
+            "https://books.example/a b",
+            "https://books.example/a\tb",
+            "https://books.example\\a",
+            " https://books.example/",
+        ] {
+            assert_eq!(
+                Address::parse(bad),
+                Err(AddressError::Characters),
+                "{bad:?}"
+            );
+        }
+        // Text outside ASCII is percent-encoded, as the catalog crate does.
+        assert!(
+            Address::parse("https://books.example/\u{e9}")
+                .unwrap()
+                .expose()
+                .ends_with("/%C3%A9")
         );
-        assert_eq!(
-            Address::parse("https://books.example/a b"),
-            Err(AddressError::Characters)
-        );
-        assert_eq!(
-            Address::parse("https://books.example/\u{e9}"),
-            Err(AddressError::Characters)
-        );
-        assert_eq!(Address::parse("https:///path"), Err(AddressError::Host));
-        assert_eq!(Address::parse("https:books"), Err(AddressError::Host));
+        assert_eq!(Address::parse("https://"), Err(AddressError::Host));
         assert_eq!(
             Address::parse("https://ada:pw@books.example/"),
+            Err(AddressError::UserInfo)
+        );
+        assert_eq!(
+            Address::parse("https://ada@books.example/"),
             Err(AddressError::UserInfo)
         );
     }
@@ -398,6 +328,7 @@ mod tests {
         assert!(a.is_secret());
         assert_eq!(a.host(), "books.example");
         assert_eq!(a.port(), 8443);
+        assert_eq!(a.last_segment().as_deref(), Some("0123-secret-key"));
         let shown = format!("{a:?}");
         assert!(!shown.contains("secret-key"), "{shown}");
         assert!(a.expose().contains("secret-key"));
@@ -438,9 +369,14 @@ mod tests {
             "fd12:3456::1",
             "fe80::1",
             "febf::1",
+            "fec0::1",
             "::ffff:192.168.1.1",
             "::ffff:127.0.0.1",
             "::10.0.0.1",
+            "64:ff9b::c0a8:101",
+            "64:ff9b::7f00:1",
+            "2002:c0a8:101::1",
+            "2002:a00:1::",
         ] {
             let ip: IpAddr = private.parse().unwrap();
             assert!(is_private_ip(ip), "{private}");
@@ -454,8 +390,9 @@ mod tests {
             "100.63.255.255",
             "100.128.0.0",
             "2001:db8::1",
-            "fec0::1",
             "::ffff:203.0.113.9",
+            "64:ff9b::cb00:7109",
+            "2002:cb00:7109::1",
         ] {
             let ip: IpAddr = public.parse().unwrap();
             assert!(!is_private_ip(ip), "{public}");
@@ -467,19 +404,26 @@ mod tests {
         assert!(is_private_host("192.168.0.4"));
         assert!(!is_private_host("books.example"));
         assert!(!is_private_host("203.0.113.9"));
+        // The web's address rules read the short forms of an IPv4
+        // address, so the host the client checks is the address itself.
+        for short in ["http://0x7f.1/", "http://2130706433/", "http://0177.0.0.1/"] {
+            let a = Address::parse(short).unwrap();
+            assert_eq!(a.host(), "127.0.0.1", "{short}");
+            assert!(is_private_host(&a.host()), "{short}");
+        }
     }
 
     /// RFC 3986, section 5.4: the normal and abnormal examples that stay
-    /// within http.
+    /// within http, joined by the `url` crate.
     #[test]
     fn locations_join_as_rfc_3986_says() {
-        let base = "http://a/b/c/d;p?q";
+        let base = Address::parse("http://a/b/c/d;p?q").unwrap();
         for (reference, expected) in [
             ("g", "http://a/b/c/g"),
             ("./g", "http://a/b/c/g"),
             ("g/", "http://a/b/c/g/"),
             ("/g", "http://a/g"),
-            ("//g", "http://g"),
+            ("//g", "http://g/"),
             ("?y", "http://a/b/c/d;p?y"),
             ("g?y", "http://a/b/c/g?y"),
             ("#s", "http://a/b/c/d;p?q"),
@@ -502,12 +446,21 @@ mod tests {
             ("g/../h", "http://a/b/c/h"),
             ("g;x=1/../y", "http://a/b/c/y"),
             ("https://other.example/x/../y", "https://other.example/y"),
+            // Where the web's rules and the strict RFC differ, the
+            // catalog crate's answer: an encoded dot is a dot, and
+            // `http:g` is a path on the same host.
+            ("%2e%2e/g", "http://a/b/g"),
+            ("http:g", "http://a/b/c/g"),
         ] {
             assert_eq!(
-                join_reference(base, reference).as_deref(),
-                Some(expected),
+                base.join(reference).map(|a| a.expose()).as_deref(),
+                Ok(expected),
                 "{reference}"
             );
+        }
+        // A backslash is refused, never read as a slash to another host.
+        for bad in ["/\\evil.example/x", "\\\\evil.example\\x", "a\\b"] {
+            assert_eq!(base.join(bad), Err(AddressError::Characters), "{bad}");
         }
     }
 
@@ -519,6 +472,10 @@ mod tests {
         assert!(next.expose().ends_with("/api/opds/key/all?page=2"));
         assert_eq!(a.join("file:///etc/passwd"), Err(AddressError::Scheme));
         assert_eq!(a.join("javascript:x"), Err(AddressError::Scheme));
+        assert_eq!(
+            a.join("https://ada@other.example/"),
+            Err(AddressError::UserInfo)
+        );
         assert_eq!(
             a.join("http://other.example/b").unwrap().origin().host,
             "other.example"

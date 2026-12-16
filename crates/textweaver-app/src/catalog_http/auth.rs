@@ -3,9 +3,10 @@
 
 use std::fmt;
 
+use base64::Engine as _;
+use md5::Digest as _;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use ring::rand::{SecureRandom, SystemRandom};
-
-use super::md5;
 
 /// A password, a key, or a secret address, held only in memory for as
 /// long as it is needed.
@@ -13,8 +14,13 @@ use super::md5;
 /// It has no readable debug form and no `Display`, so it cannot be
 /// formatted into a message, an error or a log line by accident; its
 /// text is reached only through [`Secret::expose`], named so that every
-/// use is plain to a reviewer. Its bytes are overwritten when it is
-/// dropped (best effort: an allocator may have copied them before).
+/// use is plain to a reviewer.
+///
+/// Its bytes are overwritten when it is dropped, and that is a courtesy,
+/// not a guarantee: copies made on the way are not reached (a string
+/// grown in place, the header value handed to the HTTP library, the
+/// encoded Basic text, the text hashed for Digest, and a secret address,
+/// which lives in [`super::Address`] for as long as it is held).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Secret(String);
 
@@ -52,7 +58,7 @@ impl Drop for Secret {
 /// A user name and password for one server.
 ///
 /// An empty password is never sent (R9): [`Credentials::new`] refuses
-/// one. The debug form shows the user name only.
+/// one. The debug form shows neither the user name nor the password.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
     username: String,
@@ -88,10 +94,7 @@ impl Credentials {
 
 impl fmt::Debug for Credentials {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Credentials")
-            .field("username", &self.username)
-            .field("password", &"hidden")
-            .finish()
+        f.write_str("Credentials(hidden)")
     }
 }
 
@@ -314,7 +317,7 @@ impl DigestAlgorithm {
 
     fn hash_hex(self, data: &str) -> String {
         match self {
-            DigestAlgorithm::Md5 => hex(&md5::digest(data.as_bytes())),
+            DigestAlgorithm::Md5 => hex(&md5::Md5::digest(data.as_bytes())),
             DigestAlgorithm::Sha256 => {
                 hex(ring::digest::digest(&ring::digest::SHA256, data.as_bytes()).as_ref())
             }
@@ -397,6 +400,11 @@ pub(super) fn basic_header(credentials: &Credentials) -> Secret {
     Secret::new(format!("Basic {}", base64(plain.expose().as_bytes())))
 }
 
+/// Standard base64 with padding (RFC 4648), for Basic.
+pub(super) fn base64(data: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
 /// The `Authorization` value for HTTP Digest, for one request: `method`
 /// and `uri` (its path and query, as sent), the nonce count `nc` and
 /// the client nonce `cnonce`.
@@ -429,9 +437,19 @@ pub(super) fn digest_header(
     } else {
         alg.hash_hex(&format!("{}:{}:{}", ha1.expose(), challenge.nonce, ha2))
     };
+    // A user name outside ASCII goes as `username*` (RFC 7616, section
+    // 3.4.4), never raw inside the quoted string.
+    let user = credentials.username();
+    let user_field = if user.is_ascii() {
+        format!("username=\"{}\"", quote(user))
+    } else {
+        format!(
+            "username*=UTF-8''{}",
+            utf8_percent_encode(user, NON_ALPHANUMERIC)
+        )
+    };
     let mut value = format!(
-        "Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", algorithm={}, response=\"{}\"",
-        quote(credentials.username()),
+        "Digest {user_field}, realm=\"{}\", nonce=\"{}\", uri=\"{}\", algorithm={}, response=\"{}\"",
         quote(&challenge.realm),
         quote(&challenge.nonce),
         quote(uri),
@@ -477,33 +495,6 @@ pub(super) fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Standard base64 with padding (RFC 4648), for Basic.
-pub(super) fn base64(data: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let b = [
-            chunk[0],
-            chunk.get(1).copied().unwrap_or(0),
-            chunk.get(2).copied().unwrap_or(0),
-        ];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        out.push(ALPHABET[(n >> 18) as usize & 63] as char);
-        out.push(ALPHABET[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            ALPHABET[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            ALPHABET[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,7 +510,7 @@ mod tests {
         let c = creds("ada", "hunter2-key");
         let shown = format!("{c:?}");
         assert!(!shown.contains("hunter2"), "{shown}");
-        assert!(shown.contains("ada"), "{shown}");
+        assert!(!shown.contains("ada"), "{shown}");
         assert!(!format!("{:?}", basic_header(&c)).contains("aHVudGVy"));
     }
 
@@ -698,6 +689,41 @@ mod tests {
         let h = digest_header(&creds("a", "b"), &ch, "GET", "/", 1, "c");
         assert!(!h.expose().contains("qop="), "{}", h.expose());
         assert!(!h.expose().contains("cnonce"), "{}", h.expose());
+    }
+
+    /// RFC 1321, appendix A.5, through the digest Digest sign-in uses.
+    #[test]
+    fn md5_matches_rfc_1321() {
+        for (text, hash) in [
+            ("", "d41d8cd98f00b204e9800998ecf8427e"),
+            ("a", "0cc175b9c0f1b6a831c399e269772661"),
+            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
+            ("message digest", "f96b697d7cb7938d525a2f31aaf161d0"),
+            (
+                "abcdefghijklmnopqrstuvwxyz",
+                "c3fcd3d76192e4007dfb496cca67e13b",
+            ),
+            (
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
+                "d174ab98d277d9f5a5611c2c9f419d9f",
+            ),
+            (
+                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
+                "57edf4a22be3c955ac49da2e2107b67a",
+            ),
+        ] {
+            assert_eq!(DigestAlgorithm::Md5.hash_hex(text), hash, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_outside_ascii_goes_as_username_star() {
+        let ch = digest_of("Digest realm=\"r\", nonce=\"n\", qop=\"auth\"");
+        let h = digest_header(&creds("J\u{e4}s\u{f8}n", "pw"), &ch, "GET", "/", 1, "c");
+        let text = h.expose();
+        assert!(text.contains("username*=UTF-8''J%C3%A4s%C3%B8n"), "{text}");
+        assert!(!text.contains("username=\""), "{text}");
+        assert!(text.is_ascii(), "{text}");
     }
 
     #[test]

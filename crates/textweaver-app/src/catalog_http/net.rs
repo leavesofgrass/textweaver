@@ -1,6 +1,6 @@
 //! The one file of the catalog client that touches the HTTP library
-//! (ureq, through `textweaver-components`), set up for catalogs in its
-//! own way (R4), never with the defaults the rest of textweaver uses:
+//! (ureq), set up for catalogs in its own way (R4), never with the
+//! defaults the rest of textweaver uses:
 //!
 //! - no proxy, whatever the environment says;
 //! - no redirect followed by the library: the client follows them;
@@ -9,38 +9,49 @@
 //!   the byte limit is on the bytes as they are;
 //! - every address a host name resolves to is checked against the
 //!   private ranges before a socket opens ([`CheckedResolver`]);
-//! - an idle timer of textweaver's own ([`IdleConnector`]), since the
-//!   library's body timeout is a total;
+//! - every wait for the network, the TLS handshake's included, is cut
+//!   into steps of a second, so the cancel flag stops it within about a
+//!   second, with an idle timer of textweaver's own ([`IdleConnector`]),
+//!   since the library's body timeout is a total;
 //! - a server's certificate file as the only roots for its own origin;
 //! - nothing pooled between requests.
 //!
 //! The library's own words never leave this file: every error becomes a
 //! [`Reason`].
+//!
+//! The library writes request lines and headers, `Authorization`
+//! included, at its debug and trace levels. textweaver's log file drops
+//! the library's records below Info (`crate::logfile::keeps`); any other
+//! logger must keep that filter.
 
 use std::io::{self, Read};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use textweaver_components::ureq;
 use ureq::Agent;
 use ureq::config::Config;
 use ureq::tls::{Certificate, PemItem, RootCerts, TlsConfig};
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
 use ureq::unversioned::transport::time::Duration as WireDuration;
 use ureq::unversioned::transport::{
-    Buffers, ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
+    Buffers, ConnectionDetails, Connector, NextTimeout, RustlsConnector, TcpConnector, Transport,
 };
 
 pub(super) use ureq::http::Uri;
 
-use super::address::{Address, is_private_host, is_private_ip};
+use super::address::{is_private_host, is_private_ip};
 use super::failure::Reason;
+use super::{Address, Cancel};
 
 /// The largest certificate file read.
 const MAX_CA_FILE: u64 = 1024 * 1024;
+
+/// The longest single wait for the network: the cancel flag is looked
+/// at between two.
+const STEP: Duration = Duration::from_secs(1);
 
 /// A server's own root certificates, from its certificate file.
 #[derive(Clone)]
@@ -81,17 +92,34 @@ pub(super) fn load_roots(path: &Path) -> Result<Roots, Reason> {
 }
 
 /// Test-only ways to reach a stand-in server: a host name mapped to a
-/// loopback address, and host names treated as on the public internet.
-/// Empty outside tests.
+/// loopback address, host names treated as on the public internet, and
+/// shorter timers. Empty outside tests. In tests, a name that is not
+/// mapped and not a loopback address is never looked up.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Hooks {
     #[cfg(test)]
     pub hosts: Vec<(String, SocketAddr)>,
+    /// Shared, so a test can change a name's answer between two calls.
     #[cfg(test)]
-    pub public: Vec<String>,
+    pub public: Arc<Mutex<Vec<String>>>,
     /// A shorter idle time, so a test of a stall takes a moment.
     #[cfg(test)]
     pub idle: Option<Duration>,
+    /// A shorter window for a book's least rate.
+    #[cfg(test)]
+    pub rate_window: Option<Duration>,
+}
+
+/// What a host name is, before the library's own lookup. Outside tests
+/// every name is [`Lookup::Resolve`].
+#[cfg_attr(not(test), allow(dead_code))]
+enum Lookup {
+    /// A test stand-in's address.
+    Mapped(SocketAddr),
+    /// Looked up by the library's resolver.
+    Resolve,
+    /// Refused without a lookup (tests only).
+    Refused,
 }
 
 impl Hooks {
@@ -106,20 +134,39 @@ impl Hooks {
         normal
     }
 
-    fn lookup(&self, _host: &str) -> Option<SocketAddr> {
+    /// The window of a book's least rate.
+    pub fn rate_window(&self, normal: Duration) -> Duration {
+        #[cfg(test)]
+        {
+            if let Some(w) = self.rate_window {
+                return w;
+            }
+        }
+        normal
+    }
+
+    fn lookup(&self, _host: &str) -> Lookup {
         #[cfg(test)]
         {
             if let Some((_, a)) = self.hosts.iter().find(|(h, _)| h == _host) {
-                return Some(*a);
+                return Lookup::Mapped(*a);
+            }
+            if !_host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+            {
+                return Lookup::Refused;
             }
         }
-        None
+        Lookup::Resolve
     }
 
     fn is_public(&self, _host: &str) -> bool {
         #[cfg(test)]
         {
-            if self.public.iter().any(|h| h == _host) {
+            if let Ok(p) = self.public.lock()
+                && p.iter().any(|h| h == _host)
+            {
                 return true;
             }
         }
@@ -158,7 +205,9 @@ pub(super) struct Wire<'a> {
     pub idle: Duration,
     /// The server's own roots, only for its own origin.
     pub roots: Option<Roots>,
+    /// The host may be on a private network (B4).
     pub private_allowed: bool,
+    pub cancel: Option<Cancel>,
     pub hooks: &'a Hooks,
 }
 
@@ -168,8 +217,6 @@ pub(super) struct WireReply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: WireBody,
-    /// The addresses the host resolved to included a private one.
-    pub saw_private: bool,
 }
 
 impl WireReply {
@@ -211,18 +258,22 @@ const KEPT_HEADERS: &[&str] = &[
 /// Sends one request.
 pub(super) fn send(wire: Wire<'_>) -> Result<WireReply, WireError> {
     let refused = Arc::new(Mutex::new(None));
-    let saw_private = Arc::new(AtomicBool::new(false));
     let fired = Arc::new(AtomicBool::new(false));
     let resolver = CheckedResolver {
         allow_private: wire.private_allowed,
         refused: Arc::clone(&refused),
-        saw_private: Arc::clone(&saw_private),
         hooks: wire.hooks.clone(),
     };
-    let connector = DefaultConnector::new().chain(IdleConnector {
-        idle: wire.idle,
-        fired: Arc::clone(&fired),
-    });
+    // TCP, then the idle and cancel steps, then TLS over them, so the
+    // handshake's waits are cut into steps too.
+    let connector = ()
+        .chain(TcpConnector::default())
+        .chain(IdleConnector {
+            idle: wire.idle,
+            fired: Arc::clone(&fired),
+            cancel: wire.cancel.clone(),
+        })
+        .chain(RustlsConnector::default());
     let mut tls = TlsConfig::builder();
     if let Some(roots) = &wire.roots {
         tls = tls.root_certs(RootCerts::Specific(Arc::clone(&roots.0)));
@@ -290,7 +341,6 @@ pub(super) fn send(wire: Wire<'_>) -> Result<WireReply, WireError> {
             reader: Box::new(response.into_body().into_reader()),
             fired,
         },
-        saw_private: saw_private.load(Ordering::SeqCst),
     })
 }
 
@@ -325,7 +375,7 @@ fn reason_of(e: &ureq::Error, idle_fired: bool) -> Reason {
             }
         }
         ureq::Error::HostNotFound => Reason::NameNotFound,
-        ureq::Error::Io(io) => reason_of_io_kind(io.kind()),
+        ureq::Error::Io(io) => reason_of_io(io, idle_fired),
         ureq::Error::ConnectionFailed => Reason::Refused,
         ureq::Error::BodyExceedsLimit(_) | ureq::Error::LargeResponseHeader(_, _) => {
             Reason::TooLarge
@@ -338,11 +388,18 @@ fn reason_of(e: &ureq::Error, idle_fired: bool) -> Reason {
     }
 }
 
-/// The fixed reason for an error while reading a body: the library's
-/// error inside it when there is one.
+/// The fixed reason for an I/O error: the library's error inside it when
+/// there is one, or the TLS library's (a certificate refused during the
+/// handshake comes back this way).
 fn reason_of_io(e: &io::Error, idle_fired: bool) -> Reason {
-    if let Some(inner) = e.get_ref().and_then(|x| x.downcast_ref::<ureq::Error>()) {
-        return reason_of(inner, idle_fired);
+    if let Some(inner) = e.get_ref() {
+        if let Some(u) = inner.downcast_ref::<ureq::Error>() {
+            return reason_of(u, idle_fired);
+        }
+        let named = certificate_reason(&format!("{inner:?}"));
+        if named != Reason::Other {
+            return named;
+        }
     }
     if idle_fired && e.kind() == io::ErrorKind::TimedOut {
         return Reason::Stalled;
@@ -368,7 +425,8 @@ fn reason_of_io_kind(kind: io::ErrorKind) -> Reason {
 }
 
 /// Reads a certificate failure from the TLS library's error, by the
-/// names of its kinds (its own words are never shown).
+/// names of its kinds (its own words are never shown). The TLS tests
+/// hold these names to the library's.
 fn certificate_reason(debug: &str) -> Reason {
     if !debug.starts_with("InvalidCertificate") {
         return Reason::Other;
@@ -384,12 +442,12 @@ fn certificate_reason(debug: &str) -> Reason {
 
 /// Resolves with the library's own resolver, then refuses a private
 /// address unless it is allowed, before any socket opens. Every address
-/// the library connects to comes from here.
+/// the library connects to comes from here, on every request, so an
+/// answer that changes between two requests is checked again.
 #[derive(Debug)]
 struct CheckedResolver {
     allow_private: bool,
     refused: Arc<Mutex<Option<String>>>,
-    saw_private: Arc<AtomicBool>,
     hooks: Hooks,
 }
 
@@ -407,51 +465,52 @@ impl Resolver for CheckedResolver {
             .trim_end_matches(']')
             .to_ascii_lowercase();
         let addrs = match self.hooks.lookup(&host) {
-            Some(a) => {
+            Lookup::Mapped(a) => {
                 let mut v = self.empty();
                 v.push(a);
                 v
             }
-            None => DefaultResolver::default().resolve(uri, config, timeout)?,
+            Lookup::Resolve => DefaultResolver::default().resolve(uri, config, timeout)?,
+            Lookup::Refused => return Err(ureq::Error::HostNotFound),
         };
         let private = if self.hooks.is_public(&host) {
             false
         } else {
             is_private_host(&host) || addrs.iter().any(|a| is_private_ip(a.ip()))
         };
-        if private {
-            self.saw_private.store(true, Ordering::SeqCst);
-            if !self.allow_private {
-                if let Ok(mut g) = self.refused.lock() {
-                    *g = Some(host);
-                }
-                return Err(ureq::Error::HostNotFound);
+        if private && !self.allow_private {
+            if let Ok(mut g) = self.refused.lock() {
+                *g = Some(host);
             }
+            return Err(ureq::Error::HostNotFound);
         }
         Ok(addrs)
     }
 }
 
 /// Wraps each connection so no wait for input lasts longer than the
-/// idle time.
+/// idle time, and none longer than a step without a look at the cancel
+/// flag.
 #[derive(Debug)]
 struct IdleConnector {
     idle: Duration,
     fired: Arc<AtomicBool>,
+    cancel: Option<Cancel>,
 }
 
-impl Connector<Box<dyn Transport>> for IdleConnector {
+impl<In: Transport> Connector<In> for IdleConnector {
     type Out = IdleTransport;
 
     fn connect(
         &self,
         _details: &ConnectionDetails<'_>,
-        chained: Option<Box<dyn Transport>>,
+        chained: Option<In>,
     ) -> Result<Option<IdleTransport>, ureq::Error> {
         Ok(chained.map(|inner| IdleTransport {
-            inner,
+            inner: Box::new(inner),
             idle: self.idle,
             fired: Arc::clone(&self.fired),
+            cancel: self.cancel.clone(),
         }))
     }
 }
@@ -461,23 +520,14 @@ struct IdleTransport {
     inner: Box<dyn Transport>,
     idle: Duration,
     fired: Arc<AtomicBool>,
+    cancel: Option<Cancel>,
 }
 
 impl IdleTransport {
-    /// The wait, capped at the idle time; true when the cap applies.
-    fn cap(&self, timeout: NextTimeout) -> (NextTimeout, bool) {
-        let idle = WireDuration::Exact(self.idle);
-        if timeout.after > idle {
-            (
-                NextTimeout {
-                    after: idle,
-                    reason: timeout.reason,
-                },
-                true,
-            )
-        } else {
-            (timeout, false)
-        }
+    fn stopped(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::SeqCst))
     }
 }
 
@@ -487,7 +537,18 @@ impl Transport for IdleTransport {
     }
 
     fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
-        let (t, capped) = self.cap(timeout);
+        // A write is not cut into steps: a write that timed out may have
+        // sent part of its bytes, and sending them again would break the
+        // request. Writes are short; the wait is capped at the idle time.
+        if self.stopped() {
+            return Err(ureq::Error::Timeout(timeout.reason));
+        }
+        let outer: Duration = *timeout.after;
+        let capped = outer > self.idle;
+        let t = NextTimeout {
+            after: WireDuration::Exact(outer.min(self.idle)),
+            reason: timeout.reason,
+        };
         let r = self.inner.transmit_output(amount, t);
         if capped && matches!(r, Err(ureq::Error::Timeout(_))) {
             self.fired.store(true, Ordering::SeqCst);
@@ -496,12 +557,31 @@ impl Transport for IdleTransport {
     }
 
     fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
-        let (t, capped) = self.cap(timeout);
-        let r = self.inner.await_input(t);
-        if capped && matches!(r, Err(ureq::Error::Timeout(_))) {
-            self.fired.store(true, Ordering::SeqCst);
+        let start = Instant::now();
+        let outer: Duration = *timeout.after;
+        loop {
+            if self.stopped() {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            let spent = start.elapsed();
+            let left_outer = outer.saturating_sub(spent);
+            let left_idle = self.idle.saturating_sub(spent);
+            let wait = STEP.min(left_outer).min(left_idle);
+            if wait.is_zero() {
+                if left_idle.is_zero() && !left_outer.is_zero() {
+                    self.fired.store(true, Ordering::SeqCst);
+                }
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
+            let step = NextTimeout {
+                after: WireDuration::Exact(wait),
+                reason: timeout.reason,
+            };
+            match self.inner.await_input(step) {
+                Err(ureq::Error::Timeout(_)) => continue,
+                other => return other,
+            }
         }
-        r
     }
 
     fn is_open(&mut self) -> bool {

@@ -99,9 +99,10 @@ pub enum Failure {
     PlainLinkNotAllowed,
     /// A redirect from `https` to `http`, refused (B2).
     RedirectToPlain,
-    /// A catalog on the public internet leads to a computer on the
-    /// reader's own network (B4, R4); `host` is the host name to name in
-    /// the question. Nothing was sent to it.
+    /// A request would reach a computer on the reader's own network that
+    /// the saved server is not (B4, R4): a link or redirect from a public
+    /// catalog, or from a home catalog to another home address. `host`
+    /// is the host name to name in the question. Nothing was sent to it.
     PrivateAddress {
         /// The host, to name in the question.
         host: String,
@@ -117,6 +118,15 @@ pub enum Failure {
     DigestUnsupported,
     /// The server asks for a sign-in textweaver does not know.
     SignInUnsupported,
+    /// The address holds the server's key (R2) but is not the server's
+    /// own: another host, or another port of it. Refused; nothing was
+    /// sent. The key never goes anywhere but its own server.
+    KeyElsewhere,
+    /// Over plain HTTP, a server that signed in with Digest before now
+    /// asks for Basic, which would send the password itself (B3). Nothing
+    /// was sent; the app asks the reader again before saving the server
+    /// with `digest_used` off.
+    WeakerSignIn,
 }
 
 impl Failure {

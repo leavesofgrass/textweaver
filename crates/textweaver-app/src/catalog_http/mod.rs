@@ -4,40 +4,66 @@
 //! One [`Client`] per saved server address (its catalog, or its position
 //! sync). It fetches only what it is asked for, one address at a time:
 //! there is no way to hand it a list of links, so it can never run ahead
-//! of the reader (B6).
+//! of the reader (B6). The only repeats within one call are following a
+//! redirect, answering one challenge, and one retry on a stale Digest
+//! nonce.
 //!
-//! - **Addresses:** only `http` and `https` ([`Address`]); a user name or
-//!   password inside an address is refused. An address may hold a key
-//!   (R2): it has no readable debug form, and [`Address::host`] is what
-//!   is shown.
+//! - **Addresses:** only `http` and `https` ([`Address`]), read and joined
+//!   by the `url` crate as the catalog crate reads them; a user name or
+//!   password inside an address is refused, and so is a backslash.
 //! - **Redirects** are followed by the client, not the library: at most
-//!   five, never from `https` to `http`, the sign-in only to the server's
-//!   own origin (scheme, host, port), and a redirect or link from a
-//!   public catalog into the reader's own network is refused until the
-//!   reader says yes ([`Failure::PrivateAddress`]).
-//! - **Private addresses** (R4) are checked on the addresses a host name
-//!   resolves to, before any socket opens, for the first request and
-//!   each redirect. A saved server on a home address is the reader's own
-//!   choice and needs no question; so are other home addresses it leads
-//!   to.
+//!   five, never from `https` to `http`. On a hop to another origin only
+//!   `Accept`, `Range` and `If-Range` go with it: no sign-in, no secret
+//!   header, nothing else. A PUT (a place sent) follows a 307 or 308
+//!   only within the server's own origin, and is never turned into a
+//!   GET.
+//! - **The home network (B4, R4)** is decided for each request, by the
+//!   host it goes to and the addresses that host resolves to, before any
+//!   socket opens. A request may reach a private address with no
+//!   question only when its host is the saved server's own host, as the
+//!   reader entered it (a home address written out, `localhost`, or a
+//!   name the reader's own network answers for). Any other host that is
+//!   on a private network, or resolves to one, is
+//!   [`Failure::PrivateAddress`]: a link or redirect from a public
+//!   catalog, from a public hop of a redirect, or from a home catalog to
+//!   another home address, until the reader says yes for this catalog
+//!   ([`Client::allow_private_links`]). Nothing is learned from a lookup:
+//!   a public name that resolves into the home network allows nothing
+//!   but its own requests, and an answer that changes between two
+//!   requests is checked again each time.
 //! - **Sign-in** (B2, R4): nothing is sent until the server asks (or,
 //!   for the position sync server's `sync_basic`, when the entry says
-//!   so). Over HTTPS Basic is preferred, over plain HTTP Digest; any
-//!   password, key or secret address over plain HTTP needs the reader's
-//!   yes first ([`Failure::PlainHttpNotAllowed`]). A 401 after the
-//!   password was sent is [`Failure::SignInRefused`] and stops: no retry
-//!   loop. A stale Digest nonce is retried once.
+//!   so), and only to the server's own origin. Over HTTPS Basic is
+//!   preferred, over plain HTTP Digest; any password over plain HTTP
+//!   needs the reader's yes first ([`Failure::PlainHttpNotAllowed`]). A
+//!   server that used Digest over plain HTTP and now asks for Basic is
+//!   [`Failure::WeakerSignIn`]. A 401 after the password was sent is
+//!   [`Failure::SignInRefused`] and stops: no retry loop.
+//! - **Keys** (R2): a key in the server's address, or a secret header
+//!   such as position sync's, goes over plain HTTP only after the
+//!   reader's yes (B3), whatever the request's origin; a secret header
+//!   goes only to the server's own origin, and an address that holds the
+//!   key goes only to the server's own host and port (or the same host
+//!   on the other scheme's own port): anything else is
+//!   [`Failure::KeyElsewhere`], and nothing is sent.
 //! - **Limits:** 8 MiB for a page, 64 KiB for a sync answer, the size the
 //!   caller gives for a book; 15 seconds to connect and 30 for a page;
-//!   2 and 5, or 5 and 10, for position sync; an idle timer of 120
-//!   seconds for a book, with no total limit; at most one request at a
-//!   time to one server and at least its `gap_ms` between two
-//!   ([`Gate`]).
+//!   2 and 5, or 5 and 10, for position sync; for a book an idle timer
+//!   of 120 seconds and at least 16 KiB in each 120 seconds, with no
+//!   total limit; at most one request at a time to one server and at
+//!   least its `gap_ms` between two ([`Gate`]). The cancel flag is looked
+//!   at at least once a second during every wait, the TLS handshake's
+//!   included; only the TCP connect itself (15 seconds at most) is not
+//!   cut short.
 //! - **Secrets** ([`Secret`], [`Credentials`]) live in memory for the
 //!   call, have no readable debug form, and are never put into an error
-//!   or a log line. The client logs a server id and a status, never an
-//!   address. Every failure is one of textweaver's own fixed reasons
-//!   ([`Reason`]), never the library's words.
+//!   or a log line; no debug form shows a user name or a header value.
+//!   The client logs a server id and a status, never an address. Every
+//!   failure is one of textweaver's own fixed reasons ([`Reason`]), never
+//!   the library's words.
+//! - **A certificate file** (B5) is trusted for its own server only, and
+//!   for that server the public authorities are no longer trusted; the
+//!   host name is still checked. Other hosts keep the bundled roots.
 //!
 //! The User-Agent is the project's one neutral constant,
 //! [`textweaver_components::USER_AGENT`]: nothing about the reader or
@@ -46,7 +72,6 @@
 mod address;
 mod auth;
 mod failure;
-mod md5;
 mod net;
 #[cfg(test)]
 mod tests;
@@ -75,6 +100,30 @@ pub const SYNC_LIMIT: u64 = 64 * 1024;
 /// The most of an error page that is read (its words are never shown).
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 
+/// A book's least rate: at least this many bytes in each window.
+const BOOK_LEAST_BYTES: u64 = 16 * 1024;
+
+/// The window of a book's least rate.
+const BOOK_RATE_WINDOW: Duration = Duration::from_secs(120);
+
+/// The shortest key looked for in an address's text; a shorter last
+/// segment is not taken for a key, and the address's own secret mark is
+/// used instead.
+const MIN_KEY_CHARS: usize = 8;
+
+/// Header names that carry a sign-in or a user: they go in only with
+/// [`Request::secret_header`], never [`Request::header`].
+const CREDENTIAL_HEADERS: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "x-auth-user",
+    "x-auth-key",
+];
+
+/// Header names that may go with a request to another origin.
+const OTHER_ORIGIN_HEADERS: &[&str] = &["accept", "range", "if-range"];
+
 /// The `Accept` header of a page request, the XML kind first (R4).
 pub const ACCEPT_XML_FIRST: &str = "application/atom+xml;profile=opds-catalog, application/atom+xml;q=0.9, application/opds+json;q=0.8, application/xml;q=0.5, */*;q=0.1";
 
@@ -97,8 +146,8 @@ pub enum Kind {
     /// in all (R6).
     SyncCheck,
     /// A book: at most `limit` bytes, 15 seconds to connect, then 120
-    /// seconds without progress; no total limit, so a large book is not
-    /// cut off (R4).
+    /// seconds without progress and at least 16 KiB in each 120 seconds;
+    /// no total limit, so a large book is not cut off (R4).
     Book {
         /// The most bytes taken.
         limit: u64,
@@ -144,7 +193,7 @@ impl Kind {
 pub type Cancel = Arc<AtomicBool>;
 
 /// One request: an address, what it is for, and any headers.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Request {
     address: Address,
     kind: Kind,
@@ -152,8 +201,21 @@ pub struct Request {
     cancel: Option<Cancel>,
 }
 
+impl std::fmt::Debug for Request {
+    /// The address's host, the kind and the header names: never a
+    /// header's value (a user name, a key).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(n, _)| *n).collect();
+        f.debug_struct("Request")
+            .field("address", &self.address)
+            .field("kind", &self.kind)
+            .field("headers", &names)
+            .finish()
+    }
+}
+
 /// A header's value, plain or secret.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum Value {
     Plain(String),
     Secret(Secret),
@@ -172,7 +234,7 @@ impl Request {
 
     /// A position sync request (a place, or the sign-in check), with the
     /// protocol's `Accept` header. Its user name and key go in with
-    /// [`Request::header`] and [`Request::secret_header`].
+    /// [`Request::secret_header`].
     pub fn sync(address: Address, kind: Kind) -> Request {
         Request::new(address, kind).header("Accept", ACCEPT_SYNC)
     }
@@ -192,19 +254,25 @@ impl Request {
         }
     }
 
-    /// Adds a header. A value with a line break is dropped.
+    /// Adds a header. A value with a line break is dropped, and so is a
+    /// header that carries a sign-in or a user (`Authorization`,
+    /// `Cookie`, `x-auth-user`, `x-auth-key`): those go in only with
+    /// [`Request::secret_header`].
     pub fn header(mut self, name: &'static str, value: impl Into<String>) -> Request {
         let value = value.into();
-        if !value.contains(['\r', '\n']) {
+        let credential = CREDENTIAL_HEADERS
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(name));
+        if !credential && !value.contains(['\r', '\n']) {
             self.headers.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
             self.headers.push((name, Value::Plain(value)));
         }
         self
     }
 
-    /// Adds a header whose value is a secret (position sync's key). It
-    /// goes only to the server's own origin, and over plain HTTP only
-    /// after the reader's yes.
+    /// Adds a header whose value is a secret or names the reader
+    /// (position sync's user name and key). It goes only to the server's
+    /// own origin, and over plain HTTP only after the reader's yes.
     pub fn secret_header(mut self, name: &'static str, value: Secret) -> Request {
         if !value.expose().contains(['\r', '\n']) {
             self.headers.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
@@ -239,6 +307,16 @@ impl Request {
         self.cancel
             .as_ref()
             .is_some_and(|c| c.load(Ordering::SeqCst))
+    }
+
+    /// The failure an error while reading means: stopped, if the reader
+    /// stopped it.
+    fn read_failure(&self, reason: Reason) -> Failure {
+        if self.stopped() {
+            Failure::Stopped
+        } else {
+            reason.into()
+        }
     }
 }
 
@@ -290,6 +368,39 @@ pub struct Resume {
     pub validator: String,
 }
 
+/// A book's least rate: at least [`BOOK_LEAST_BYTES`] in each window, so
+/// a server that sends a byte now and then cannot hold the download and
+/// the server's turn for ever.
+#[derive(Debug)]
+struct Rate {
+    window: Duration,
+    since: Instant,
+    bytes: u64,
+}
+
+impl Rate {
+    fn new(window: Duration) -> Rate {
+        Rate {
+            window,
+            since: Instant::now(),
+            bytes: 0,
+        }
+    }
+
+    /// Counts `n` bytes; false when a whole window passed with too few.
+    fn count(&mut self, n: usize) -> bool {
+        self.bytes += n as u64;
+        if self.since.elapsed() >= self.window {
+            if self.bytes < BOOK_LEAST_BYTES {
+                return false;
+            }
+            self.since = Instant::now();
+            self.bytes = 0;
+        }
+        true
+    }
+}
+
 /// A book being downloaded: read it with [`Download::read`]. It holds
 /// the server's turn until it is dropped (one request at a time).
 pub struct Download {
@@ -310,7 +421,8 @@ pub struct Download {
     body: WireBody,
     read: u64,
     limit: u64,
-    cancel: Option<Cancel>,
+    rate: Rate,
+    request: Request,
     _turn: Turn,
 }
 
@@ -328,20 +440,23 @@ impl std::fmt::Debug for Download {
 
 impl Download {
     /// Reads some of the book into `buf`; 0 is the end. Over the limit
-    /// is [`Reason::TooLarge`], nothing for the idle time is
-    /// [`Reason::Stalled`], the cancel flag is [`Failure::Stopped`].
+    /// is [`Reason::TooLarge`], nothing for the idle time or too little
+    /// for the least rate is [`Reason::Stalled`], the cancel flag is
+    /// [`Failure::Stopped`], within about a second of being set.
     pub fn read(&mut self, buf: &mut [u8]) -> Result<usize, Failure> {
-        if self
-            .cancel
-            .as_ref()
-            .is_some_and(|c| c.load(Ordering::SeqCst))
-        {
+        if self.request.stopped() {
             return Err(Failure::Stopped);
         }
-        let n = self.body.read(buf)?;
+        let n = self
+            .body
+            .read(buf)
+            .map_err(|r| self.request.read_failure(r))?;
         self.read += n as u64;
         if self.read > self.limit {
             return Err(Reason::TooLarge.into());
+        }
+        if n > 0 && !self.rate.count(n) {
+            return Err(Reason::Stalled.into());
         }
         Ok(n)
     }
@@ -353,8 +468,12 @@ impl Download {
 }
 
 /// One server's turn: at most one request at a time, and at least its
-/// gap between two (B1). Share one gate between the catalog and the
-/// position sync clients of one server.
+/// gap between two (B1).
+///
+/// The catalog client and the position sync client of one server share
+/// the turn and the gap only when the app builds both with
+/// [`Client::with_gate`] and one gate; [`Client::new`] makes a gate of
+/// its own.
 #[derive(Debug, Default)]
 pub struct Gate {
     state: Mutex<GateState>,
@@ -430,7 +549,8 @@ pub struct ServerConfig {
     /// The server's id: the only thing about it that reaches the log.
     pub id: String,
     /// Its own address (the catalog's, or the position sync's). Sign-in
-    /// goes only to this address's origin.
+    /// goes only to this address's origin, and only its host may be on
+    /// the home network without a question (B4).
     pub address: Address,
     /// The sign-in, when one is held.
     pub credentials: Option<Credentials>,
@@ -438,11 +558,17 @@ pub struct ServerConfig {
     /// catalog `plain_http_allowed`, for position sync
     /// `sync_plain_http_allowed`.
     pub plain_http_allowed: bool,
+    /// The server signed in with Digest before ([`Client::digest_used`],
+    /// saved by the app): over plain HTTP a later request for Basic is
+    /// [`Failure::WeakerSignIn`], not answered.
+    pub digest_used: bool,
     /// Send Basic with the first request, without waiting to be asked:
     /// position sync's `sync_basic`, off by default.
     pub basic_first: bool,
     /// A certificate file whose certificates are the only roots for this
-    /// server's own origin (B5, R4). Empty: the bundled roots.
+    /// server's own origin (B5, R4). Empty: the bundled roots. The app
+    /// sets it only from the reader's own choice, never from a server or
+    /// an imported file (R3).
     pub ca_file: Option<PathBuf>,
     /// The least time between two requests (`gap_ms`).
     pub gap: Duration,
@@ -457,6 +583,7 @@ impl ServerConfig {
             address,
             credentials: None,
             plain_http_allowed: false,
+            digest_used: false,
             basic_first: false,
             ca_file: None,
             gap: Duration::from_millis(250),
@@ -480,8 +607,8 @@ struct Session {
     asked: Option<SignInKind>,
     /// The last Digest challenge and the nonce count used with it.
     digest: Option<(DigestChallenge, u32)>,
-    /// The server's own host resolved to a home address.
-    home: bool,
+    /// The server signed in with Digest, now or before.
+    digest_used: bool,
     /// A sign-in succeeded in this session (R9).
     signed_in: bool,
 }
@@ -491,6 +618,9 @@ struct Session {
 pub struct Client {
     id: String,
     server: Address,
+    /// The key in the server's address (R2), lower-cased, when it has
+    /// one long enough to look for.
+    key: Option<Secret>,
     basic_first: bool,
     gap: Duration,
     roots: Option<Roots>,
@@ -501,6 +631,9 @@ pub struct Client {
 
 /// Seconds a `Retry-After` may ask for and still be read.
 const MAX_RETRY_AFTER: u64 = 24 * 60 * 60;
+
+/// The authorization sent with one request, and which kind it was.
+type SentSignIn = Option<(Secret, SignInKind)>;
 
 impl Client {
     /// A client with a gate of its own. A certificate file that cannot be
@@ -515,9 +648,19 @@ impl Client {
             Some(path) if !path.as_os_str().is_empty() => Some(net::load_roots(path)?),
             _ => None,
         };
-        let home = is_private_host(&config.address.host());
+        let key = if config.address.is_secret() {
+            config
+                .address
+                .last_segment()
+                .map(|k| normal_text(&k))
+                .filter(|k| k.chars().count() >= MIN_KEY_CHARS)
+                .map(Secret::new)
+        } else {
+            None
+        };
         Ok(Client {
             id: config.id,
+            key,
             basic_first: config.basic_first,
             gap: config.gap,
             roots,
@@ -525,7 +668,7 @@ impl Client {
             session: Mutex::new(Session {
                 credentials: config.credentials,
                 plain_http_allowed: config.plain_http_allowed,
-                home,
+                digest_used: config.digest_used,
                 ..Session::default()
             }),
             server: config.address,
@@ -585,6 +728,13 @@ impl Client {
         self.session().signed_in
     }
 
+    /// True once the server has signed in with Digest: the app saves it
+    /// in the server's entry and gives it back in
+    /// [`ServerConfig::digest_used`].
+    pub fn digest_used(&self) -> bool {
+        self.session().digest_used
+    }
+
     /// Fetches a page or a position sync answer, whole, within its kind's
     /// limit.
     pub fn get(&self, request: &Request) -> Result<Reply, Failure> {
@@ -601,7 +751,8 @@ impl Client {
 
     /// Opens a book for download, from `resume` when given (R5). A size
     /// the server states over the limit is refused before any byte is
-    /// read. A status that is not 200 or 206 is a failure.
+    /// read. A status that is not 200 or 206 is a failure, and so is a
+    /// 206 whose range is not the rest of the file from where it broke.
     pub fn open(&self, request: &Request, resume: Option<&Resume>) -> Result<Download, Failure> {
         let mut request = request.clone();
         if let Some(r) = resume
@@ -630,13 +781,21 @@ impl Client {
             .and_then(|v| v.trim().parse::<u64>().ok());
         let range = reply.first("content-range").and_then(parse_content_range);
         let from = resume.map_or(0, |r| r.from);
-        let resumed = reply.status == 206 && range.is_some_and(|(start, _)| start == from);
-        if reply.status == 206 && !resumed {
-            // A range other than the one asked for: not used.
-            return Err(Reason::Unreadable.into());
+        let resumed = reply.status == 206 && range.is_some_and(|r| r.start == from);
+        if reply.status == 206 {
+            // Only the rest of the file, from where it broke, is used.
+            let whole_rest = range.is_some_and(|r| {
+                r.start == from
+                    && r.end >= r.start
+                    && r.total.is_none_or(|t| r.end + 1 == t)
+                    && length.is_none_or(|l| l == r.end - r.start + 1)
+            });
+            if !whole_rest {
+                return Err(Reason::Unreadable.into());
+            }
         }
         let total = if resumed {
-            range.and_then(|(_, total)| total)
+            range.and_then(|r| r.total)
         } else {
             length
         };
@@ -662,7 +821,8 @@ impl Client {
             },
             body: reply.body,
             read: 0,
-            cancel: request.cancel.clone(),
+            rate: Rate::new(self.hooks.rate_window(BOOK_RATE_WINDOW)),
+            request,
             _turn: turn,
         })
     }
@@ -688,13 +848,18 @@ impl Client {
         if success && length.is_some_and(|l| l > limit) {
             return Err(Reason::TooLarge.into());
         }
+        let mut rate = matches!(request.kind, Kind::Book { .. })
+            .then(|| Rate::new(self.hooks.rate_window(BOOK_RATE_WINDOW)));
         let mut body = Vec::new();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
             if request.stopped() {
                 return Err(Failure::Stopped);
             }
-            let n = reply.body.read(&mut buf)?;
+            let n = reply
+                .body
+                .read(&mut buf)
+                .map_err(|r| request.read_failure(r))?;
             if n == 0 {
                 break;
             }
@@ -705,6 +870,9 @@ impl Client {
                 }
                 body.truncate(limit as usize);
                 break;
+            }
+            if rate.as_mut().is_some_and(|r| !r.count(n)) {
+                return Err(Reason::Stalled.into());
             }
         }
         drop(turn);
@@ -745,6 +913,43 @@ impl Client {
         }
     }
 
+    /// True when `address` holds the server's key: its text, decoded,
+    /// in any letter case, holds the key; or, when the server's key is
+    /// not known, the address is marked secret.
+    fn carries_key(&self, address: &Address) -> bool {
+        match &self.key {
+            Some(key) => normal_text(&address.expose()).contains(key.expose()),
+            None => address.is_secret(),
+        }
+    }
+
+    /// True when an address that holds the key may be requested at all:
+    /// the server's own host, on its own port, or on the other scheme's
+    /// own port when the server is on its scheme's own port (the same
+    /// server over `http` and `https`).
+    fn key_may_go(&self, address: &Address) -> bool {
+        let s = &self.server;
+        let own_port = |a: &Address| a.port() == if a.is_https() { 443 } else { 80 };
+        address.host() == s.host()
+            && (address.port() == s.port()
+                || (address.is_https() != s.is_https() && own_port(address) && own_port(s)))
+    }
+
+    /// Refuses an address that holds the key where it may not go, or
+    /// over plain HTTP without the reader's yes (R2, B3).
+    fn check_key(&self, address: &Address) -> Result<bool, Failure> {
+        if !self.carries_key(address) {
+            return Ok(false);
+        }
+        if !self.key_may_go(address) {
+            return Err(Failure::KeyElsewhere);
+        }
+        if !address.is_https() && !self.session().plain_http_allowed {
+            return Err(Failure::PlainHttpNotAllowed);
+        }
+        Ok(true)
+    }
+
     fn exchange_in_turn(
         &self,
         request: &Request,
@@ -753,6 +958,10 @@ impl Client {
     ) -> Result<(Address, WireReply), Failure> {
         let mut address = request.address.clone();
         let server_origin = self.server.origin();
+        let server_host = self.server.host();
+        // The key's own question first (B3), so a link that holds it is
+        // never asked about as a plain download only.
+        self.check_key(&address)?;
         // An https catalog that leads to an http link (R4).
         if self.server.is_https() && !address.is_https() && !self.session().plain_links_allowed {
             return Err(Failure::PlainLinkNotAllowed);
@@ -770,25 +979,31 @@ impl Client {
             }
             first = false;
             let own = address.origin() == server_origin;
-            let (authorization, sent_secret) = self.sign_in_for(request, &address, method, own)?;
+            let carries_key = self.check_key(&address)?;
+            let (authorization, sent_header) = self.sign_in_for(request, &address, method, own)?;
             let mut headers: Vec<(&'static str, String)> = Vec::new();
             for (name, value) in &request.headers {
+                let passes = own
+                    || OTHER_ORIGIN_HEADERS
+                        .iter()
+                        .any(|h| h.eq_ignore_ascii_case(name));
                 match value {
-                    Value::Plain(v) => headers.push((name, v.clone())),
+                    Value::Plain(v) if passes => headers.push((name, v.clone())),
                     // A secret header goes only to the server's own
                     // origin.
                     Value::Secret(s) if own => headers.push((name, s.expose().to_string())),
-                    Value::Secret(_) => {}
+                    _ => {}
                 }
             }
-            let sent_password = authorization.is_some();
-            if let Some(a) = &authorization {
+            let sent_kind = authorization.as_ref().map(|(_, k)| *k);
+            if let Some((a, _)) = &authorization {
                 headers.push(("Authorization", a.expose().to_string()));
             }
-            let private_allowed = {
-                let s = self.session();
-                own || s.home || s.private_links_allowed
-            };
+            let sent_secret = sent_header || carries_key;
+            // B4: the home network only for the saved server's own host,
+            // or after the reader's yes for this catalog.
+            let private_allowed =
+                address.host() == server_host || self.session().private_links_allowed;
             let wire = Wire {
                 method,
                 address: &address,
@@ -799,16 +1014,14 @@ impl Client {
                 idle: self.hooks.idle(request.kind.idle()),
                 roots: if own { self.roots.clone() } else { None },
                 private_allowed,
+                cancel: request.cancel.clone(),
                 hooks: &self.hooks,
             };
             let reply = match net::send(wire) {
                 Ok(r) => r,
                 Err(WireError::Private(host)) => return Err(Failure::PrivateAddress { host }),
-                Err(WireError::Failed(r)) => return Err(r.into()),
+                Err(WireError::Failed(r)) => return Err(request.read_failure(r)),
             };
-            if own && reply.saw_private {
-                self.session().home = true;
-            }
             match reply.status {
                 301 | 302 | 303 | 307 | 308 => {
                     let Some(location) = reply.first("location").map(str::to_string) else {
@@ -818,11 +1031,15 @@ impl Client {
                     if redirects > MAX_REDIRECTS {
                         return Err(Reason::Redirects.into());
                     }
-                    if method != Method::Get && !matches!(reply.status, 307 | 308) {
-                        // A place sent is never turned into a GET.
+                    let next = redirect_target(&address, &location)?;
+                    if method != Method::Get
+                        && (!matches!(reply.status, 307 | 308) || next.origin() != server_origin)
+                    {
+                        // A place sent is never turned into a GET, and
+                        // never sent on to another origin.
                         return Err(Reason::Other.into());
                     }
-                    address = redirect_target(&address, &location)?;
+                    address = next;
                 }
                 401 => {
                     let challenges =
@@ -841,12 +1058,13 @@ impl Client {
                         return Err(Failure::OtherHostSignIn);
                     }
                     let choice = auth::choose(&challenges, address.is_https());
-                    if sent_password || sent_secret {
-                        // A stale Digest nonce: the password was right;
-                        // tried once more with the new nonce.
+                    if sent_kind.is_some() || sent_secret {
+                        // A stale Digest nonce after a Digest answer: the
+                        // password was right; tried once more with the
+                        // new nonce.
                         if let Choice::Digest(d) = &choice
                             && d.stale
-                            && sent_password
+                            && sent_kind == Some(SignInKind::Digest)
                             && !stale_retried
                         {
                             stale_retried = true;
@@ -862,16 +1080,19 @@ impl Client {
                     if challenges_answered > 1 {
                         return Err(Failure::SignInRefused);
                     }
-                    let kind = match choice {
+                    let kind = match &choice {
                         Choice::Basic => SignInKind::Basic,
-                        Choice::Digest(d) => {
-                            self.session().digest = Some((d, 0));
-                            SignInKind::Digest
-                        }
+                        Choice::Digest(_) => SignInKind::Digest,
                         Choice::DigestUnsupported => return Err(Failure::DigestUnsupported),
                         Choice::Nothing => return Err(Failure::SignInUnsupported),
                     };
                     let mut s = self.session();
+                    if kind == SignInKind::Basic && !address.is_https() && s.digest_used {
+                        return Err(Failure::WeakerSignIn);
+                    }
+                    if let Choice::Digest(d) = choice {
+                        s.digest = Some((d, 0));
+                    }
                     s.asked = Some(kind);
                     if s.credentials.is_none() {
                         return Err(Failure::SignInNeeded(kind));
@@ -889,8 +1110,12 @@ impl Client {
                         // read within the byte limit.
                         return Err(Reason::Unreadable.into());
                     }
-                    if own && (sent_password || sent_secret) && reply.status < 400 {
-                        self.session().signed_in = true;
+                    if own && (sent_kind.is_some() || sent_secret) && reply.status < 400 {
+                        let mut s = self.session();
+                        s.signed_in = true;
+                        if sent_kind == Some(SignInKind::Digest) {
+                            s.digest_used = true;
+                        }
                     }
                     return Ok((address, reply));
                 }
@@ -898,22 +1123,22 @@ impl Client {
         }
     }
 
-    /// The `Authorization` to send to `address`, if any, and whether a
-    /// secret (a secret header, a secret address) goes with the request.
-    /// Refuses a password, key or secret address over plain HTTP without
-    /// the reader's yes.
+    /// The `Authorization` to send to `address`, if any, with its kind,
+    /// and whether a secret header goes with the request. Refuses a
+    /// password or secret header over plain HTTP without the reader's
+    /// yes.
     fn sign_in_for(
         &self,
         request: &Request,
         address: &Address,
         method: Method,
         own: bool,
-    ) -> Result<(Option<Secret>, bool), Failure> {
+    ) -> Result<(SentSignIn, bool), Failure> {
         if !own {
             return Ok((None, false));
         }
         let mut s = self.session();
-        let secret = request.has_secret_header() || address.is_secret();
+        let secret = request.has_secret_header();
         let wants = match s.credentials {
             None => None,
             Some(_) if s.asked.is_some() => s.asked,
@@ -922,6 +1147,9 @@ impl Client {
         };
         if (secret || wants.is_some()) && !address.is_https() && !s.plain_http_allowed {
             return Err(Failure::PlainHttpNotAllowed);
+        }
+        if wants == Some(SignInKind::Basic) && !address.is_https() && s.digest_used {
+            return Err(Failure::WeakerSignIn);
         }
         let Some(kind) = wants else {
             return Ok((None, secret));
@@ -947,7 +1175,7 @@ impl Client {
                 )
             }
         };
-        Ok((Some(header), secret))
+        Ok((Some((header, kind)), secret))
     }
 
     /// The gap between two requests within one call (a redirect, an
@@ -966,7 +1194,8 @@ impl Client {
         Ok(())
     }
 
-    /// A test client: test host names, and hosts treated as public.
+    /// A test client: test host names, hosts treated as public, and a
+    /// shorter idle time.
     #[cfg(test)]
     fn with_hooks(
         mut self,
@@ -975,10 +1204,39 @@ impl Client {
         idle: Option<Duration>,
     ) -> Client {
         self.hooks.hosts = hosts;
-        self.hooks.public = public.iter().map(|s| s.to_string()).collect();
+        self.hooks.public = Arc::new(Mutex::new(public.iter().map(|s| s.to_string()).collect()));
         self.hooks.idle = idle;
         self
     }
+
+    /// The test hosts treated as public, to change between two calls.
+    #[cfg(test)]
+    fn public_hosts(&self) -> Arc<Mutex<Vec<String>>> {
+        Arc::clone(&self.hooks.public)
+    }
+
+    /// A shorter window for a book's least rate, in tests.
+    #[cfg(test)]
+    fn with_rate_window(mut self, window: Duration) -> Client {
+        self.hooks.rate_window = Some(window);
+        self
+    }
+}
+
+/// Text as a key is looked for in it: percent escapes decoded up to
+/// three times, lower-cased.
+fn normal_text(text: &str) -> String {
+    let mut out = text.to_owned();
+    for _ in 0..3 {
+        let decoded = percent_encoding::percent_decode_str(&out)
+            .decode_utf8_lossy()
+            .into_owned();
+        if decoded == out {
+            break;
+        }
+        out = decoded;
+    }
+    out.to_lowercase()
 }
 
 /// A word for the log about a failure: its kind, never its details.
@@ -997,6 +1255,8 @@ fn failure_word(f: &Failure) -> &'static str {
         Failure::LibrarySignIn => "library sign-in",
         Failure::DigestUnsupported => "digest form unsupported",
         Failure::SignInUnsupported => "sign-in unsupported",
+        Failure::KeyElsewhere => "key refused for another address",
+        Failure::WeakerSignIn => "basic refused after digest",
     }
 }
 
@@ -1010,15 +1270,25 @@ fn redirect_target(from: &Address, location: &str) -> Result<Address, Failure> {
     Ok(next)
 }
 
-/// `bytes START-END/TOTAL` (TOTAL may be `*`): the start and the total.
-fn parse_content_range(value: &str) -> Option<(u64, Option<u64>)> {
+/// A `Content-Range`: its first and last byte, and the whole size when
+/// given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ContentRange {
+    start: u64,
+    end: u64,
+    total: Option<u64>,
+}
+
+/// `bytes START-END/TOTAL` (TOTAL may be `*`).
+fn parse_content_range(value: &str) -> Option<ContentRange> {
     let rest = value.trim().strip_prefix("bytes")?.trim_start();
     let (range, total) = rest.split_once('/')?;
-    let (start, _end) = range.split_once('-')?;
+    let (start, end) = range.split_once('-')?;
     let start = start.trim().parse().ok()?;
+    let end = end.trim().parse().ok()?;
     let total = match total.trim() {
         "*" => None,
         t => Some(t.parse().ok()?),
     };
-    Some((start, total))
+    Some(ContentRange { start, end, total })
 }

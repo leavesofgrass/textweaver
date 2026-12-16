@@ -1,10 +1,11 @@
 //! The client against stand-in servers in this process, on the loopback
 //! address, on ports the system picks. Nothing here reaches any network:
 //! every host name a test uses is mapped to a stand-in before any lookup
-//! (`Hooks`), and `.example` names are never looked up.
+//! (`Hooks`), and in tests a name that is not mapped and not a loopback
+//! address is refused without a lookup.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -38,6 +39,10 @@ enum Answer {
     Reply(u16, Vec<(&'static str, String)>, Vec<u8>),
     /// Headers promising `length` bytes, `part` of them, then silence.
     Stall { length: u64, part: Vec<u8> },
+    /// Headers promising `length` bytes, then one byte each `every`.
+    Drip { length: u64, every: Duration },
+    /// These bytes exactly, head and body, then the connection closes.
+    Raw(Vec<u8>),
 }
 
 fn reply(status: u16, headers: &[(&'static str, &str)], body: &[u8]) -> Answer {
@@ -69,7 +74,39 @@ impl StandIn {
                 let Ok(stream) = stream else { continue };
                 let handler = Arc::clone(&handler);
                 let log = Arc::clone(&log);
-                std::thread::spawn(move || serve(stream, &handler, &log));
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    serve(stream, &handler, &log)
+                });
+            }
+        });
+        StandIn { addr, seen }
+    }
+
+    /// A server speaking TLS with `config`, answering as [`StandIn::start`]
+    /// does. A handshake that fails is never seen as a request.
+    fn start_tls(
+        config: Arc<rustls::ServerConfig>,
+        handler: impl Fn(&Seen, usize) -> Answer + Send + Sync + 'static,
+    ) -> StandIn {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let handler: Handler = Arc::new(handler);
+        let log = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let handler = Arc::clone(&handler);
+                let log = Arc::clone(&log);
+                let config = Arc::clone(&config);
+                std::thread::spawn(move || {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    let Ok(conn) = rustls::ServerConnection::new(config) else {
+                        return;
+                    };
+                    serve(rustls::StreamOwned::new(conn, stream), &handler, &log)
+                });
             }
         });
         StandIn { addr, seen }
@@ -88,10 +125,7 @@ impl StandIn {
     }
 }
 
-fn serve(mut stream: TcpStream, handler: &Handler, log: &Arc<Mutex<Vec<Seen>>>) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+fn serve(mut stream: impl Read + Write, handler: &Handler, log: &Arc<Mutex<Vec<Seen>>>) {
     let mut data = Vec::new();
     let mut buf = [0u8; 4096];
     let head_end = loop {
@@ -163,6 +197,24 @@ fn serve(mut stream: TcpStream, handler: &Handler, log: &Arc<Mutex<Vec<Seen>>>) 
             let _ = stream.write_all(&part);
             let _ = stream.flush();
             std::thread::sleep(Duration::from_secs(3));
+        }
+        Answer::Drip { length, every } => {
+            let out =
+                format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n");
+            let _ = stream.write_all(out.as_bytes());
+            for _ in 0..length {
+                if stream
+                    .write_all(b"x")
+                    .and_then(|()| stream.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                std::thread::sleep(every);
+            }
+        }
+        Answer::Raw(bytes) => {
+            let _ = stream.write_all(&bytes);
         }
     }
     let _ = stream.flush();
@@ -560,7 +612,11 @@ fn the_sign_in_goes_only_to_the_servers_own_origin() {
         cfg.credentials = creds("ada", "right-pw");
         cfg.plain_http_allowed = true;
     })
-    .with_hooks(vec![("other.example".into(), other.addr)], &[], None);
+    .with_hooks(
+        vec![("other.example".into(), other.addr)],
+        &["other.example"],
+        None,
+    );
     // The same origin keeps the sign-in through a redirect.
     assert_eq!(c.get(&page(&c, "/same")).unwrap().status, 200);
     // Another host gets none, and its own request for one is named.
@@ -641,7 +697,7 @@ fn a_public_catalog_never_leads_into_the_home_network_unasked() {
 }
 
 #[test]
-fn a_home_server_may_lead_to_other_home_addresses() {
+fn a_home_server_may_lead_to_another_port_of_its_own_address() {
     let second = StandIn::start(|_, _| ok("second"));
     let url = second.url("/b");
     let first = StandIn::start(move |_, _| reply(302, &[("Location", &url)], b""));
@@ -861,13 +917,17 @@ fn a_position_sync_key_needs_the_yes_over_plain_http_and_stays_home() {
         }
         _ => reply(404, &[], b""),
     });
-    let c = client_of(&sync, "").with_hooks(vec![("other.example".into(), other.addr)], &[], None);
+    let c = client_of(&sync, "").with_hooks(
+        vec![("other.example".into(), other.addr)],
+        &["other.example"],
+        None,
+    );
     let check = |key: &str| {
         Request::sync(
             Address::parse(&sync.url("/users/auth")).unwrap(),
             Kind::SyncCheck,
         )
-        .header("x-auth-user", "ada")
+        .secret_header("x-auth-user", Secret::new("ada"))
         .secret_header("x-auth-key", Secret::new(key))
     };
     assert_eq!(
@@ -893,11 +953,69 @@ fn a_position_sync_key_needs_the_yes_over_plain_http_and_stays_home() {
     .secret_header("x-auth-key", Secret::new("0123abcd"));
     let r = c.put(&put, b"{\"progress\":\"tw:0.5\"}").unwrap();
     assert_eq!(r.body, b"{\"progress\":\"tw:0.5\"}");
-    // The key never follows a redirect to another host.
+    // Neither the key nor the user name follows a redirect to another
+    // host: only the plain request headers go there.
     let away = Request::sync(Address::parse(&sync.url("/away")).unwrap(), Kind::SyncPlace)
+        .secret_header("x-auth-user", Secret::new("ada"))
         .secret_header("x-auth-key", Secret::new("0123abcd"));
     assert_eq!(c.get(&away).unwrap().status, 200);
-    assert!(other.seen()[0].header("x-auth-key").is_none());
+    let there = &other.seen()[0];
+    assert!(there.header("x-auth-key").is_none());
+    assert!(there.header("x-auth-user").is_none());
+    let mut names: Vec<&str> = there.headers.iter().map(|(n, _)| n.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["accept", "accept-encoding", "host", "user-agent"]);
+}
+
+#[test]
+fn a_sign_in_header_never_goes_in_as_a_plain_one() {
+    let a = Address::parse("https://books.example/").unwrap();
+    for name in ["Authorization", "cookie", "X-Auth-User", "x-auth-key"] {
+        let r = Request::new(a.clone(), Kind::Page).header(name, "ada");
+        let shown = format!("{r:?}");
+        assert!(
+            !shown
+                .to_ascii_lowercase()
+                .contains(&name.to_ascii_lowercase()),
+            "{shown}"
+        );
+    }
+    // No debug form shows a header's value.
+    let r = Request::sync(a, Kind::SyncCheck)
+        .header("X-Note", "plain-value")
+        .secret_header("x-auth-user", Secret::new("ada-example"));
+    let shown = format!("{r:?}");
+    assert!(
+        !shown.contains("plain-value") && !shown.contains("ada-example"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_place_sent_follows_a_redirect_only_within_its_own_origin() {
+    let other = StandIn::start(|_, _| ok("{}"));
+    let other_url = format!("http://other.example:{}/x", other.port());
+    let s = StandIn::start(move |req, _| match req.path.as_str() {
+        "/away" => reply(307, &[("Location", &other_url)], b""),
+        "/moved" => reply(308, &[("Location", "/here")], b""),
+        "/here" => reply(200, &[], &req.body),
+        _ => reply(404, &[], b""),
+    });
+    let c = client_of(&s, "/").with_hooks(
+        vec![("other.example".into(), other.addr)],
+        &["other.example"],
+        None,
+    );
+    let put = |p: &str| Request::sync(Address::parse(&s.url(p)).unwrap(), Kind::SyncPlace);
+    assert_eq!(
+        c.put(&put("/away"), b"{\"progress\":\"tw:0.5\"}")
+            .unwrap_err(),
+        Failure::Failed(Reason::Other)
+    );
+    assert!(other.seen().is_empty(), "a place went to another host");
+    let r = c.put(&put("/moved"), b"{\"p\":1}").unwrap();
+    assert_eq!(r.body, b"{\"p\":1}");
+    assert_eq!(s.seen().last().unwrap().method, "PUT");
 }
 
 #[test]
@@ -988,10 +1106,54 @@ fn a_certificate_file_that_cannot_be_read_stops_the_client() {
 
 #[test]
 fn content_ranges_are_read() {
-    assert_eq!(parse_content_range("bytes 5-9/10"), Some((5, Some(10))));
-    assert_eq!(parse_content_range("bytes 0-0/*"), Some((0, None)));
+    assert_eq!(
+        parse_content_range("bytes 5-9/10"),
+        Some(ContentRange {
+            start: 5,
+            end: 9,
+            total: Some(10)
+        })
+    );
+    assert_eq!(
+        parse_content_range("bytes 0-0/*"),
+        Some(ContentRange {
+            start: 0,
+            end: 0,
+            total: None
+        })
+    );
     assert_eq!(parse_content_range("items 1-2/3"), None);
     assert_eq!(parse_content_range("bytes x-9/10"), None);
+    assert_eq!(parse_content_range("bytes 5-x/10"), None);
+}
+
+#[test]
+fn a_resumed_range_that_is_not_the_rest_of_the_file_is_not_used() {
+    let s = StandIn::start(|req, _| match req.path.as_str() {
+        "/short-end" => reply(206, &[("Content-Range", "bytes 5-8/10")], b"5678"),
+        "/wrong-length" => reply(
+            206,
+            &[("Content-Range", "bytes 5-9/10"), ("Content-Length", "4")],
+            b"5678",
+        ),
+        "/backwards" => reply(206, &[("Content-Range", "bytes 5-2/10")], b""),
+        _ => reply(206, &[("Content-Range", "bytes 5-9/10")], b"56789"),
+    });
+    let c = client_of(&s, "/");
+    let resume = Resume {
+        from: 5,
+        validator: "\"v1\"".into(),
+    };
+    for path in ["/short-end", "/wrong-length", "/backwards"] {
+        let book = Request::book(Address::parse(&s.url(path)).unwrap(), 1000);
+        assert_eq!(
+            c.open(&book, Some(&resume)).unwrap_err(),
+            Failure::Failed(Reason::Unreadable),
+            "{path}"
+        );
+    }
+    let book = Request::book(Address::parse(&s.url("/right")).unwrap(), 1000);
+    assert!(c.open(&book, Some(&resume)).unwrap().resumed);
 }
 
 #[test]
@@ -1001,4 +1163,539 @@ fn a_download_can_move_to_another_thread() {
     is_send::<Client>();
     fn is_sync<T: Sync>() {}
     is_sync::<Client>();
+}
+
+/// A client of `server` (a name and the stand-in it maps to) with more
+/// names mapped, and the names counted as public.
+fn named_client(server: &str, s: &StandIn, more: &[(&str, &StandIn)], public: &[&str]) -> Client {
+    let address = Address::parse(&format!("http://{server}:{}/opds", s.port())).unwrap();
+    let mut cfg = ServerConfig::new("books", address);
+    cfg.gap = Duration::from_millis(1);
+    let mut hosts = vec![(server.to_string(), s.addr)];
+    hosts.extend(more.iter().map(|(n, x)| (n.to_string(), x.addr)));
+    Client::new(cfg).unwrap().with_hooks(hosts, public, None)
+}
+
+fn page_at(host: &str, s: &StandIn, path: &str) -> Request {
+    Request::page(
+        Address::parse(&format!("http://{host}:{}{path}", s.port())).unwrap(),
+        false,
+    )
+}
+
+#[test]
+fn a_public_name_that_resolves_home_allows_its_own_requests_only() {
+    // The catalog's own name answers with a home address (as a hostile
+    // catalog's DNS can). Its own pages load; nothing else at home does.
+    let shelf = StandIn::start(|_, _| ok("<feed/>"));
+    let router = StandIn::start(|_, _| ok("router page"));
+    let c = named_client("shelf.example", &shelf, &[("router.example", &router)], &[]);
+    assert_eq!(
+        c.get(&page_at("shelf.example", &shelf, "/opds"))
+            .unwrap()
+            .status,
+        200
+    );
+    for host in ["router.example", "127.0.0.1"] {
+        assert_eq!(
+            c.get(&page_at(host, &router, "/cgi-bin/config"))
+                .unwrap_err(),
+            Failure::PrivateAddress { host: host.into() },
+            "{host}"
+        );
+    }
+    assert!(router.seen().is_empty(), "the router was reached");
+}
+
+#[test]
+fn a_home_catalog_asks_before_another_home_address() {
+    let home = StandIn::start(|_, _| ok("<feed/>"));
+    let nas = StandIn::start(|_, _| ok("nas"));
+    let nas_port = nas.port();
+    let first = StandIn::start(move |req, _| match req.path.as_str() {
+        "/to-nas" => reply(
+            302,
+            &[("Location", &format!("http://nas.example:{nas_port}/x"))],
+            b"",
+        ),
+        _ => ok("<feed/>"),
+    });
+    // The saved server is a home address written out.
+    let c = client_of(&first, "/opds").with_hooks(
+        vec![
+            ("nas.example".into(), nas.addr),
+            ("localhost".into(), home.addr),
+        ],
+        &[],
+        None,
+    );
+    assert_eq!(c.get(&page(&c, "/opds")).unwrap().status, 200);
+    assert_eq!(
+        c.get(&page(&c, "/to-nas")).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "nas.example".into()
+        }
+    );
+    let link = Request::page(
+        Address::parse(&format!("http://localhost:{}/opds", home.port())).unwrap(),
+        false,
+    );
+    assert_eq!(
+        c.get(&link).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "localhost".into()
+        }
+    );
+    assert!(nas.seen().is_empty() && home.seen().is_empty());
+    c.allow_private_links();
+    assert_eq!(c.get(&page(&c, "/to-nas")).unwrap().body, b"nas");
+}
+
+#[test]
+fn a_public_hop_of_a_redirect_never_leads_home_unasked() {
+    // Home catalog, then a public host, then back into the home network.
+    let nas = StandIn::start(|_, _| ok("nas"));
+    let nas_port = nas.port();
+    let cdn = StandIn::start(move |_, _| {
+        reply(
+            302,
+            &[("Location", &format!("http://nas.example:{nas_port}/x"))],
+            b"",
+        )
+    });
+    let cdn_port = cdn.port();
+    let home = StandIn::start(move |_, _| {
+        reply(
+            302,
+            &[("Location", &format!("http://cdn.example:{cdn_port}/b"))],
+            b"",
+        )
+    });
+    let c = client_of(&home, "/opds").with_hooks(
+        vec![
+            ("cdn.example".into(), cdn.addr),
+            ("nas.example".into(), nas.addr),
+        ],
+        &["cdn.example"],
+        None,
+    );
+    assert_eq!(
+        c.get(&page(&c, "/opds")).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "nas.example".into()
+        }
+    );
+    assert_eq!(cdn.seen().len(), 1);
+    assert!(nas.seen().is_empty());
+}
+
+#[test]
+fn an_answer_that_turns_private_between_two_calls_is_checked_again() {
+    let shelf = StandIn::start(|_, _| ok("<feed/>"));
+    let cdn = StandIn::start(|_, _| ok("book"));
+    let c = named_client(
+        "books.example",
+        &shelf,
+        &[("cdn.example", &cdn)],
+        &["books.example", "cdn.example"],
+    );
+    let link = page_at("cdn.example", &cdn, "/b.epub");
+    assert_eq!(c.get(&link).unwrap().body, b"book");
+    // The name now answers with a home address.
+    c.public_hosts()
+        .lock()
+        .unwrap()
+        .retain(|h| h != "cdn.example");
+    assert_eq!(
+        c.get(&link).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "cdn.example".into()
+        }
+    );
+    assert_eq!(cdn.seen().len(), 1);
+}
+
+#[test]
+fn a_name_not_mapped_in_a_test_is_never_looked_up() {
+    let a = Address::parse("http://not-mapped.example/opds").unwrap();
+    let c = Client::new(ServerConfig::new("nowhere", a.clone())).unwrap();
+    let started = Instant::now();
+    assert_eq!(
+        c.get(&Request::page(a, false)).unwrap_err(),
+        Failure::Failed(Reason::NameNotFound)
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+/// The key of the Kavita-like server in the key tests.
+const KEY: &str = "0f3c9a77-made-up-key";
+
+#[test]
+fn a_key_in_an_http_link_asks_first_and_never_leaves_its_host_and_port() {
+    let s = StandIn::start(|_, _| ok("book"));
+    let p = s.port();
+    let elsewhere = StandIn::start(|_, _| ok("book"));
+    let q = elsewhere.port();
+    let server = Secret::new(format!("https://kavita.example:{p}/api/opds/{KEY}/"));
+    let mut cfg = ServerConfig::new("kavita", Address::parse_secret(&server).unwrap());
+    cfg.gap = Duration::from_millis(1);
+    let c = Client::new(cfg).unwrap().with_hooks(
+        vec![
+            ("kavita.example".into(), s.addr),
+            ("cdn.example".into(), elsewhere.addr),
+        ],
+        &["kavita.example", "cdn.example"],
+        None,
+    );
+    let link = |text: String| Request::book(Address::parse(&text).unwrap(), 1000);
+    // The same host and port over http: the key's question (B3) first,
+    // then the plain link's (R4).
+    let same = link(format!(
+        "http://kavita.example:{p}/api/opds/{KEY}/series/3/download"
+    ));
+    assert_eq!(
+        c.open(&same, None).unwrap_err(),
+        Failure::PlainHttpNotAllowed
+    );
+    c.allow_plain_http();
+    assert_eq!(
+        c.open(&same, None).unwrap_err(),
+        Failure::PlainLinkNotAllowed
+    );
+    c.allow_plain_links();
+    assert!(s.seen().is_empty());
+    let mut d = c.open(&same, None).unwrap();
+    let mut buf = [0u8; 8];
+    assert_eq!(d.read(&mut buf).unwrap(), 4);
+    drop(d);
+    assert_eq!(s.seen().len(), 1);
+    // Another port of the host, or another host: never, in any spelling.
+    let upper = KEY.to_ascii_uppercase();
+    let encoded: String = KEY.bytes().map(|b| format!("%{b:02X}")).collect();
+    for text in [
+        format!("http://kavita.example:{q}/api/opds/{KEY}/b"),
+        format!("https://kavita.example:{q}/api/opds/{KEY}/b"),
+        format!("http://cdn.example:{q}/api/opds/{KEY}/b"),
+        format!("http://cdn.example:{q}/get?k={upper}"),
+        format!("http://cdn.example:{q}/{encoded}"),
+    ] {
+        assert_eq!(
+            c.open(&link(text.clone()), None).unwrap_err(),
+            Failure::KeyElsewhere,
+            "{text}"
+        );
+    }
+    assert!(elsewhere.seen().is_empty(), "the key left its host");
+    // Another host without the key is an ordinary link.
+    let plain = link(format!("http://cdn.example:{q}/covers/3.jpg"));
+    assert!(c.open(&plain, None).is_ok());
+    assert_eq!(elsewhere.seen().len(), 1);
+}
+
+#[test]
+fn a_redirect_never_carries_the_key_to_another_host() {
+    let elsewhere = StandIn::start(|_, _| ok("x"));
+    let q = elsewhere.port();
+    let s = StandIn::start(move |_, _| {
+        reply(
+            302,
+            &[("Location", &format!("http://cdn.example:{q}/opds/{KEY}/x"))],
+            b"",
+        )
+    });
+    let server = Secret::new(s.url(&format!("/opds/{KEY}/")));
+    let mut cfg = ServerConfig::new("kavita", Address::parse_secret(&server).unwrap());
+    cfg.gap = Duration::from_millis(1);
+    cfg.plain_http_allowed = true;
+    let c = Client::new(cfg).unwrap().with_hooks(
+        vec![("cdn.example".into(), elsewhere.addr)],
+        &["cdn.example"],
+        None,
+    );
+    let r = Request::page(c.server().clone(), false);
+    assert_eq!(c.get(&r).unwrap_err(), Failure::KeyElsewhere);
+    assert!(elsewhere.seen().is_empty());
+}
+
+/// A server over plain HTTP that asks for Basic only.
+#[test]
+fn basic_after_digest_over_plain_http_is_refused() {
+    let s = basic_server();
+    let c = client_with(&s, "/opds", |cfg| {
+        cfg.credentials = creds("ada", "right-pw");
+        cfg.plain_http_allowed = true;
+        cfg.digest_used = true;
+    });
+    assert_eq!(
+        c.get(&page(&c, "/opds")).unwrap_err(),
+        Failure::WeakerSignIn
+    );
+    assert!(s.seen().iter().all(|r| r.header("authorization").is_none()));
+    // A Digest sign-in is remembered for the app to save.
+    let s = digest_server(false);
+    let c = client_with(&s, "/opds", |cfg| {
+        cfg.credentials = creds("ada", "right-pw");
+        cfg.plain_http_allowed = true;
+    });
+    assert!(!c.digest_used());
+    c.get(&page(&c, "/opds")).unwrap();
+    assert!(c.digest_used());
+}
+
+#[test]
+fn a_stale_digest_nonce_after_basic_is_a_refusal_not_a_retry() {
+    let s = StandIn::start(|_, _| {
+        reply(
+            401,
+            &[(
+                "WWW-Authenticate",
+                "Digest realm=\"r\", nonce=\"n2\", qop=\"auth\", stale=true",
+            )],
+            b"",
+        )
+    });
+    let c = client_with(&s, "/", |cfg| {
+        cfg.credentials = creds("ada", "pw");
+        cfg.plain_http_allowed = true;
+        cfg.basic_first = true;
+    });
+    assert_eq!(c.get(&page(&c, "/")).unwrap_err(), Failure::SignInRefused);
+    assert_eq!(s.seen().len(), 1);
+}
+
+/// A head and a body sent with no length: the end is the close.
+fn close_delimited(body: &[u8]) -> Answer {
+    let mut bytes = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec();
+    bytes.extend_from_slice(body);
+    Answer::Raw(bytes)
+}
+
+/// The same body in chunks of 100 bytes.
+fn chunked(body: &[u8]) -> Answer {
+    let mut bytes =
+        b"HTTP/1.1 200 OK\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    for part in body.chunks(100) {
+        bytes.extend_from_slice(format!("{:x}\r\n", part.len()).as_bytes());
+        bytes.extend_from_slice(part);
+        bytes.extend_from_slice(b"\r\n");
+    }
+    bytes.extend_from_slice(b"0\r\n\r\n");
+    Answer::Raw(bytes)
+}
+
+#[test]
+fn a_body_with_no_length_is_counted_as_it_is_read() {
+    let big = vec![b'x'; 2000];
+    let s = StandIn::start(move |req, _| match req.path.as_str() {
+        "/close" => close_delimited(&big),
+        "/chunked" => chunked(&big),
+        "/small-chunked" => chunked(&big[..500]),
+        _ => reply(404, &[], b""),
+    });
+    let c = client_of(&s, "/");
+    for path in ["/close", "/chunked"] {
+        let book = Request::book(Address::parse(&s.url(path)).unwrap(), 1000);
+        let mut d = c.open(&book, None).unwrap();
+        let mut buf = [0u8; 256];
+        let err = loop {
+            match d.read(&mut buf) {
+                Ok(0) => panic!("{path}: read past the limit to the end"),
+                Ok(_) => {}
+                Err(e) => break e,
+            }
+        };
+        assert_eq!(err, Failure::Failed(Reason::TooLarge), "{path}");
+        drop(d);
+        let whole = Request::new(
+            Address::parse(&s.url(path)).unwrap(),
+            Kind::Book { limit: 1500 },
+        );
+        assert_eq!(
+            c.get(&whole).unwrap_err(),
+            Failure::Failed(Reason::TooLarge),
+            "{path}"
+        );
+    }
+    let small = Request::new(
+        Address::parse(&s.url("/small-chunked")).unwrap(),
+        Kind::Book { limit: 1500 },
+    );
+    assert_eq!(c.get(&small).unwrap().body.len(), 500);
+}
+
+#[test]
+fn a_book_that_drips_too_slowly_stops() {
+    let s = StandIn::start(|_, _| Answer::Drip {
+        length: 1000,
+        every: Duration::from_millis(40),
+    });
+    let c = client_of(&s, "/").with_rate_window(Duration::from_millis(400));
+    let book = Request::book(Address::parse(&s.url("/b.epub")).unwrap(), 10_000);
+    let mut d = c.open(&book, None).unwrap();
+    let mut buf = [0u8; 64];
+    let started = Instant::now();
+    let err = loop {
+        match d.read(&mut buf) {
+            Ok(0) => panic!("ended"),
+            Ok(_) => {}
+            Err(e) => break e,
+        }
+    };
+    assert_eq!(err, Failure::Failed(Reason::Stalled));
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn escape_stops_a_blocked_read_within_about_a_second() {
+    let s = StandIn::start(|_, _| Answer::Stall {
+        length: 100,
+        part: b"0123456789".to_vec(),
+    });
+    // The real idle time of a book, 120 seconds: only the flag stops it.
+    let c = client_of(&s, "/");
+    let stop = Arc::new(AtomicBool::new(false));
+    let book =
+        Request::book(Address::parse(&s.url("/b.epub")).unwrap(), 1000).cancel(Arc::clone(&stop));
+    let mut d = c.open(&book, None).unwrap();
+    let mut buf = [0u8; 64];
+    assert_eq!(d.read(&mut buf).unwrap(), 10);
+    let flag = Arc::clone(&stop);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(200));
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    let started = Instant::now();
+    assert_eq!(d.read(&mut buf).unwrap_err(), Failure::Stopped);
+    assert!(
+        started.elapsed() < Duration::from_millis(1800),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+/// A certificate authority made for one test, and leaves it signs.
+struct TestCa {
+    issuer: rcgen::CertifiedIssuer<'static, rcgen::KeyPair>,
+}
+
+impl TestCa {
+    fn new() -> TestCa {
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        params
+            .distinguished_name
+            .push(rcgen::DnType::CommonName, "Test shelf authority");
+        let issuer =
+            rcgen::CertifiedIssuer::self_signed(params, rcgen::KeyPair::generate().unwrap())
+                .unwrap();
+        TestCa { issuer }
+    }
+
+    /// The authority's certificate, as a certificate file.
+    fn pem(&self) -> String {
+        self.issuer.pem()
+    }
+
+    /// A server set up with a leaf for `name`, expired or not.
+    fn server(&self, name: &str, expired: bool) -> Arc<rustls::ServerConfig> {
+        use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(vec![name.to_string()]).unwrap();
+        if expired {
+            params.not_before = rcgen::date_time_ymd(2019, 1, 1);
+            params.not_after = rcgen::date_time_ymd(2020, 1, 1);
+        }
+        let leaf = params.signed_by(&key, &*self.issuer).unwrap();
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let config = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![leaf.der().clone()],
+                PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key.serialize_der())),
+            )
+            .unwrap();
+        Arc::new(config)
+    }
+}
+
+/// A client of `https://books.example:PORT/opds` mapped to `s`, with the
+/// certificate file given, and `cdn.example` mapped to `cdn` as public.
+fn tls_client(s: &StandIn, ca_file: Option<std::path::PathBuf>, cdn: Option<&StandIn>) -> Client {
+    let address = Address::parse(&format!("https://books.example:{}/opds", s.port())).unwrap();
+    let mut cfg = ServerConfig::new("tls", address);
+    cfg.gap = Duration::from_millis(1);
+    cfg.ca_file = ca_file;
+    cfg.credentials = creds("ada", "pw");
+    cfg.basic_first = true;
+    let mut hosts = vec![("books.example".to_string(), s.addr)];
+    if let Some(c) = cdn {
+        hosts.push(("cdn.example".to_string(), c.addr));
+    }
+    Client::new(cfg)
+        .unwrap()
+        .with_hooks(hosts, &["cdn.example"], None)
+}
+
+#[test]
+fn tls_checks_the_certificate_and_a_certificate_file_trusts_its_own_server_only() {
+    let ca = TestCa::new();
+    let dir = tempfile::tempdir().unwrap();
+    let ca_file = dir.path().join("shelf-ca.pem");
+    std::fs::write(&ca_file, ca.pem()).unwrap();
+    let good = StandIn::start_tls(ca.server("books.example", false), |_, _| ok("<feed/>"));
+    let at = |_: &Client, s: &StandIn| {
+        Request::page(
+            Address::parse(&format!("https://books.example:{}/opds", s.port())).unwrap(),
+            false,
+        )
+    };
+
+    // No certificate file: the bundled roots do not know the authority,
+    // and nothing, the sign-in included, reaches the server.
+    let c = tls_client(&good, None, None);
+    assert_eq!(
+        c.get(&at(&c, &good)).unwrap_err(),
+        Failure::Failed(Reason::CertificateUnknown)
+    );
+    assert!(good.seen().is_empty());
+
+    // With it, the page loads over TLS.
+    let c = tls_client(&good, Some(ca_file.clone()), None);
+    let r = c.get(&at(&c, &good)).unwrap();
+    assert_eq!(r.body, b"<feed/>");
+    assert_eq!(good.seen().len(), 1);
+
+    // The file's authority still has the host name checked.
+    let wrong = StandIn::start_tls(ca.server("other.example", false), |_, _| ok("x"));
+    let c = tls_client(&wrong, Some(ca_file.clone()), None);
+    assert_eq!(
+        c.get(&at(&c, &wrong)).unwrap_err(),
+        Failure::Failed(Reason::CertificateHost)
+    );
+    assert!(wrong.seen().is_empty());
+
+    // An expired certificate.
+    let old = StandIn::start_tls(ca.server("books.example", true), |_, _| ok("x"));
+    let c = tls_client(&old, Some(ca_file.clone()), None);
+    assert_eq!(
+        c.get(&at(&c, &old)).unwrap_err(),
+        Failure::Failed(Reason::CertificateExpired)
+    );
+    assert!(old.seen().is_empty());
+
+    // Another origin served by the same authority is not trusted: the
+    // file is for its own server only.
+    let cdn = StandIn::start_tls(ca.server("cdn.example", false), |_, _| ok("book"));
+    let c = tls_client(&good, Some(ca_file), Some(&cdn));
+    let link = Request::book(
+        Address::parse(&format!("https://cdn.example:{}/b.epub", cdn.port())).unwrap(),
+        1000,
+    );
+    assert_eq!(
+        c.open(&link, None).unwrap_err(),
+        Failure::Failed(Reason::CertificateUnknown)
+    );
+    assert!(cdn.seen().is_empty());
 }

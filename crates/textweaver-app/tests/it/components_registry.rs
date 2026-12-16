@@ -110,7 +110,8 @@ fn every_download_goes_through_a_registered_component() {
     ];
     let mut bad = Vec::new();
     for (file, text) in sources() {
-        if text.contains("ureq::") && !HTTP_ALLOWED.iter().any(|(f, _)| *f == file) {
+        let uses_http = text.contains("ureq::") || text.contains("use ureq");
+        if uses_http && !HTTP_ALLOWED.iter().any(|(f, _)| *f == file) {
             bad.push(format!(
                 "{file} uses ureq; downloads go through textweaver-components"
             ));
