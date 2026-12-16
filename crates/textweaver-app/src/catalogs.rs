@@ -35,6 +35,92 @@ pub const COMMANDS: &[ActionId] = &[
     ActionId::PositionSyncBook,
 ];
 
+/// Every message of book catalogs and position sync in
+/// `locales/en/catalogs.ftl`, by id, so each lane finds them, and the
+/// catalog's completeness test counts them as used until their lane says
+/// them. Ids are stable: a lane changes the words, not the id.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const MESSAGES: &[&str] = &[
+    "catalog-no-server",
+    "catalog-servers-empty-hint",
+    "catalog-signed-in",
+    "catalog-server-unknown",
+    "catalog-switched",
+    "catalog-saved",
+    "catalog-save-untested",
+    "catalog-test-passed",
+    "catalog-name-taken",
+    "catalog-address-bad",
+    "catalog-address-missing",
+    "catalog-secret-address-kept",
+    "catalog-plain-http-ask",
+    "position-sync-plain-http-ask",
+    "catalog-private-link-ask",
+    "catalog-forget-ask",
+    "catalog-forgotten",
+    "catalog-password-forgotten",
+    "catalog-password-not-saved",
+    "catalog-signed-out",
+    "prompt-catalog-password",
+    "prompt-catalog-sync-password",
+    "catalog-password-empty",
+    "catalog-password-no-store",
+    "catalog-exported",
+    "catalog-imported",
+    "catalog-import-bad",
+    "catalog-loading",
+    "catalog-sign-in-refused",
+    "catalog-unreachable",
+    "catalog-not-a-catalog",
+    "catalog-certificate-bad",
+    "catalog-wait-asked",
+    "catalog-level-entered",
+    "catalog-level-empty",
+    "catalog-more-loading",
+    "catalog-search-results",
+    "catalog-search-none",
+    "catalog-search-all-none",
+    "catalog-search-not-offered",
+    "catalog-search-all-skipped",
+    "catalog-no-web-page",
+    "catalog-no-reload",
+    "prompt-catalog-search",
+    "prompt-catalog-search-all",
+    "catalog-book-protected",
+    "catalog-book-borrow",
+    "catalog-book-buy",
+    "catalog-unreadable-format-ask",
+    "catalog-download-started",
+    "catalog-download-progress",
+    "catalog-download-done",
+    "catalog-download-failed",
+    "catalog-download-too-large",
+    "catalog-download-not-a-book",
+    "catalog-download-queued",
+    "catalog-downloads-empty",
+    "catalog-download-newer",
+    "catalog-download-exists",
+    "catalog-check-ask",
+    "catalog-new-books",
+    "catalog-new-books-none",
+    "catalog-check-needs-password",
+    "position-sync-sent",
+    "position-sync-up-to-date",
+    "position-sync-ahead-ask",
+    "position-sync-behind-ask",
+    "position-sync-moved",
+    "position-sync-none",
+    "position-sync-off",
+    "position-sync-no-server",
+    "position-sync-failed",
+    "position-sync-refused",
+    "position-sync-pending",
+    "position-sync-book-set",
+    "position-sync-book-none",
+    "position-sync-not-matched",
+    "position-sync-receive-only",
+];
+
 /// The position sync commands, whose messages name position sync rather
 /// than catalogs.
 const POSITION_SYNC: &[ActionId] = &[ActionId::PositionSyncNow, ActionId::PositionSyncBook];
@@ -114,6 +200,16 @@ mod tests {
             assert!(crate::menu::PENDING.contains(action), "{action:?}");
         }
         assert_eq!(COMMANDS.len(), 17);
+    }
+
+    #[test]
+    fn every_catalog_message_is_in_english_once() {
+        let en = textweaver_lexicon::i18n::Catalog::english();
+        let mut seen = std::collections::BTreeSet::new();
+        for id in MESSAGES {
+            assert!(en.has(id), "{id} is not in locales/en");
+            assert!(seen.insert(*id), "{id} is listed twice");
+        }
     }
 
     #[test]
