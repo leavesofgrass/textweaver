@@ -976,8 +976,9 @@ mod tests {
         );
         let (errors, _) = violations(&catalog_graph(true));
         assert!(
-            errors.iter().any(|e| e
-                .contains("textweaver-tui reaches textweaver-catalog without its default features")),
+            errors.iter().any(|e| e.contains(
+                "textweaver-tui reaches textweaver-catalog without its default features"
+            )),
             "{errors:#?}"
         );
     }
