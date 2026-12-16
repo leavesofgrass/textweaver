@@ -16,7 +16,10 @@ use textweaver_app::keymap::ActionId;
 use textweaver_app::speech::Caps;
 use textweaver_app::store::{CwKeyer, DocKey, Settings};
 use textweaver_app::testing::{learning_tools_on, recording_service, recording_service_with};
-use textweaver_app::{App, AppConfig, Code, Command, CwTreeMove, Effect, ListKey};
+use textweaver_app::{
+    App, AppConfig, Code, Command, CwTreeFit, CwTreeMove, CwTreeSize, Effect, ListKey, SizeSaid,
+    tree_size,
+};
 
 type Said = Shared<LogAnnouncer>;
 
@@ -1430,4 +1433,235 @@ fn the_tree_does_not_open_over_a_practice_round() {
     assert_eq!(texts(&said), ["Stop practice first, with Escape."]);
     assert!(app.cw_tree_view().is_none());
     assert!(app.status_text().starts_with("Stop practice first"));
+}
+
+// ---- The drawing's size (beta 7, wave 4, lane T) ----
+
+fn fit(percent: u16, fits: bool) -> CwTreeFit {
+    CwTreeFit { percent, fits }
+}
+
+#[test]
+fn the_size_steps_follow_the_rules() {
+    use CwTreeSize::{Larger, Smaller, Switch, Whole as Reset};
+    use textweaver_app::store::CwTreeViewMode::{Follow, Whole};
+    // From the whole tree a step starts at the step nearest the size in
+    // view, never below 75, and takes the step from there.
+    let f = |p| fit(p, true);
+    assert_eq!(
+        tree_size(Whole, 100, Larger, f(87)),
+        (Follow, 100, SizeSaid::Follow)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Smaller, f(87)),
+        (Follow, 75, SizeSaid::Follow)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Larger, f(40)),
+        (Follow, 100, SizeSaid::Follow)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Larger, f(300)),
+        (Follow, 300, SizeSaid::Follow)
+    );
+    assert_eq!(
+        tree_size(Whole, 100, Smaller, f(190)),
+        (Follow, 175, SizeSaid::Follow)
+    );
+    // Following: steps of 25 from 75 to 300, the limits said.
+    assert_eq!(
+        tree_size(Follow, 100, Larger, f(80)),
+        (Follow, 125, SizeSaid::Zoom)
+    );
+    assert_eq!(
+        tree_size(Follow, 275, Larger, f(80)),
+        (Follow, 300, SizeSaid::Largest)
+    );
+    assert_eq!(
+        tree_size(Follow, 300, Larger, f(80)),
+        (Follow, 300, SizeSaid::Largest)
+    );
+    assert_eq!(
+        tree_size(Follow, 100, Smaller, f(80)),
+        (Follow, 75, SizeSaid::Smallest)
+    );
+    assert_eq!(
+        tree_size(Follow, 75, Smaller, f(80)),
+        (Follow, 75, SizeSaid::Smallest)
+    );
+    // A zoom off the steps is taken to the nearest first.
+    assert_eq!(
+        tree_size(Follow, 140, Larger, f(80)),
+        (Follow, 175, SizeSaid::Zoom)
+    );
+    // The reset key: the whole tree; End switches, keeping the zoom.
+    assert_eq!(
+        tree_size(Follow, 150, Reset, f(80)),
+        (Whole, 150, SizeSaid::Whole)
+    );
+    assert_eq!(
+        tree_size(Whole, 150, Reset, f(80)),
+        (Whole, 150, SizeSaid::Whole)
+    );
+    assert_eq!(
+        tree_size(Follow, 150, Switch, f(80)),
+        (Whole, 150, SizeSaid::Whole)
+    );
+    assert_eq!(
+        tree_size(Whole, 150, Switch, f(80)),
+        (Follow, 150, SizeSaid::Follow)
+    );
+}
+
+#[test]
+fn each_size_change_is_said_and_saved() {
+    use textweaver_app::store::CwTreeViewMode;
+    let (mut app, said) = rig();
+    open(&mut app);
+    assert_eq!(app.settings().speech.cw.tree_view, CwTreeViewMode::Whole);
+    assert_eq!(app.settings().speech.cw.tree_zoom, 100);
+    let mut heard = Vec::new();
+    let mut step = |app: &mut App, op, f| {
+        clear(&said);
+        app.cw_tree_size(op, f);
+        heard.push(texts(&said).join(" | "));
+    };
+    step(&mut app, CwTreeSize::Larger, fit(100, true));
+    assert_eq!(app.settings().speech.cw.tree_view, CwTreeViewMode::Follow);
+    assert_eq!(app.settings().speech.cw.tree_zoom, 125);
+    step(&mut app, CwTreeSize::Larger, fit(100, true));
+    for _ in 0..8 {
+        step(&mut app, CwTreeSize::Larger, fit(100, true));
+    }
+    step(&mut app, CwTreeSize::Switch, fit(100, true));
+    assert_eq!(app.settings().speech.cw.tree_view, CwTreeViewMode::Whole);
+    assert_eq!(app.settings().speech.cw.tree_zoom, 300, "the zoom is kept");
+    step(&mut app, CwTreeSize::Switch, fit(75, false));
+    step(&mut app, CwTreeSize::Whole, fit(75, false));
+    assert_eq!(
+        heard,
+        [
+            "Follow my place. Zoom 125 percent.",
+            "Zoom 150 percent.",
+            "Zoom 175 percent.",
+            "Zoom 200 percent.",
+            "Zoom 225 percent.",
+            "Zoom 250 percent.",
+            "Zoom 275 percent.",
+            "Zoom 300 percent, the largest.",
+            "Zoom 300 percent, the largest.",
+            "Zoom 300 percent, the largest.",
+            "Whole tree in view.",
+            "Follow my place. Zoom 300 percent.",
+            "Whole tree, smallest size. It scrolls.",
+        ]
+    );
+    // The smallest, from the whole tree and then by steps.
+    clear(&said);
+    app.cw_tree_size(CwTreeSize::Smaller, fit(75, false));
+    app.cw_tree_size(CwTreeSize::Smaller, fit(75, false));
+    assert_eq!(
+        texts(&said),
+        [
+            "Follow my place. Zoom 75 percent.",
+            "Zoom 75 percent, the smallest."
+        ]
+    );
+    // The rows are unchanged by a size change.
+    assert_eq!(rows(&app)[0], "Start. No code yet.");
+}
+
+#[test]
+fn a_size_change_with_no_tree_does_nothing() {
+    let (mut app, said) = rig();
+    clear(&said);
+    app.cw_tree_size(CwTreeSize::Larger, fit(100, true));
+    assert!(texts(&said).is_empty());
+    assert_eq!(app.settings().speech.cw.tree_zoom, 100);
+}
+
+#[test]
+fn the_terminal_opening_names_no_zoom_keys() {
+    // The terminal reader draws no tree: its opening is as before.
+    let (mut app, said) = rig();
+    clear(&said);
+    open(&mut app);
+    let t = texts(&said).join(" ");
+    assert!(!t.contains("Page Up"), "{t:?}");
+    assert!(t.contains("Home: start. Any character: find it."), "{t:?}");
+}
+
+#[test]
+fn the_windows_opening_names_the_zoom_keys() {
+    let (mut app, said) = rig();
+    app.set_cw_tree_sizes(true);
+    clear(&said);
+    open(&mut app);
+    let t = texts(&said).join(" ");
+    assert!(
+        t.contains("Any character: find it. Page Up, Page Down: zoom. End: view."),
+        "{t:?}"
+    );
+    assert!(!t.contains("Control paddles"), "{t:?}");
+}
+
+#[test]
+fn with_control_paddles_keying_the_opening_says_to_use_page_keys() {
+    let (mut app, said) = rig();
+    app.set_cw_tree_sizes(true);
+    keying_on(&mut app);
+    clear(&said);
+    open(&mut app);
+    let t = texts(&said).join(" ");
+    assert!(
+        t.contains("End: view. Control paddles: zoom with Page keys."),
+        "{t:?}"
+    );
+}
+
+/// Every new line of the tree's size leads within 40 cells in all six
+/// languages, and the settings' labels and choices with them.
+#[test]
+fn the_size_lines_lead_within_forty_cells() {
+    use textweaver_app::lexicon::args;
+    use textweaver_app::lexicon::i18n::{Catalog, LANGUAGES};
+    for lang in LANGUAGES {
+        let (c, _) = Catalog::for_language(lang.tag, None);
+        let mut lines: Vec<String> = [
+            "cw-tree-keys-zoom",
+            "cw-tree-keys-paddle",
+            "cw-tree-size-whole",
+            "cw-tree-size-whole-scrolls",
+            "cw-tree-button-zoom-in",
+            "cw-tree-button-zoom-out",
+            "cw-tree-button-whole",
+            "cw-tree-button-follow",
+            "setting-speech-cw-tree-view",
+            "setting-speech-cw-tree-zoom",
+            "setting-speech-cw-tree-direction",
+            "choice-speech-cw-tree-view-whole",
+            "choice-speech-cw-tree-view-follow",
+            "choice-speech-cw-tree-direction-auto",
+            "choice-speech-cw-tree-direction-across",
+            "choice-speech-cw-tree-direction-down",
+        ]
+        .iter()
+        .map(|id| c.tr(id))
+        .collect();
+        for id in [
+            "cw-tree-size-follow",
+            "cw-tree-size-zoom",
+            "cw-tree-size-largest",
+            "cw-tree-size-smallest",
+        ] {
+            lines.push(c.fmt(id, &args!["percent" => 300]));
+        }
+        for text in lines {
+            assert!(
+                text.chars().count() <= 40,
+                "{}: {text:?} is over 40 cells",
+                lang.tag
+            );
+        }
+    }
 }
