@@ -913,6 +913,14 @@ actions! {
     CwMouseKeying = "cw_mouse_keying", Editing,
         "Turn Morse keying with the mouse buttons on or off",
         gui [], term [], shared [];
+    // Beta 7, wave 4: the keyer's speed, one word per minute a press,
+    // with keying on or off. Keys chosen by the orchestrator, if any.
+    CwKeyingSlower = "cw_keying_slower", Editing,
+        "Make the keyer's dits and dahs one word per minute slower, and say the keying speed",
+        gui [], term [], shared [];
+    CwKeyingFaster = "cw_keying_faster", Editing,
+        "Make the keyer's dits and dahs one word per minute faster, and say the keying speed",
+        gui [], term [], shared [];
     // Beta 7: used a few times in an installation's life, so no key.
     CwSetupKey = "cw_setup_key", Editing,
         "Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus",

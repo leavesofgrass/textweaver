@@ -2643,6 +2643,8 @@ impl App {
             | A::CwPracticeProgress => return self.cw_practice_action(a),
             A::CwTree => return self.cw_tree_open(),
             A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
+            A::CwKeyingSlower => return self.cw_keying_speed_step(false),
+            A::CwKeyingFaster => return self.cw_keying_speed_step(true),
             A::CwSetupKey => return self.cw_setup_key_command(),
             A::CwChooseInput => return self.cw_choose_input_command(),
             A::AcceptAllChanges => return self.decide_all(true, None),

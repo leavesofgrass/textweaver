@@ -104,8 +104,16 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.keyer", Portable),
     ("speech.cw.keying_follows", Portable),
     ("speech.cw.keying_wpm", Portable),
-    ("speech.cw.keyer_memory", Portable),
+    ("speech.cw.keying_speed_from_hand", Portable),
+    ("speech.cw.keyer_dit_memory", Portable),
+    ("speech.cw.keyer_dah_memory", Portable),
+    ("speech.cw.keyer_dah", Portable),
+    ("speech.cw.repeat_pause_ms", Portable),
     ("speech.cw.keyer_weight", Portable),
+    // The contact filter: for the key on this computer.
+    ("speech.cw.contact_filter_ms", Machine),
+    ("speech.cw.letter_gap", Portable),
+    ("speech.cw.decoder_patience", Portable),
     ("speech.cw.auto_space", Portable),
     ("speech.cw.word_gap", Portable),
     ("speech.cw.swap_paddles", Portable),
@@ -113,6 +121,13 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.sidetone_hz", Portable),
     // The sidetone's buffer: right for this computer's sound device.
     ("speech.cw.sidetone_low_delay", Machine),
+    ("speech.cw.sidetone_level_follows", Portable),
+    ("speech.cw.sidetone_level", Portable),
+    ("speech.cw.sidetone_edge_ms", Portable),
+    // Settings per key: the keys of this computer, and a MIDI input's
+    // identity, which can hold a serial number. Never synced.
+    ("speech.cw.profile_per_input", Machine),
+    ("speech.cw.profiles", Machine),
     // The keys and buttons that key: this computer's keyboard and mouse.
     ("speech.cw.keys_preset", Machine),
     ("speech.cw.keys_dit", Machine),

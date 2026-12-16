@@ -132,6 +132,12 @@ pub use settings::{
 pub use settings::{
     CW_TREE_ZOOM, CW_TREE_ZOOM_STEP, CwTreeDirection, CwTreeViewMode, cw_tree_zoom_step,
 };
+// Keying comfort (beta 7, wave 4), kept on a line of its own.
+pub use settings::{
+    CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_KEYING_START_WPM, CW_KEYING_STEP, CW_LETTER_GAP_RANGE,
+    CW_REPEAT_PAUSE_MS, CW_SIDETONE_EDGE_MS, CwKeyProfile, CwPatience, cw_stepped,
+    migrate_keyer_memory,
+};
 pub use settings_io::{
     Applied, Change, ChangeArea, ExportFormat, ExportOptions, ImportMode, ImportPlan,
     SettingsIoError,

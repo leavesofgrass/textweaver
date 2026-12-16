@@ -43,6 +43,11 @@ use textweaver_store::{
     CW_PRACTICE_SESSION_MINUTES, CW_PRACTICE_THRESHOLD, CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE,
     CW_WORD_GAP_RANGE, CwSettings, DISPLAY_CELLS_RANGE, PREVIEW_DELAY_RANGE_MS, Settings,
 };
+// Keying comfort (beta 7, wave 4).
+use textweaver_store::{
+    CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_LETTER_GAP_RANGE, CW_REPEAT_PAUSE_MS,
+    CW_SIDETONE_EDGE_MS,
+};
 
 use crate::app::{App, ListKind};
 use crate::command::{Effect, PromptPurpose};
@@ -641,7 +646,7 @@ pub const INFO: &[Info] = &[
     choice(
         "speech.cw.keyer",
         "CW keyer",
-        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
+        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Iambic A sends nothing more after a squeeze is let go, and is the calmer one to learn on. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
         &[
             ("iambic_b", "iambic B"),
             ("iambic_a", "iambic A"),
@@ -654,7 +659,7 @@ pub const INFO: &[Info] = &[
     toggle(
         "speech.cw.keying_follows",
         "CW keying follows character speed",
-        "On, the keyer's dits and dahs run at CW character speed, as before. Off, they run at CW keying speed, so you can key at one speed and listen at another.",
+        "On, the keyer's dits and dahs run at CW character speed. Off, they run at CW keying speed, so you can key at one speed and listen at another. To key at the listening speed again, turn this on.",
     ),
     number(
         "speech.cw.keying_wpm",
@@ -664,9 +669,37 @@ pub const INFO: &[Info] = &[
         "words per minute",
     ),
     toggle(
-        "speech.cw.keyer_memory",
-        "CW dot and dash memory",
-        "Remember a paddle tapped during an element or its silence, and send it next. Off, only a paddle still held when the element ends is sent. Iambic B's extra element does not depend on it.",
+        "speech.cw.keying_speed_from_hand",
+        "CW paddle speed follows my straight key",
+        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. While it is on, CW keying follows character speed is not used. The speed is saved when keying turns off.",
+    ),
+    number(
+        "speech.cw.keyer_dah",
+        "CW keying dah length",
+        "How long a dah is, in dits. 3 is standard. Longer is easier to tell from a dit at low speed. Keying only: it acts in the iambic, ultimatic and single lever keyers, not on a bug's dahs or a straight key, which are made by hand.",
+        (CW_DAH_RANGE.0, CW_DAH_RANGE.1, 0.1),
+        "dits",
+    ),
+    number(
+        "speech.cw.repeat_pause_ms",
+        "CW keying repeat pause",
+        "An extra wait before a held paddle repeats, once per hold. Gives time to let go after one dit or dah. 0 is standard keying. It is a learning aid: the pause is heard, inside letters too, and the decoder does not count it.",
+        (
+            0.0,
+            CW_REPEAT_PAUSE_MS.0 as f64,
+            CW_REPEAT_PAUSE_MS.1 as f64,
+        ),
+        "milliseconds",
+    ),
+    toggle(
+        "speech.cw.keyer_dit_memory",
+        "CW dit memory",
+        "Remembers a dit tapped while a dah is sounding, and sends it next. Off, a dit paddle still held when the dah ends is still sent. A bug uses dit memory only.",
+    ),
+    toggle(
+        "speech.cw.keyer_dah_memory",
+        "CW dah memory",
+        "Remembers a dah tapped while a dit is sounding, and sends it next. Off, a dah paddle still held when the dit ends is still sent. It does nothing on a bug.",
     ),
     number(
         "speech.cw.keyer_weight",
@@ -674,6 +707,20 @@ pub const INFO: &[Info] = &[
         "How much of a dit and the silence after it is tone. 50 is standard. Higher makes every dit and dah longer and every silence shorter by the same time; lower does the reverse. The speed does not change, and what you key is read the same.",
         (CW_WEIGHT_RANGE.0 as f64, CW_WEIGHT_RANGE.1 as f64, 1.0),
         "percent",
+    ),
+    number(
+        "speech.cw.contact_filter_ms",
+        "CW keying contact filter",
+        "Ignores a contact's chatter for this many milliseconds after it changes. For keys and switches that send stray dits. 0 is off. It adds no delay to a press, and a single touch shorter than it still sends one element. In effect never more than half a dit at the keying speed.",
+        (0.0, CW_CONTACT_FILTER_MS as f64, 1.0),
+        "milliseconds",
+    ),
+    number(
+        "speech.cw.letter_gap",
+        "CW keying letter gap",
+        "How long a silence ends a letter, in dits. It goes from 1.5 to 6, and 2 is what the decoder always used. Raise it if your letters break apart. Lower it if they run together. The word gap, from 4, is kept at least one above it.",
+        (CW_LETTER_GAP_RANGE.0, CW_LETTER_GAP_RANGE.1, 0.5),
+        "units",
     ),
     toggle(
         "speech.cw.auto_space",
@@ -683,9 +730,19 @@ pub const INFO: &[Info] = &[
     number(
         "speech.cw.word_gap",
         "CW keying word gap",
-        "How long a silence types a space when keying Morse code. It is counted in units of the speed the decoder has learned; a dit is one unit. 5 is standard. Raise it if spaces appear where you did not mean them.",
+        "How long a silence types a space when keying Morse code. It is counted in units of the speed the decoder has learned; a dit is one unit. 5 is standard. Raise it if spaces appear where you did not mean them. From 4 to 20, and at least one above CW keying letter gap, which is 1.5 to 6.",
         (CW_WORD_GAP_RANGE.0 as f64, CW_WORD_GAP_RANGE.1 as f64, 1.0),
         "units",
+    ),
+    choice(
+        "speech.cw.decoder_patience",
+        "CW keying decoder patience",
+        "How the decoder follows your hand. Loose forgives uneven dits and dahs. Steady follows a change of speed sooner. Normal is the decoder as it always was.",
+        &[
+            ("normal", "normal"),
+            ("steady", "steady"),
+            ("loose", "loose"),
+        ],
     ),
     toggle(
         "speech.cw.swap_paddles",
@@ -708,6 +765,39 @@ pub const INFO: &[Info] = &[
         "speech.cw.sidetone_low_delay",
         "CW sidetone low delay",
         "Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on.",
+    ),
+    toggle(
+        "speech.cw.sidetone_level_follows",
+        "CW sidetone level follows CW volume",
+        "On, the sidetone is as loud as CW volume. Off, it uses CW sidetone level, and reading in Morse code keeps CW volume. Setting CW sidetone level turns this off.",
+    ),
+    number(
+        "speech.cw.sidetone_level",
+        "CW sidetone level",
+        "How loud the tone heard while keying is, apart from CW volume. Setting it turns CW sidetone level follows CW volume off. A change is heard at the next tone.",
+        (0.0, 100.0, 5.0),
+        "percent",
+    ),
+    number(
+        "speech.cw.sidetone_edge_ms",
+        "CW sidetone edge",
+        "How fast each tone rises and falls. Higher is softer and easier on the ear. Lower is crisper. Keying only. A change applies from the next tone, and it is never more than half a dit at the keying speed.",
+        (
+            CW_SIDETONE_EDGE_MS.0 as f64,
+            CW_SIDETONE_EDGE_MS.1 as f64,
+            1.0,
+        ),
+        "milliseconds",
+    ),
+    toggle(
+        "speech.cw.profile_per_input",
+        "CW settings remembered per key",
+        "Each Morse key keeps its own keyer settings. They are the keyer, keying speed, paddle swap, memories, weighting, dah length, contact filter and repeat pause. The key in use is the MIDI input that is open, else the keyboard keys, else the mouse. Choosing another key brings its settings back.",
+    ),
+    table(
+        "speech.cw.profiles",
+        "CW settings saved per key",
+        "The keyer settings saved for each Morse key. They are saved while CW settings remembered per key is on. Delete forgets them all; the settings in effect stay as they are.",
     ),
     choice(
         "speech.cw.keys_preset",
@@ -3073,6 +3163,15 @@ const KEYING_NOW_LABEL: &str = "Keying now";
 const KEYING_NOW_HELP: &str = "What keys Morse code now: the keyboard keys, the mouse and each listening MIDI input. Off means CW keying is off. Change it with the rows below.";
 const KEYS_SECTION_TITLE: &str = "Morse code: keys";
 
+/// `x` in words to a tenth: "6", "7.5".
+fn tenths(x: f64) -> String {
+    format!("{}", (x * 10.0).round() / 10.0)
+}
+
+/// The sidetone's own level, and its switch to follow the CW volume.
+const SIDETONE_LEVEL: &str = "speech.cw.sidetone_level";
+const SIDETONE_LEVEL_FOLLOWS: &str = "speech.cw.sidetone_level_follows";
+
 /// The own-key settings, whose names are checked when they change.
 const OWN_KEYS: [&str; 3] = [
     "speech.cw.keys_dit",
@@ -3451,6 +3550,14 @@ impl App {
             };
         let mut tree = json(&self.settings);
         set(&mut tree, path, value);
+        // Setting the sidetone's own level stops it following the CW
+        // volume, here, where every way of setting a value passes (beta 7,
+        // wave 4, D8 and K8): the screen, a search and JSON-RPC.
+        let stopped_following =
+            path == SIDETONE_LEVEL && self.settings.speech.cw.sidetone_level_follows;
+        if stopped_following {
+            set(&mut tree, SIDETONE_LEVEL_FOLLOWS, Value::Bool(false));
+        }
         let mut new: Settings = serde_json::from_value(Value::Object(tree)).map_err(|e| {
             self.msg_args(
                 "settings-cannot-be",
@@ -3466,6 +3573,8 @@ impl App {
             self.mark_learning_set();
         }
         self.settings_changed(&old, path);
+        // Settings per key (D9): kept for the key in use.
+        self.cw_profile_save(path);
         let now = self.setting_value(path).unwrap_or(Value::Null);
         // Said in the language now in effect (a language change is heard
         // in the new language).
@@ -3493,6 +3602,43 @@ impl App {
             if !note.is_empty() {
                 said.push(' ');
                 said.push_str(&note);
+            }
+        }
+        if stopped_following {
+            said.push(' ');
+            said.push_str(&c.tr("cw-sidetone-level-own"));
+        }
+        // An edge or a filter cut to half a dit at the keying speed says
+        // the value in effect (D2, D7, K4).
+        let cut = match path {
+            "speech.cw.sidetone_edge_ms" => Some((
+                f64::from(self.settings.speech.cw.sidetone_edge_ms),
+                crate::cw_keying::sidetone_edge_ms(&self.settings),
+            )),
+            "speech.cw.contact_filter_ms" => Some((
+                f64::from(self.settings.speech.cw.contact_filter_ms),
+                crate::cw_keying::contact_filter_ms(&self.settings),
+            )),
+            _ => None,
+        };
+        if let Some((set_to, in_effect)) = cut
+            && in_effect + 1e-9 < set_to
+        {
+            said.push(' ');
+            said.push_str(&c.fmt("cw-in-effect-ms", &args!["ms" => tenths(in_effect)]));
+        }
+        // Following the character speed does nothing while the speed is
+        // taken from the straight key (D10).
+        if path == "speech.cw.keying_follows" && self.settings.speech.cw.keying_speed_from_hand {
+            said.push(' ');
+            said.push_str(&c.tr("cw-keying-follows-unused"));
+        }
+        // The letter gap that lifts the word gap above its row (D5).
+        if path == "speech.cw.letter_gap" || path == "speech.cw.word_gap" {
+            let lifted = crate::cw_keying::decoder_options(&self.settings).word_gap_units;
+            if lifted > f64::from(self.settings.speech.cw.word_gap) {
+                said.push(' ');
+                said.push_str(&c.fmt("cw-word-gap-in-effect", &args!["units" => tenths(lifted)]));
             }
         }
         // Letters spaced wider than words run the words together (QW4).

@@ -91,6 +91,11 @@ fn texts(s: &Said) -> Vec<String> {
     log_of(s).into_iter().map(|(t, _)| t).collect()
 }
 
+/// True when something said holds `part`.
+fn said_any(s: &Said, part: &str) -> bool {
+    texts(s).iter().any(|t| t.contains(part))
+}
+
 /// A terminal that has not yet shown whether its key releases are real.
 fn terminal() -> CwFrontend {
     CwFrontend {
@@ -133,8 +138,16 @@ fn hand_key(app: &mut App, k: KeyName, code: &str, mut at: Instant) -> Instant {
 }
 
 fn straight() -> Settings {
-    let mut s = Settings::default();
+    let mut s = at_20();
     s.speech.cw.keyer = CwKeyer::Straight;
+    s
+}
+
+/// The default settings keying at 20 words per minute, the rig's speed
+/// ([`U`]); the keying speed's default is 12 since beta 7.
+fn at_20() -> Settings {
+    let mut s = Settings::default();
+    s.speech.cw.keying_wpm = 20;
     s
 }
 
@@ -247,7 +260,7 @@ fn a_straight_key_types_words_with_spaces() {
 
 #[test]
 fn the_iambic_keyer_in_mode_b_adds_the_squeezed_element() {
-    let mut app = editing(Settings::default());
+    let mut app = editing(at_20());
     act(&mut app, ActionId::CwKeying);
     let t0 = Instant::now();
     // Squeeze, dit first; both released during the dah (units 2 to 5):
@@ -1410,4 +1423,117 @@ fn the_low_delay_row_follows_the_sidetone_pitch() {
         .unwrap();
     assert_eq!(paths[at + 1], "speech.cw.sidetone_low_delay");
     assert!(app.settings().speech.cw.sidetone_low_delay);
+}
+
+/// Beta 7 (B1): "CW keying slower" and "CW keying faster" step the keying
+/// speed by one, say it, stop following the character speed, and stop
+/// at the ends with words that say so.
+#[test]
+fn the_keying_speed_steps_and_says_its_ends() {
+    let (mut app, said) = plain(Settings::default(), false);
+    assert_eq!(app.settings().speech.cw.keying_speed(), 12);
+    act(&mut app, ActionId::CwKeyingFaster);
+    assert_eq!(app.settings().speech.cw.keying_wpm, 13);
+    assert!(said_any(&said, "Keying speed 13."), "{:?}", texts(&said));
+    act(&mut app, ActionId::CwKeyingSlower);
+    act(&mut app, ActionId::CwKeyingSlower);
+    assert_eq!(app.settings().speech.cw.keying_wpm, 11);
+    // Following the character speed: the step starts from it, and turns
+    // following off.
+    let mut s = Settings::default();
+    s.speech.cw.keying_follows = true;
+    s.speech.cw.wpm = 25;
+    let (mut app, said) = plain(s, false);
+    act(&mut app, ActionId::CwKeyingSlower);
+    assert!(!app.settings().speech.cw.keying_follows);
+    assert_eq!(app.settings().speech.cw.keying_wpm, 24);
+    assert!(said_any(&said, "Keying speed 24."), "{:?}", texts(&said));
+    // The ends.
+    let mut s = Settings::default();
+    s.speech.cw.keying_wpm = 5;
+    let (mut app, said) = plain(s, false);
+    act(&mut app, ActionId::CwKeyingSlower);
+    assert_eq!(app.settings().speech.cw.keying_wpm, 5);
+    assert!(
+        said_any(&said, "Keying speed 5, the slowest."),
+        "{:?}",
+        texts(&said)
+    );
+    let mut s = Settings::default();
+    s.speech.cw.keying_wpm = 60;
+    let (mut app, said) = plain(s, false);
+    act(&mut app, ActionId::CwKeyingFaster);
+    assert_eq!(app.settings().speech.cw.keying_wpm, 60);
+    assert!(
+        said_any(&said, "Keying speed 60, the fastest."),
+        "{:?}",
+        texts(&said)
+    );
+}
+
+/// Beta 7 (B1): a step while keying reaches the keyer at once: dits keyed
+/// after it have the new unit.
+#[test]
+fn a_speed_step_reaches_the_running_keyer() {
+    let mut app = editing(at_20());
+    act(&mut app, ActionId::CwKeying);
+    for _ in 0..10 {
+        act(&mut app, ActionId::CwKeyingFaster);
+    }
+    assert_eq!(app.settings().speech.cw.keying_speed(), 30);
+    // An E at 30 words per minute: one 40 ms dit.
+    let t0 = Instant::now();
+    key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
+    key(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        t0 + ms(30),
+    );
+    decode_after(&mut app, t0 + ms(30));
+    assert!(text(&app).starts_with("e "), "{:?}", text(&app));
+}
+
+/// Beta 7 (D8): setting the sidetone's own level turns following the CW
+/// volume off, and says so; D10: following the character speed says it
+/// is not used while the speed comes from the straight key.
+#[test]
+fn setting_notes_say_what_changed_beside() {
+    let (mut app, _said) = plain(Settings::default(), false);
+    assert!(app.settings().speech.cw.sidetone_level_follows);
+    let note = app
+        .set_setting("speech.cw.sidetone_level", serde_json::json!(40))
+        .unwrap();
+    assert!(!app.settings().speech.cw.sidetone_level_follows);
+    assert!(note.contains("No longer follows CW volume."), "{note}");
+    app.set_setting("speech.cw.keying_speed_from_hand", serde_json::json!(true))
+        .unwrap();
+    let note = app
+        .set_setting("speech.cw.keying_follows", serde_json::json!(true))
+        .unwrap();
+    assert!(
+        note.contains("Not used: the paddle speed follows your straight key."),
+        "{note}"
+    );
+    // The speed in effect is the keying speed's own.
+    assert_eq!(app.settings().speech.cw.keying_speed(), 12);
+}
+
+/// Beta 7 (D9): with settings per key on, a change is saved for the key
+/// in use; off, nothing is saved.
+#[test]
+fn settings_per_key_save_for_the_key_in_use() {
+    let (mut app, _said) = plain(Settings::default(), false);
+    app.set_setting("speech.cw.keyer_weight", serde_json::json!(60))
+        .unwrap();
+    assert!(app.settings().speech.cw.profiles.is_empty());
+    app.set_setting("speech.cw.profile_per_input", serde_json::json!(true))
+        .unwrap();
+    app.set_setting("speech.cw.keyer_weight", serde_json::json!(70))
+        .unwrap();
+    let profiles = &app.settings().speech.cw.profiles;
+    assert_eq!(profiles.len(), 1, "{profiles:?}");
+    let (key, saved) = profiles.iter().next().unwrap();
+    assert_eq!(key, "keys");
+    assert_eq!(saved.keyer_weight, 70);
 }

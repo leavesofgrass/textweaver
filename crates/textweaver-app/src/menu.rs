@@ -802,9 +802,13 @@ impl MenuId {
             ],
             // Beta 7: key setup is always here; the rest are the learning
             // tools ([`LEARNING`]), shown while their switch is on.
+            // Beta 7, wave 4: the keying speed's commands sit with the key
+            // here, since Edit holds 20 items of its 21.
             MenuId::Morse => &[
                 Do(A::CwSetupKey),
                 Do(A::CwChooseInput),
+                Do(A::CwKeyingSlower),
+                Do(A::CwKeyingFaster),
                 Sep,
                 Do(A::CwLearning),
                 Sep,
@@ -1992,6 +1996,8 @@ mod tests {
             [
                 "Set up a Morse key",
                 "Choose a Morse key input",
+                "CW keying slower",
+                "CW keying faster",
                 "",
                 "Morse learning tools, not checked",
             ]
@@ -2008,6 +2014,8 @@ mod tests {
             [
                 "Set up a Morse key",
                 "Choose a Morse key input",
+                "CW keying slower",
+                "CW keying faster",
                 "",
                 "Morse learning tools, checked",
                 "",

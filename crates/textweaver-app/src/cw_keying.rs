@@ -42,13 +42,13 @@ use std::time::{Duration, Instant};
 use textweaver_a11y::{Announcer, Priority};
 use textweaver_aids::{Rsvp, WordTrack};
 use textweaver_cw::{
-    Code, Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap,
+    Code, Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap, Patience,
 };
 use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_speech::Caps;
-use textweaver_store::{CwKeyer, CwKeys, Settings};
+use textweaver_store::{CwKeyer, CwKeys, CwPatience, Settings};
 
 use crate::app::App;
 use crate::command::Effect;
@@ -80,11 +80,15 @@ pub(crate) enum ToKeyer {
     Contact(Input, bool, Instant),
     /// New options (the settings changed).
     Options(KeyerOptions, DecoderOptions),
-    /// The sidetone's new pitch in hertz and level in percent.
-    Tone(u16, u8),
+    /// The sidetone's new pitch in hertz, level in percent and edge in
+    /// milliseconds, the edge already the one in effect for the speed.
+    Tone(u16, u8, f64),
     /// Send the path of the character under way, or stop sending it (the
     /// code tree, crate::cw_tree).
     Paths(bool),
+    /// The paddles' speed follows the straight key (D10), or stops
+    /// following it.
+    FromHand(bool),
     /// Keying ends.
     Stop,
 }
@@ -102,7 +106,28 @@ pub(crate) enum FromKeyer {
     /// The path of the character under way, when it changed; `None` once
     /// it ended (sent only when asked, for the code tree).
     Path(Option<Code>),
+    /// The paddles' speed taken from the straight key (D10), in words per
+    /// minute; `true` the first time a paddle is used after the change,
+    /// when it is said.
+    HandSpeed(u16, bool),
 }
+
+/// The paddles' speed taken from the straight key (D10): its rules.
+#[derive(Debug, Default)]
+struct FromHand {
+    on: bool,
+    /// The speed taken last, and when.
+    taken: Option<(u16, f64)>,
+    /// A speed taken and not yet said; said at the next paddle press.
+    unsaid: Option<u16>,
+}
+
+/// Straight-key tones heard before a speed is taken from them.
+const FROM_HAND_TONES: u64 = 8;
+/// The least change of speed taken, in words per minute.
+const FROM_HAND_STEP: u16 = 2;
+/// The least time between two speeds taken, in milliseconds.
+const FROM_HAND_EVERY_MS: f64 = 5000.0;
 
 /// What the keying thread owns: the core, the sidetone, and the shared
 /// merge whose holds it watches.
@@ -116,6 +141,10 @@ pub(crate) struct KeyingLoop {
     paths: bool,
     /// The path last sent.
     sent_path: Option<Code>,
+    /// The decoder's options as last given, to keep with a speed taken
+    /// from the hand.
+    decoder_options: DecoderOptions,
+    from_hand: FromHand,
 }
 
 /// What one pass gives back.
@@ -126,7 +155,12 @@ pub(crate) struct Pass {
 }
 
 impl KeyingLoop {
-    fn new(core: KeyingCore, shared: Arc<Shared>, sidetone: Option<Sidetone>) -> Self {
+    fn new(
+        core: KeyingCore,
+        decoder_options: DecoderOptions,
+        shared: Arc<Shared>,
+        sidetone: Option<Sidetone>,
+    ) -> Self {
         KeyingLoop {
             core,
             shared,
@@ -134,7 +168,56 @@ impl KeyingLoop {
             last: 0.0,
             paths: false,
             sent_path: None,
+            decoder_options,
+            from_hand: FromHand::default(),
         }
+    }
+
+    /// D10: the paddles' speed moves to the straight key's, only after
+    /// [`FROM_HAND_TONES`] of its tones, with no paddle down and no
+    /// element under way, by [`FROM_HAND_STEP`] or more, at most once in
+    /// [`FROM_HAND_EVERY_MS`], within 5 to 60, and without restarting the
+    /// decoder's learning.
+    fn follow_the_hand(&mut self, now: f64, out: &mut Vec<FromKeyer>) {
+        let fh = &self.from_hand;
+        if !fh.on || self.core.straight_tones() < FROM_HAND_TONES {
+            return;
+        }
+        if fh
+            .taken
+            .is_some_and(|(_, at)| now - at < FROM_HAND_EVERY_MS)
+        {
+            return;
+        }
+        let keyer = self.core.keyer();
+        let busy = keyer.tone() || keyer.next_deadline().is_some() || {
+            let merge = lock(&self.shared.merge);
+            merge.closed(Input::Dit) || merge.closed(Input::Dah)
+        };
+        if busy {
+            return;
+        }
+        let measured = self.core.straight_key().wpm();
+        if !measured.is_finite() {
+            return;
+        }
+        let (lo, hi) = (
+            textweaver_store::CW_MIN_WPM,
+            textweaver_store::CW_MAX_KEYING_WPM,
+        );
+        // Within 5 to 60 after the clamp, so the cast is exact.
+        let target = measured.round().clamp(f64::from(lo), f64::from(hi)) as u16;
+        let mut options = keyer.options();
+        let current = (1200.0 / options.unit_ms).round();
+        if (f64::from(target) - current).abs() < f64::from(FROM_HAND_STEP) {
+            return;
+        }
+        options.unit_ms = 1200.0 / f64::from(target);
+        self.core
+            .set_options_keeping_learning(options, self.decoder_options);
+        self.from_hand.taken = Some((target, now));
+        self.from_hand.unsaid = Some(target);
+        out.push(FromKeyer::HandSpeed(target, false));
     }
 
     /// One turn of the loop at `now_ms`. Reads no clock.
@@ -147,11 +230,29 @@ impl KeyingLoop {
                     // Two sources may arrive a little out of order.
                     self.last = self.last.max(self.shared.ms(at));
                     self.core.input(input, down, self.last);
+                    // A speed taken from the hand is said at the first
+                    // paddle press after it (D10).
+                    if down
+                        && input != Input::Straight
+                        && let Some(wpm) = self.from_hand.unsaid.take()
+                    {
+                        out.push(FromKeyer::HandSpeed(wpm, true));
+                    }
                 }
-                ToKeyer::Options(k, d) => self.core.set_options(k, d),
-                ToKeyer::Tone(hz, volume) => {
+                ToKeyer::Options(k, d) => {
+                    self.decoder_options = d;
+                    self.core.set_options(k, d);
+                }
+                ToKeyer::FromHand(on) => {
+                    self.from_hand.on = on;
+                    if !on {
+                        self.from_hand.unsaid = None;
+                    }
+                }
+                ToKeyer::Tone(hz, volume, edge_ms) => {
                     if let Some(s) = &self.sidetone {
                         s.set_tone(hz, volume);
+                        s.set_edge(edge_ms);
                     }
                 }
                 ToKeyer::Paths(on) => {
@@ -167,8 +268,28 @@ impl KeyingLoop {
             self.last
         };
         self.last = now;
+        // A change the contact filter held back, at the end of its time
+        // (D2, K4), in the merge as a source's own change would be.
+        {
+            let mut filter = lock(&self.shared.filter);
+            let due = filter.due(now);
+            let mut merge = lock(&self.shared.merge);
+            for (id, input, down, at) in due {
+                if let Some(edge) = merge.set(id, input, down, at) {
+                    self.core.input(input, edge, self.last.max(at));
+                }
+            }
+        }
         // No contact is held without limit.
-        let expired = lock(&self.shared.merge).expire(now, held_limit_ms);
+        let expired = {
+            let mut filter = lock(&self.shared.filter);
+            let expired = lock(&self.shared.merge).expire(now, held_limit_ms);
+            // The limit passes straight through the filter and clears it.
+            for e in &expired {
+                filter.clear_input(e.input);
+            }
+            expired
+        };
         for e in expired {
             if e.edge {
                 self.core.input(e.input, false, now);
@@ -176,6 +297,7 @@ impl KeyingLoop {
             out.push(FromKeyer::Source(SourceStatus::HeldTooLong(e.kind)));
         }
         self.core.advance(now);
+        self.follow_the_hand(now, &mut out);
         if stop {
             // The character under way is decoded, not forgotten.
             self.core.finish(now);
@@ -201,10 +323,11 @@ impl KeyingLoop {
             }
         }
         let expiry = lock(&self.shared.merge).next_expiry(held_limit_ms);
-        let next_deadline_ms = match (self.core.next_deadline(), expiry) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let filtered = lock(&self.shared.filter).next_due();
+        let next_deadline_ms = [self.core.next_deadline(), expiry, filtered]
+            .into_iter()
+            .flatten()
+            .min_by(f64::total_cmp);
         Pass {
             out,
             next_deadline_ms,
@@ -331,6 +454,9 @@ pub(crate) struct Keying {
     sidetone_sounding: bool,
     /// The keying thread sends paths ([`ToKeyer::Paths`]).
     paths_asked: bool,
+    /// The paddles' speed taken from the straight key (D10); saved as the
+    /// keying speed when keying turns off.
+    hand_wpm: Option<u16>,
 }
 
 impl std::fmt::Debug for Keying {
@@ -401,8 +527,9 @@ fn keyer_mode(keyer: CwKeyer) -> KeyerMode {
 }
 
 /// The keyer's options from `settings`: the type, the keying speed, the
-/// memory switch and the weight. Checked.
-fn keyer_options(settings: &Settings) -> KeyerOptions {
+/// two memory switches, the weight, the dah length and the repeat pause.
+/// Checked.
+pub(crate) fn keyer_options(settings: &Settings) -> KeyerOptions {
     let cw = &settings.speech.cw;
     // The keying speed: with `cw.keying_follows` on, the character speed
     // `cw.wpm`; off, `cw.keying_wpm` (`CwSettings::keying_speed`, the
@@ -411,22 +538,95 @@ fn keyer_options(settings: &Settings) -> KeyerOptions {
     KeyerOptions {
         mode: keyer_mode(cw.keyer),
         unit_ms: 1200.0 / f64::from(wpm),
-        dit_memory: cw.keyer_memory,
-        dah_memory: cw.keyer_memory,
+        dit_memory: cw.keyer_dit_memory,
+        dah_memory: cw.keyer_dah_memory,
         weight: cw.keyer_weight,
-        ..KeyerOptions::default()
+        dah_units: cw.keyer_dah,
+        repeat_pause_ms: f64::from(cw.repeat_pause_ms),
     }
     .checked()
 }
 
-/// The decoder's options from `settings`: the word gap and the automatic
-/// space switch; the rest are the defaults. The core sets the start unit
-/// from the keyer's.
-fn decoder_options(settings: &Settings) -> DecoderOptions {
+/// The sidetone's edge in effect, in milliseconds: the setting, never
+/// more than half a dit at the keying speed (D7).
+pub(crate) fn sidetone_edge_ms(settings: &Settings) -> f64 {
+    textweaver_cw::Sidetone::edge_in_effect_ms(
+        f64::from(settings.speech.cw.sidetone_edge_ms),
+        keyer_options(settings).unit_ms,
+    )
+}
+
+/// The contact filter in effect, in milliseconds: the setting, never more
+/// than half a dit at the keying speed (D2, K4). 0 is off.
+pub(crate) fn contact_filter_ms(settings: &Settings) -> f64 {
+    let unit = keyer_options(settings).unit_ms;
+    f64::from(settings.speech.cw.contact_filter_ms).min(unit / 2.0)
+}
+
+/// The sidetone's pitch, level and edge for the keying thread: the level
+/// is the CW volume or the sidetone's own (D8).
+fn sidetone_tone(settings: &Settings) -> ToKeyer {
+    let cw = &settings.speech.cw;
+    ToKeyer::Tone(
+        cw.sidetone_hz,
+        sidetone_level(settings),
+        sidetone_edge_ms(settings),
+    )
+}
+
+/// A MIDI input's saved identity as a plain table key: lower case
+/// letters and digits, every other run of characters one hyphen, at most
+/// 48 characters.
+fn plain_name(id: &str) -> String {
+    let mut out = String::new();
+    for c in id.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 48 {
+            break;
+        }
+    }
+    let out = out.trim_end_matches('-');
+    if out.is_empty() {
+        "input".into()
+    } else {
+        out.into()
+    }
+}
+
+/// The sidetone's level in percent: the CW level while it follows it,
+/// else its own (D8). Reading in Morse code always uses the CW level.
+pub(crate) fn sidetone_level(settings: &Settings) -> u8 {
+    let cw = &settings.speech.cw;
+    if cw.sidetone_level_follows {
+        cw.volume
+    } else {
+        cw.sidetone_level
+    }
+}
+
+/// The decoder's patience for a setting.
+fn patience(p: CwPatience) -> Patience {
+    match p {
+        CwPatience::Steady => Patience::Steady,
+        CwPatience::Normal => Patience::Normal,
+        CwPatience::Loose => Patience::Loose,
+    }
+}
+
+/// The decoder's options from `settings`: the letter gap, the word gap,
+/// the automatic space switch and the patience. The core sets the start
+/// unit from the keyer's.
+pub(crate) fn decoder_options(settings: &Settings) -> DecoderOptions {
     let cw = &settings.speech.cw;
     DecoderOptions {
+        char_gap_units: cw.letter_gap,
         word_gap_units: f64::from(cw.word_gap),
         auto_space: cw.auto_space,
+        patience: patience(cw.decoder_patience),
         ..DecoderOptions::default()
     }
     .checked()
@@ -565,7 +765,18 @@ impl App {
             return false;
         };
         let left = k.finish();
+        let hand_wpm = k.hand_wpm;
         drop(k);
+        // The speed taken from the hand is saved as the keying speed now,
+        // not at every change (D10).
+        if let Some(wpm) = hand_wpm
+            && self.settings.speech.cw.keying_speed_from_hand
+            && self.settings.speech.cw.keying_wpm != wpm
+        {
+            self.settings.speech.cw.keying_wpm = wpm;
+            self.settings_dirty = true;
+            self.cw_profile_save("speech.cw.keying_wpm");
+        }
         // The code tree takes the character under way first, and says it.
         let left: Vec<Decoded> = left
             .into_iter()
@@ -600,10 +811,12 @@ impl App {
         let sidetone = if self.settings.speech.cw.sidetone && tones {
             let cw = &self.settings.speech.cw;
             let (status_out, wake) = (out.clone(), self.wake.clone());
-            Sidetone::start(cw.sidetone_hz, cw.volume, cw.sidetone_low_delay, move |s| {
+            let level = sidetone_level(&self.settings);
+            Sidetone::start(cw.sidetone_hz, level, cw.sidetone_low_delay, move |s| {
                 let _ = status_out.send(FromKeyer::Sidetone(s));
                 wake.wake();
             })
+            .inspect(|s| s.set_edge(sidetone_edge_ms(&self.settings)))
             .map_err(|e| sidetone_failed = Some(e.to_string()))
             .ok()
         } else {
@@ -617,12 +830,15 @@ impl App {
             Instant::now()
         };
         let shared = Shared::new(to_keyer, origin);
+        lock(&shared.filter).set_ms(contact_filter_ms(&self.settings));
         let sidetone_sounding = sidetone.is_some();
-        let lp = KeyingLoop::new(
+        let mut lp = KeyingLoop::new(
             KeyingCore::new(options, decoder),
+            decoder,
             Arc::clone(&shared),
             sidetone,
         );
+        lp.from_hand.on = self.settings.speech.cw.keying_speed_from_hand;
         let (thread, stepped) = if stepped {
             (None, Some(Stepped { lp, rx }))
         } else {
@@ -681,6 +897,7 @@ impl App {
             rsvp: None,
             sidetone_sounding,
             paths_asked: false,
+            hand_wpm: None,
         });
         // Every contact starts open: a key already down keys only when
         // pressed again.
@@ -777,6 +994,141 @@ impl App {
             parts.push(self.msg("cw-decoder-spaces-off"));
         }
         parts
+    }
+
+    /// The commands "CW keying slower" and "CW keying faster": the keying
+    /// speed by one word per minute, within 5 to 60, whether keying is on
+    /// or not. Following the character speed, the first press stops
+    /// following and starts from the character speed; the listening speed
+    /// is not touched. A running keyer takes the speed at its next element
+    /// (crate::settings_schema's settings_changed sends the options).
+    pub(crate) fn cw_keying_speed_step(&mut self, faster: bool) -> Vec<Effect> {
+        use textweaver_store::{CW_KEYING_STEP, CW_MAX_KEYING_WPM, CW_MIN_WPM};
+        let now = self.settings.speech.cw.keying_speed();
+        let next = if faster {
+            now.saturating_add(CW_KEYING_STEP).min(CW_MAX_KEYING_WPM)
+        } else {
+            now.saturating_sub(CW_KEYING_STEP).max(CW_MIN_WPM)
+        };
+        let mut failed = None;
+        if self.settings.speech.cw.keying_follows {
+            failed = self
+                .set_setting("speech.cw.keying_follows", serde_json::Value::Bool(false))
+                .err();
+        }
+        if failed.is_none() && next != self.settings.speech.cw.keying_wpm {
+            failed = self
+                .set_setting("speech.cw.keying_wpm", serde_json::Value::from(next))
+                .err();
+        }
+        if let Some(why) = failed {
+            self.error(&why);
+            return vec![Effect::Redraw];
+        }
+        let wpm = self.settings.speech.cw.keying_speed();
+        let id = if wpm <= CW_MIN_WPM {
+            "cw-keying-speed-slowest"
+        } else if wpm >= CW_MAX_KEYING_WPM {
+            "cw-keying-speed-fastest"
+        } else {
+            "cw-keying-speed"
+        };
+        let said = self.msg_args(id, &args!["wpm" => wpm]);
+        self.tell(&said);
+        vec![Effect::Redraw]
+    }
+
+    /// The key in use for settings per key (D9, K8), as its table key and
+    /// the words that name it: the MIDI input that is open, else the one
+    /// chosen, else the keyboard keys if any are set, else the mouse.
+    pub(crate) fn cw_key_in_use(&self) -> (String, String) {
+        let cw = &self.settings.speech.cw;
+        let listening = self
+            .cw_keying
+            .as_ref()
+            .and_then(|k| k.midi_listening.first().cloned());
+        let chosen = !cw.midi_off() && !cw.midi_input.trim().is_empty();
+        if chosen || listening.is_some() {
+            let id = if chosen {
+                cw.midi_input.clone()
+            } else {
+                listening.clone().unwrap_or_default()
+            };
+            return (
+                format!("midi-{}", plain_name(&id)),
+                self.msg(kind_message(textweaver_cw::SourceKind::Midi)),
+            );
+        }
+        if cw.keys_preset != CwKeys::Off {
+            return (
+                "keys".into(),
+                self.msg(kind_message(textweaver_cw::SourceKind::Keys)),
+            );
+        }
+        (
+            "mouse".into(),
+            self.msg(kind_message(textweaver_cw::SourceKind::Mouse)),
+        )
+    }
+
+    /// Settings per key (D9): when the key in use changes, its saved
+    /// settings become the ordinary ones and are said; a key with none
+    /// starts its profile from the settings in effect. Returns whether
+    /// settings were recalled (and put into effect here).
+    pub(crate) fn cw_profile_follow(&mut self) -> bool {
+        if !self.settings.speech.cw.profile_per_input {
+            self.cw_input.profile_key = None;
+            return false;
+        }
+        let (key, name) = self.cw_key_in_use();
+        if self.cw_input.profile_key.as_deref() == Some(key.as_str()) {
+            return false;
+        }
+        self.cw_input.profile_key = Some(key.clone());
+        let cw = &mut self.settings.speech.cw;
+        let now = cw.key_profile();
+        match cw.profiles.get(&key).copied() {
+            Some(saved) if saved == now => false,
+            Some(saved) => {
+                cw.use_profile(saved);
+                self.settings.validate();
+                self.settings_dirty = true;
+                self.cw_keying_settings_changed();
+                let mut parts = vec![format!("{name}.")];
+                parts.extend(self.keyer_parts().into_iter().take(1));
+                self.note(&parts.join(" "));
+                true
+            }
+            None => {
+                cw.profiles.insert(key, now);
+                self.settings_dirty = true;
+                false
+            }
+        }
+    }
+
+    /// Settings per key (D9): a change to one of a profile's settings is
+    /// saved to the profile of the key in use.
+    pub(crate) fn cw_profile_save(&mut self, path: &str) {
+        let cw = &self.settings.speech.cw;
+        if !cw.profile_per_input {
+            return;
+        }
+        let Some(field) = path.strip_prefix("speech.cw.") else {
+            return;
+        };
+        let now = cw.key_profile();
+        if !now.settings().iter().any(|(k, _)| *k == field) {
+            return;
+        }
+        // The key last recalled, else the key that would be used now.
+        let key = self
+            .cw_input
+            .profile_key
+            .clone()
+            .unwrap_or_else(|| self.cw_key_in_use().0);
+        self.settings.speech.cw.profiles.insert(key, now);
+        self.settings_dirty = true;
     }
 
     /// The terminal reader's keyboard line in the keying-on message: what
@@ -882,17 +1234,30 @@ impl App {
     /// sidetone switch and its low delay switch the next time keying
     /// turns on).
     pub(crate) fn cw_keying_settings_changed(&mut self) {
+        // A new key in use brings its saved settings (D9) before they are
+        // sent.
+        if self.cw_profile_follow() {
+            // The recall put the settings into effect itself.
+            return;
+        }
         self.cw_codes_changed();
         let now = Instant::now();
-        let options = keyer_options(&self.settings);
-        let decoder = decoder_options(&self.settings);
         let map = midi_map(&self.settings);
-        let cw = &self.settings.speech.cw;
-        let tone = ToKeyer::Tone(cw.sidetone_hz, cw.volume);
+        let mut options = keyer_options(&self.settings);
+        let decoder = decoder_options(&self.settings);
+        let tone = sidetone_tone(&self.settings);
+        let filter_ms = contact_filter_ms(&self.settings);
+        let from_hand = self.settings.speech.cw.keying_speed_from_hand;
         let Some(k) = self.cw_keying.as_ref() else {
             return;
         };
+        // A speed taken from the hand stays while it is followed (D10).
+        if from_hand && let Some(wpm) = k.hand_wpm {
+            options.unit_ms = 1200.0 / f64::from(wpm);
+        }
+        lock(&k.shared.filter).set_ms(filter_ms);
         let _ = k.shared.to_keyer.send(ToKeyer::Options(options, decoder));
+        let _ = k.shared.to_keyer.send(ToKeyer::FromHand(from_hand));
         let _ = k.shared.to_keyer.send(tone);
         // The map first, then the MIDI sources open what they hold, both
         // under the map's lock (the map, then the merge): no MIDI contact
@@ -1043,16 +1408,18 @@ impl App {
                 );
             }
         }
-        let Some(id) = status.message_id() else {
-            log::info!("CW keying: MIDI: {status:?}");
-            return;
-        };
-        let msg = self.msg_args(id, &status.message_args());
-        if status.is_warning() {
-            self.warn(&msg);
+        if let Some(id) = status.message_id() {
+            let msg = self.msg_args(id, &status.message_args());
+            if status.is_warning() {
+                self.warn(&msg);
+            } else {
+                self.tell(&msg);
+            }
         } else {
-            self.tell(&msg);
+            log::info!("CW keying: MIDI: {status:?}");
         }
+        // A MIDI input that arrived or left may change the key in use.
+        let _ = self.cw_profile_follow();
     }
 
     /// A source's status: a hold cut at its limit is said, with `warn`.
@@ -1178,6 +1545,15 @@ impl App {
                 FromKeyer::Source(status) => self.cw_source_status(status),
                 FromKeyer::Sidetone(status) => self.cw_sidetone_status(status),
                 FromKeyer::Path(path) => self.cw_tree_path(path),
+                FromKeyer::HandSpeed(wpm, say) => {
+                    if let Some(k) = self.cw_keying.as_mut() {
+                        k.hand_wpm = Some(wpm);
+                    }
+                    if say {
+                        let msg = self.msg_args("cw-keying-speed-from-hand", &args!["wpm" => wpm]);
+                        self.note(&msg);
+                    }
+                }
             }
         }
         self.cw_typing_after_tick();
@@ -1267,10 +1643,12 @@ mod tests {
         let mut s = Settings::default();
         let o = keyer_options(&s);
         assert_eq!(o.mode, KeyerMode::IambicB);
-        assert!((o.unit_ms - 60.0).abs() < 1e-9);
+        // Beta 7, wave 4 (B3): a new user keys at 12 words per minute.
+        assert!((o.unit_ms - 100.0).abs() < 1e-9);
         assert!(o.dit_memory && o.dah_memory);
         assert_eq!(o.weight, 50);
         s.speech.cw.keyer = CwKeyer::Straight;
+        s.speech.cw.keying_follows = true;
         s.speech.cw.wpm = 30;
         let o = keyer_options(&s);
         assert_eq!(o.mode, KeyerMode::Straight);
@@ -1292,15 +1670,39 @@ mod tests {
         // The keying speed of its own, the memory and the weight.
         s.speech.cw.keying_follows = false;
         s.speech.cw.keying_wpm = 60;
-        s.speech.cw.keyer_memory = false;
+        s.speech.cw.keyer_dit_memory = false;
+        s.speech.cw.keyer_dah_memory = false;
         s.speech.cw.keyer_weight = 60;
         let o = keyer_options(&s);
         assert!((o.unit_ms - 20.0).abs() < 1e-9);
         assert!(!o.dit_memory && !o.dah_memory);
         assert_eq!(o.weight, 60);
+        // Each memory switch alone.
+        s.speech.cw.keyer_dit_memory = true;
+        let o = keyer_options(&s);
+        assert!(o.dit_memory && !o.dah_memory);
+        s.speech.cw.keyer_dit_memory = false;
+        s.speech.cw.keyer_dah_memory = true;
+        let o = keyer_options(&s);
+        assert!(!o.dit_memory && o.dah_memory);
         // A speed of 0 cannot reach the keyer as an endless unit.
         s.speech.cw.keying_wpm = 0;
         assert!(keyer_options(&s).unit_ms.is_finite());
+    }
+
+    /// The dah length and the repeat pause: today's keyer at their
+    /// defaults, the settings' values otherwise.
+    #[test]
+    fn dah_length_and_repeat_pause_reach_the_keyer() {
+        let mut s = Settings::default();
+        let o = keyer_options(&s);
+        let plain = KeyerOptions::default();
+        assert_eq!((o.dah_units, o.repeat_pause_ms), (plain.dah_units, 0.0));
+        s.speech.cw.keyer_dah = 3.5;
+        s.speech.cw.repeat_pause_ms = 120;
+        let o = keyer_options(&s);
+        assert!((o.dah_units - 3.5).abs() < 1e-9);
+        assert!((o.repeat_pause_ms - 120.0).abs() < 1e-9);
     }
 
     #[test]
@@ -1309,11 +1711,125 @@ mod tests {
         let d = decoder_options(&s);
         assert!((d.word_gap_units - 5.0).abs() < 1e-9);
         assert!(d.auto_space);
+        // The letter gap and patience at their defaults are today's.
+        let plain = DecoderOptions::default();
+        assert!((d.char_gap_units - plain.char_gap_units).abs() < 1e-9);
+        assert_eq!(d.patience, Patience::Normal);
         s.speech.cw.word_gap = 9;
         s.speech.cw.auto_space = false;
+        s.speech.cw.letter_gap = 4.0;
+        s.speech.cw.decoder_patience = CwPatience::Loose;
         let d = decoder_options(&s);
         assert!((d.word_gap_units - 9.0).abs() < 1e-9);
         assert!(!d.auto_space);
+        assert!((d.char_gap_units - 4.0).abs() < 1e-9);
+        assert_eq!(d.patience, Patience::Loose);
+        // The word gap in effect stays one unit above the letter gap.
+        s.speech.cw.word_gap = 4;
+        s.speech.cw.letter_gap = 6.0;
+        assert!((decoder_options(&s).word_gap_units - 7.0).abs() < 1e-9);
+        s.speech.cw.decoder_patience = CwPatience::Steady;
+        assert_eq!(decoder_options(&s).patience, Patience::Steady);
+    }
+
+    /// A keying loop on the stand-in clock, at 12 words per minute, with
+    /// paddles in iambic B; no thread, no sound.
+    fn loop_at_12() -> (KeyingLoop, Instant) {
+        let s = Settings::default();
+        let (tx, _rx) = channel();
+        let origin = Instant::now();
+        let shared = Shared::new(tx, origin);
+        let d = decoder_options(&s);
+        let lp = KeyingLoop::new(KeyingCore::new(keyer_options(&s), d), d, shared, None);
+        (lp, origin)
+    }
+
+    /// Keys `n` dits on the straight key at `wpm` from `at_ms`, a pass at
+    /// each change; returns the end and what the passes sent.
+    fn straight_dits(
+        lp: &mut KeyingLoop,
+        origin: Instant,
+        n: usize,
+        wpm: f64,
+        mut at_ms: f64,
+    ) -> (f64, Vec<FromKeyer>) {
+        let unit = 1200.0 / wpm;
+        let mut got = Vec::new();
+        for _ in 0..n {
+            for (down, len) in [(true, unit), (false, unit)] {
+                let at = origin + Duration::from_secs_f64(at_ms / 1000.0);
+                let p = lp.pass(vec![ToKeyer::Contact(Input::Straight, down, at)], at_ms);
+                got.extend(p.out);
+                at_ms += len;
+            }
+        }
+        (at_ms, got)
+    }
+
+    fn hand_speeds(got: &[FromKeyer]) -> Vec<(u16, bool)> {
+        got.iter()
+            .filter_map(|f| match f {
+                FromKeyer::HandSpeed(w, say) => Some((*w, *say)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// D10: off, the straight key changes nothing; on, the paddles take
+    /// the hand's speed after eight tones, once in five seconds, and say
+    /// it at the next paddle press only.
+    #[test]
+    fn the_paddles_take_the_speed_of_the_straight_key() {
+        let (mut lp, origin) = loop_at_12();
+        let (_, got) = straight_dits(&mut lp, origin, 12, 20.0, 0.0);
+        assert!(hand_speeds(&got).is_empty());
+        assert!((lp.core.keyer().options().unit_ms - 100.0).abs() < 1e-9);
+        let (mut lp, origin) = loop_at_12();
+        lp.pass(vec![ToKeyer::FromHand(true)], 0.0);
+        // Seven tones: not yet.
+        let (end7, got) = straight_dits(&mut lp, origin, 7, 20.0, 0.0);
+        assert!(hand_speeds(&got).is_empty());
+        let (later, got) = straight_dits(&mut lp, origin, 5, 20.0, end7);
+        let taken = hand_speeds(&got);
+        assert_eq!(taken.len(), 1, "{taken:?}");
+        let (wpm, said) = taken[0];
+        assert!(!said);
+        assert!((18..=22).contains(&wpm), "{wpm}");
+        let unit = lp.core.keyer().options().unit_ms;
+        assert!((unit - 1200.0 / f64::from(wpm)).abs() < 1e-9);
+        // The straight key's own presses say nothing; the next paddle
+        // press says the speed, once.
+        let at = origin + Duration::from_secs_f64((later + 2000.0) / 1000.0);
+        let p = lp.pass(
+            vec![
+                ToKeyer::Contact(Input::Dit, true, at),
+                ToKeyer::Contact(Input::Dit, false, at),
+            ],
+            later + 2000.0,
+        );
+        assert_eq!(hand_speeds(&p.out), [(wpm, true)]);
+        let p = lp.pass(vec![ToKeyer::Contact(Input::Dit, true, at)], later + 2000.0);
+        assert!(hand_speeds(&p.out).is_empty());
+    }
+
+    /// D10: within five seconds of a change, and by less than two words
+    /// per minute, the speed stays; turned off, nothing more is taken.
+    #[test]
+    fn the_speed_from_the_hand_moves_slowly() {
+        let (mut lp, origin) = loop_at_12();
+        lp.pass(vec![ToKeyer::FromHand(true)], 0.0);
+        let (end, got) = straight_dits(&mut lp, origin, 10, 20.0, 0.0);
+        assert_eq!(hand_speeds(&got).len(), 1);
+        // Faster at once: held back by the five seconds.
+        let (_, got) = straight_dits(&mut lp, origin, 4, 30.0, end + 200.0);
+        assert!(hand_speeds(&got).is_empty());
+        // Off: nothing more is taken, however long the hand keys.
+        let (mut lp, origin) = loop_at_12();
+        lp.pass(vec![ToKeyer::FromHand(true)], 0.0);
+        let (end, _) = straight_dits(&mut lp, origin, 10, 20.0, 0.0);
+        lp.pass(vec![ToKeyer::FromHand(false)], end);
+        let (_, got) = straight_dits(&mut lp, origin, 30, 30.0, end + 6000.0);
+        assert!(hand_speeds(&got).is_empty());
     }
 
     #[test]
