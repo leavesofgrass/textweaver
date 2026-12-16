@@ -131,7 +131,8 @@ impl Input {
 pub enum Element {
     /// One unit of tone.
     Dit,
-    /// Three units of tone.
+    /// Three units of tone to a decoder; a timed dah sounds
+    /// [`KeyerOptions::dah_units`] units (2.5 to 4).
     Dah,
 }
 
@@ -365,6 +366,9 @@ struct Progress {
     ended: bool,
     /// Both timed contacts were down at some time during it (iambic B).
     squeezed: bool,
+    /// The press number of the element's contact when it started: the
+    /// same number later means the contact stayed down since.
+    press: u64,
 }
 
 /// A repeat pause under way (see the module docs): the keyer is pausing.
@@ -593,12 +597,14 @@ impl Keyer {
     }
 
     /// True when the keyer pauses before sending `e` after `p`: the same
-    /// element again, from a contact still held and not remembered, and
-    /// no pause yet in this hold.
+    /// element again, from a contact held down since that element started
+    /// (not let go and pressed again, whatever the memory switches say),
+    /// not remembered, and no pause yet in this hold.
     fn pauses_before(&self, p: &Progress, e: Element) -> bool {
         self.options.pauses()
             && !self.paused_in_hold
             && p.element == Some(e)
+            && p.press == self.pressed[e.index()]
             && self.held(e)
             && !self.memory.contains(&e)
     }
@@ -677,6 +683,7 @@ impl Keyer {
                 decision: at + space,
                 ended: true,
                 squeezed: false,
+                press: 0,
             });
         }
     }
@@ -701,6 +708,7 @@ impl Keyer {
             decision: sound_end + unit,
             ended: false,
             squeezed: self.down[0] && self.down[1],
+            press: self.pressed[e.index()],
         });
         self.set_tone(true, at, decode_start, ToneMade::Keyer);
         // A dah longer or shorter than three units: the decoder does not
@@ -1678,6 +1686,140 @@ mod tests {
         );
         assert_eq!(code, "..");
         assert_eq!(starts, [0.0, 2.0]);
+    }
+
+    #[test]
+    fn a_second_press_is_sent_with_no_pause_whatever_the_memory() {
+        // Iambic B, unit 60, pause 120: dit down at 0, up at 30, down at
+        // 90, up at 400. The second press is sent at 120, memory or not;
+        // only the repeat of that second press, held on, pauses.
+        for (dit_memory, dah_memory) in [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let mut k = Keyer::new(KeyerOptions {
+                repeat_pause_ms: 120.0,
+                ..with_memory(IambicB, dit_memory, dah_memory)
+            });
+            let (code, starts) = run_with(
+                &mut k,
+                &[
+                    (Dit, true, 0.0),
+                    (Dit, false, 30.0 / U),
+                    (Dit, true, 90.0 / U),
+                    (Dit, false, 400.0 / U),
+                ],
+            );
+            assert_eq!(code, "...", "{dit_memory} {dah_memory}");
+            assert!(
+                close(&starts, &[0.0, 2.0, 6.0]),
+                "{dit_memory} {dah_memory} {starts:?}"
+            );
+            // A dah pressed again in its gap the same.
+            let mut k = Keyer::new(KeyerOptions {
+                repeat_pause_ms: 120.0,
+                ..with_memory(IambicB, dit_memory, dah_memory)
+            });
+            let (code, starts) = run_with(
+                &mut k,
+                &[
+                    (Dah, true, 0.0),
+                    (Dah, false, 0.5),
+                    (Dah, true, 3.5),
+                    (Dah, false, 7.5),
+                ],
+            );
+            assert_eq!(code, "--", "{dit_memory} {dah_memory}");
+            assert!(
+                close(&starts, &[0.0, 4.0]),
+                "{dit_memory} {dah_memory} {starts:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reset_or_a_change_of_type_during_a_pause_leaves_no_pause() {
+        // Reset during the pause: nothing more is sent, and the next hold
+        // pauses again.
+        let mut k = Keyer::new(pausing(IambicB, 2.0 * U));
+        k.input(Dit, true, 0.0);
+        k.advance(3.0 * U);
+        assert_eq!(k.next_deadline(), Some(4.0 * U));
+        k.reset(3.0 * U);
+        assert_eq!(k.next_deadline(), None);
+        let decoder_at_reset = k.decoder_clock_ms();
+        k.advance(10.0 * U);
+        // Decoder time goes on from where it stood, at the caller's pace.
+        assert!(close(
+            &[k.decoder_clock_ms()],
+            &[decoder_at_reset + 7.0 * U]
+        ));
+        k.take_edges();
+        let tones = tones_of(&mut k, &[(Dit, true, 20.0), (Dit, false, 25.5)]);
+        let starts: Vec<f64> = tones.iter().map(|t| t.0).collect();
+        assert_eq!(starts, [20.0, 24.0]);
+        // A change of type during the pause: the same.
+        for mode in [IambicA, Ultimatic, SingleLever] {
+            let mut k = Keyer::new(pausing(IambicB, 2.0 * U));
+            k.input(Dit, true, 0.0);
+            k.advance(3.0 * U);
+            k.set_options(pausing(mode, 2.0 * U));
+            assert_eq!(k.next_deadline(), None, "{mode:?}");
+            k.take_edges();
+            let tones = tones_of(&mut k, &[(Dit, true, 20.0), (Dit, false, 25.5)]);
+            let starts: Vec<f64> = tones.iter().map(|t| t.0).collect();
+            assert_eq!(starts, [20.0, 24.0], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn single_lever_let_go_during_a_pause_sends_the_other_paddle_at_once() {
+        // Dit owns the lever and pauses from 2 to 4; dah is pressed at 3
+        // (ignored while dit owns the lever), dit let go at 3.5: the dah
+        // starts at 3.5. Its repeat at 7.5 has no pause: one pause in a
+        // hold, and the dit paddle's pause began this one.
+        let mut k = Keyer::new(pausing(SingleLever, 2.0 * U));
+        let (code, starts) = run_with(
+            &mut k,
+            &[
+                (Dit, true, 0.0),
+                (Dah, true, 3.0),
+                (Dit, false, 3.5),
+                (Dah, false, 11.0),
+            ],
+        );
+        assert_eq!(code, ".--");
+        assert!(close(&starts, &[0.0, 3.5, 7.5]), "{starts:?}");
+        // With the other paddle up, letting go sends nothing.
+        let mut k = Keyer::new(pausing(SingleLever, 2.0 * U));
+        let (code, _) = run_with(&mut k, &[(Dit, true, 0.0), (Dit, false, 3.5)]);
+        assert_eq!(code, ".");
+    }
+
+    #[test]
+    fn a_straight_keys_decoder_times_after_a_pause_leave_the_pause_out() {
+        // Dit held from 0, pausing from 2 to 4 (decoder time stands at 2).
+        // The straight key goes down at 3, which ends the pause; its edges
+        // keep the caller's spacing, less the one unit spent pausing.
+        let mut k = Keyer::new(pausing(IambicB, 2.0 * U));
+        k.input(Dit, true, 0.0);
+        k.input(Straight, true, 3.0 * U);
+        k.input(Dit, false, 5.0 * U);
+        k.input(Straight, false, 6.0 * U);
+        k.advance(10.0 * U);
+        let edges = k.take_edges();
+        let tones: Vec<_> = edges
+            .iter()
+            .map(|e| (e.on, e.at_ms / U, e.decode_ms / U, e.made))
+            .collect();
+        assert_eq!(
+            tones,
+            [
+                (true, 0.0, 0.0, ToneMade::Keyer),
+                (false, 1.0, 1.0, ToneMade::Keyer),
+                (true, 3.0, 2.0, ToneMade::StraightKey),
+                (false, 6.0, 5.0, ToneMade::StraightKey),
+            ]
+        );
+        assert!(close(&[k.decoder_clock_ms()], &[9.0 * U]));
     }
 
     #[test]
