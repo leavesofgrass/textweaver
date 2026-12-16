@@ -353,6 +353,23 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | List the other computers' places in this document; Enter goes to one | palette | palette | palette | `sync_go_to_place` |
 | List notes replaced by another computer's newer edit; Enter puts one back | palette | palette | palette | `sync_replaced_notes` |
 | Stop syncing on this computer; the sync folder is left as it is | palette | palette | palette | `sync_stop` |
+| Book catalogs: the list of saved servers; Enter opens one and lists its books | palette | palette | palette | `catalogs` |
+| Add a book catalog or position sync server in one form: its name, address, user name and password | palette | palette | palette | `catalog_add` |
+| Add a known catalog from a short list of free public libraries, with its address filled in | palette | palette | palette | `catalog_add_known` |
+| Edit a saved server in the same form, filled in: the open one, or one chosen from a list | palette | palette | palette | `catalog_edit` |
+| Forget a saved server and its password, after a question; the books downloaded from it stay | palette | palette | palette | `catalog_forget` |
+| Switch to another saved catalog, chosen from a list, at its first page | palette | palette | palette | `catalog_switch` |
+| Search this catalog: type words, and the books it finds are listed | palette | palette | palette | `catalog_search` |
+| Search all catalogs at once: type words, and the books each one finds are listed, server by server | palette | palette | palette | `catalog_search_all` |
+| Reload the catalog page shown, asking the server again | palette | palette | palette | `catalog_reload` |
+| Downloads: the books downloading and downloaded from catalogs, each with its state in words | palette | palette | palette | `catalog_downloads` |
+| Check each saved catalog for new books now, and say how many each has | palette | palette | palette | `catalog_check_new` |
+| Save a server as a file to share or move, without its password or a secret address | palette | palette | palette | `catalog_export` |
+| Add a server from a file saved on another computer; the password is asked for | palette | palette | palette | `catalog_import` |
+| Forget a server's password kept in the system credential store; it is asked for again when needed | palette | palette | palette | `catalog_forget_password` |
+| Sign out of a server: drop the password held for this session only | palette | palette | palette | `catalog_sign_out` |
+| Sync my place now: send this book's place to its sync server and fetch the newest from other devices | palette | palette | palette | `position_sync_now` |
+| Position sync for this book: choose its sync server, or none | palette | palette | palette | `position_sync_book` |
 | Open a live source: list the live sources set up, and Enter connects to one and shows its log as it grows | palette | palette | palette | `open_live_source` |
 | Set up a live source in one form: its name, the broker's host, encryption, port, topic, user name, and view; Tab moves between the fields, Enter saves | palette | palette | palette | `set_up_live_source` |
 | Edit a live source in the same form, filled in: the open one, or one chosen from a list | palette | palette | palette | `edit_live_source` |
@@ -690,6 +707,23 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | List the other computers' places in this document; Enter goes to one | `sync_go_to_place` |
 | List notes replaced by another computer's newer edit; Enter puts one back | `sync_replaced_notes` |
 | Stop syncing on this computer; the sync folder is left as it is | `sync_stop` |
+| Book catalogs: the list of saved servers; Enter opens one and lists its books | `catalogs` |
+| Add a book catalog or position sync server in one form: its name, address, user name and password | `catalog_add` |
+| Add a known catalog from a short list of free public libraries, with its address filled in | `catalog_add_known` |
+| Edit a saved server in the same form, filled in: the open one, or one chosen from a list | `catalog_edit` |
+| Forget a saved server and its password, after a question; the books downloaded from it stay | `catalog_forget` |
+| Switch to another saved catalog, chosen from a list, at its first page | `catalog_switch` |
+| Search this catalog: type words, and the books it finds are listed | `catalog_search` |
+| Search all catalogs at once: type words, and the books each one finds are listed, server by server | `catalog_search_all` |
+| Reload the catalog page shown, asking the server again | `catalog_reload` |
+| Downloads: the books downloading and downloaded from catalogs, each with its state in words | `catalog_downloads` |
+| Check each saved catalog for new books now, and say how many each has | `catalog_check_new` |
+| Save a server as a file to share or move, without its password or a secret address | `catalog_export` |
+| Add a server from a file saved on another computer; the password is asked for | `catalog_import` |
+| Forget a server's password kept in the system credential store; it is asked for again when needed | `catalog_forget_password` |
+| Sign out of a server: drop the password held for this session only | `catalog_sign_out` |
+| Sync my place now: send this book's place to its sync server and fetch the newest from other devices | `position_sync_now` |
+| Position sync for this book: choose its sync server, or none | `position_sync_book` |
 | Open a live source: list the live sources set up, and Enter connects to one and shows its log as it grows | `open_live_source` |
 | Set up a live source in one form: its name, the broker's host, encryption, port, topic, user name, and view; Tab moves between the fields, Enter saves | `set_up_live_source` |
 | Edit a live source in the same form, filled in: the open one, or one chosen from a list | `edit_live_source` |

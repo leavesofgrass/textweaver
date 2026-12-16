@@ -112,6 +112,7 @@ CRATE_ADRS = {
     "mqtt": [],  # no ADR; beta 5, the design is in the architecture guide
     "broker": [],  # no ADR; beta 5, the design is in the architecture guide and the beta 4 broker spike
     "qr": [],  # no ADR; beta 5, the design is in the architecture guide
+    "catalog": [],  # no ADR; beta 7, the design is in the architecture guide
     "fonts": ["0017", "0022"],
     "lexicon": ["0025"],
     "engines": ["0001", "0012"],
@@ -127,6 +128,7 @@ CRATE_NO_ADR_NOTE = {
     "cw": ("CW: reading in Morse code", "../cw.md"),
     "mqtt": ("Architecture guide: the crates", "../dev/architecture.md#the-crates"),
     "qr": ("Architecture guide: the crates", "../dev/architecture.md#the-crates"),
+    "catalog": ("Architecture guide: the crates", "../dev/architecture.md#the-crates"),
 }
 
 # ---------------------------------------------------------------------------
@@ -148,7 +150,7 @@ LAYERS = [
     ("speech", "Speech", "The speech service, its backends, and audio export.",
      ["speech", "engines", "enginehost", "host", "eci", "sapi", "apple", "dectalk", "espeak", "piper", "cw", "export"]),
     ("document", "Document", "The document model and what loads, speaks, and cites it.",
-     ["text", "formats", "ocr", "math", "mathcat", "cite"]),
+     ["text", "formats", "ocr", "math", "mathcat", "cite", "catalog"]),
     ("foundation", "Foundation", "Shared types that everything else builds on, and the one downloader.", ["core", "components"]),
 ]
 
@@ -191,6 +193,7 @@ JOB_OVERRIDES = {
     "vault": "Obsidian vaults: export and import of notes and highlights, the one link resolver and front matter parser, and the index behind backlinks, unresolved links, and tags.",
     "cw": "CW (Morse code): the tables, timing, and tone renderer behind the CW speech engine, and the keyer, decoder, and sidetone for keying Morse code into a document.",
     "mqtt": "Live documents' MQTT client: a receive-only source on one thread and a small publisher, TLS with bundled roots, a CA file or a pinned key, reconnecting, status in words, and every payload capped and cleaned before it is shown or spoken.",
+    "catalog": "Book catalogs and reading position sync with no network code: the catalog model and readers, search templates, KOSync's forms and fingerprint, and the position rules.",
     "xtask": "Maintenance tasks run with cargo xtask: keyboard.md, benchmarks and the soak test, engine hosts, release packages and the AppImage, the dependency check, licence notices, and the star parity report.",
 }
 
