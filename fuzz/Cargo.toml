@@ -56,6 +56,9 @@ textweaver-qr = { path = "../crates/textweaver-qr" }
 textweaver-app = { path = "../crates/textweaver-app", default-features = false, optional = true }
 # Beta 6: the update check's release list and checksum files.
 textweaver-components = { path = "../crates/textweaver-components" }
+# Beta 7: catalog pages of both kinds, search descriptions, and the text
+# cleaner every server string goes through. No network crate.
+textweaver-catalog = { path = "../crates/textweaver-catalog" }
 
 [features]
 # The targets that link the app (`dib`): `--features app`.
@@ -392,6 +395,31 @@ bench = false
 [[bin]]
 name = "captions"
 path = "fuzz_targets/captions.rs"
+test = false
+doc = false
+bench = false
+
+# Beta 7: book catalogs from servers on the network or the reader's own
+# home network (OPDS 1 as XML, OPDS 2 as JSON, search descriptions), and
+# the cleaner all their text goes through.
+
+[[bin]]
+name = "catalog_opds1"
+path = "fuzz_targets/catalog_opds1.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalog_opds2"
+path = "fuzz_targets/catalog_opds2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalog_clean"
+path = "fuzz_targets/catalog_clean.rs"
 test = false
 doc = false
 bench = false
