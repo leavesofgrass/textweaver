@@ -679,6 +679,46 @@ fn the_learning_section_shows_one_row_while_off() {
     assert_eq!(n, 13);
 }
 
+/// "Morse code: tree" follows the same switch: while on, the tree's four
+/// rows in the app and its one (the sound) in the terminal; while off,
+/// none, and the section is not listed in either.
+#[test]
+fn the_tree_section_follows_the_learning_switch() {
+    use textweaver_app::Frontend::{Terminal, Window};
+    let (mut app, _said) = off_app();
+    let paths = |app: &App, here| -> Vec<String> {
+        app.settings_schema()
+            .in_section("morse-tree", &app.settings_context(), here)
+            .iter()
+            .map(|s| s.path.to_string())
+            .collect()
+    };
+    let listed = |app: &App, here| {
+        app.settings_schema()
+            .sections_now(&app.settings_context(), here)
+            .iter()
+            .any(|s| s.id == "morse-tree")
+    };
+    for here in [Terminal, Window] {
+        assert!(paths(&app, here).is_empty(), "{here:?} off");
+        assert!(!listed(&app, here), "{here:?} off");
+    }
+    app.set_setting("speech.cw.learning", json!(true)).unwrap();
+    assert_eq!(
+        paths(&app, Window),
+        [
+            "speech.cw.tree_sound",
+            "speech.cw.tree_view",
+            "speech.cw.tree_zoom",
+            "speech.cw.tree_direction",
+        ]
+    );
+    assert_eq!(paths(&app, Terminal), ["speech.cw.tree_sound"]);
+    for here in [Terminal, Window] {
+        assert!(listed(&app, here), "{here:?} on");
+    }
+}
+
 /// Every new line fits its meaning into 40 cells in all six languages:
 /// the first clause of each status line, and the section's title.
 #[test]

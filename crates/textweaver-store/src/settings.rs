@@ -5018,6 +5018,41 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.sidetone_hz, 1500);
     }
 
+    /// `[speech.cw] tree_view`, `tree_zoom` and `tree_direction` (beta 7,
+    /// the tree's size): a zoom off the steps goes to the nearest step,
+    /// within 75 to 300, with a line; a value of the wrong kind falls back
+    /// to its default without resetting the rest.
+    #[test]
+    fn code_tree_values_are_corrected() {
+        for (written, kept) in [(130, 125), (10, 75), (9999, 300), (150, 150)] {
+            let (s, w) = Settings::from_table(
+                format!("[speech.cw]\ntree_zoom = {written}\n")
+                    .parse()
+                    .unwrap(),
+            );
+            assert_eq!(s.speech.cw.tree_zoom, kept, "{written}");
+            assert_eq!(w.is_empty(), written == kept, "{written}: {w:?}");
+        }
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\ntree_zoom = \"big\"\ntree_view = \"sideways\"\ntree_direction = 3\nwpm = 25\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(s.speech.cw.tree_zoom, CW_TREE_ZOOM.2);
+        assert_eq!(s.speech.cw.tree_view, CwTreeViewMode::Whole);
+        assert_eq!(s.speech.cw.tree_direction, CwTreeDirection::Auto);
+        assert_eq!(s.speech.cw.wpm, 25, "the rest is kept");
+        assert_eq!(w.len(), 3, "{w:?}");
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\ntree_view = \"follow\"\ntree_direction = \"down\"\n"
+                .parse()
+                .unwrap(),
+        );
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(s.speech.cw.tree_view, CwTreeViewMode::Follow);
+        assert_eq!(s.speech.cw.tree_direction, CwTreeDirection::Down);
+    }
+
     /// `[speech.cw] keying_follows` and `keying_wpm` (beta 7, the keyer
     /// spec's R30): an old file loads as following at 20; 3 becomes 5 and
     /// 90 becomes 60, each said; the speed in use follows the switch.

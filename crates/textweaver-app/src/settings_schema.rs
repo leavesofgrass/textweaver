@@ -906,13 +906,13 @@ pub const INFO: &[Info] = &[
     ),
     choice(
         "speech.cw.tree_view",
-        "Morse code tree view",
+        "Code tree view",
         "What the Morse code tree's drawing shows in the app. The whole tree shrinks until every code is in view. Follow my place keeps the zoom and scrolls with the place. End in the tree switches between them.",
         &[("whole", "the whole tree"), ("follow", "follow my place")],
     ),
     number(
         "speech.cw.tree_zoom",
-        "Morse code tree zoom",
+        "Code tree zoom",
         "The size of the Morse code tree's drawing when it follows your place. 100 is the standard size. Page Up and Page Down in the tree change it, and so do the text size keys.",
         (
             textweaver_store::CW_TREE_ZOOM.0 as f64,
@@ -923,7 +923,7 @@ pub const INFO: &[Info] = &[
     ),
     choice(
         "speech.cw.tree_direction",
-        "Morse code tree direction",
+        "Code tree direction",
         "Which way the Morse code tree's drawing runs in the app. Top down is how printed charts draw it. Automatic picks the way that gives the larger circles. The keys are the same either way.",
         &[
             ("auto", "automatic"),
