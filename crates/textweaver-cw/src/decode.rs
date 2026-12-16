@@ -244,6 +244,20 @@ impl DecoderOptions {
     }
 }
 
+/// The recent tones a decoder heard, sorted by its learned boundary
+/// ([`Decoder::tone_lengths`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToneLengths {
+    /// How many of the recent tones are dits.
+    pub dits: usize,
+    /// Their mean length, in milliseconds, if there are any.
+    pub dit_ms: Option<f64>,
+    /// How many are dahs.
+    pub dahs: usize,
+    /// Their mean length, in milliseconds, if there are any.
+    pub dah_ms: Option<f64>,
+}
+
 /// The decoder (see the module docs).
 #[derive(Clone, Debug)]
 pub struct Decoder {
@@ -317,6 +331,39 @@ impl Decoder {
             self.in_word = false;
         }
         self.options = options;
+    }
+
+    /// New options, checked, as [`Decoder::set_options`], except that a new
+    /// start unit does not forget the speed learned: it is kept for a
+    /// later [`Decoder::set_options`] to compare with, and the learning
+    /// goes on.
+    pub fn set_options_keeping_learning(&mut self, options: DecoderOptions) {
+        let options = options.checked();
+        if options.auto_space != self.options.auto_space {
+            self.in_word = false;
+        }
+        self.options = options;
+    }
+
+    /// The recent tones sorted as dits and dahs by the boundary learned,
+    /// with their mean lengths: what the decoder measured of the hand.
+    pub fn tone_lengths(&self) -> ToneLengths {
+        let (mut dits, mut dit_sum, mut dahs, mut dah_sum) = (0, 0.0, 0, 0.0);
+        for &len in &self.recent {
+            if len < self.boundary_ms {
+                dits += 1;
+                dit_sum += len;
+            } else {
+                dahs += 1;
+                dah_sum += len;
+            }
+        }
+        ToneLengths {
+            dits,
+            dit_ms: (dits > 0).then(|| dit_sum / dits as f64),
+            dahs,
+            dah_ms: (dahs > 0).then(|| dah_sum / dahs as f64),
+        }
     }
 
     /// The unit learned so far, in milliseconds.

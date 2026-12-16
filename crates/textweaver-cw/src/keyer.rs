@@ -331,6 +331,22 @@ pub struct ToneEdge {
     /// module docs): the unweighted end of a timed element, with a dah of
     /// three units, or the time the caller gave for a hand-keyed one.
     pub decode_ms: f64,
+    /// What made the tone this edge belongs to; an off edge says the same
+    /// as its on edge.
+    pub made: ToneMade,
+}
+
+/// What made a tone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToneMade {
+    /// The keyer timed it: a paddle's element.
+    #[default]
+    Keyer,
+    /// Keyed by hand on a paddle contact: a bug's dah.
+    Paddle,
+    /// Keyed by hand on a straight key: the straight contact in any type,
+    /// or any contact when the type is straight.
+    StraightKey,
 }
 
 /// What is in progress: an element (its tone, then its silence), or a
@@ -381,6 +397,8 @@ pub struct Keyer {
     clock: f64,
     /// The tone is on (as reported).
     tone: bool,
+    /// What made the tone that is on, or was on last.
+    made: ToneMade,
     /// The last edge's times, so none goes back.
     last_at: f64,
     last_decode: f64,
@@ -411,6 +429,7 @@ impl Keyer {
             started: 0,
             clock: 0.0,
             tone: false,
+            made: ToneMade::Keyer,
             last_at: f64::NEG_INFINITY,
             last_decode: f64::NEG_INFINITY,
             edges: Vec::new(),
@@ -482,11 +501,16 @@ impl Keyer {
         self.clock
     }
 
-    fn set_tone(&mut self, on: bool, at_ms: f64, decode_ms: f64) {
+    /// Turns the tone on or off. `made` says what made a tone turned on;
+    /// an off edge takes what its on edge said.
+    fn set_tone(&mut self, on: bool, at_ms: f64, decode_ms: f64, made: ToneMade) {
         if self.tone == on {
             return;
         }
         self.tone = on;
+        if on {
+            self.made = made;
+        }
         let at_ms = at_ms.max(self.last_at);
         let decode_ms = decode_ms.max(self.last_decode);
         self.last_at = at_ms;
@@ -495,7 +519,20 @@ impl Keyer {
             at_ms,
             on,
             decode_ms,
+            made: self.made,
         });
+    }
+
+    /// What keys the hand-keyed tone now: a straight key, or a paddle
+    /// contact keyed by hand.
+    fn manual_made(&self) -> ToneMade {
+        let straight = self.down[Input::Straight.index()]
+            || (self.options.mode == KeyerMode::Straight && (self.down[0] || self.down[1]));
+        if straight {
+            ToneMade::StraightKey
+        } else {
+            ToneMade::Paddle
+        }
     }
 
     /// True when a timed contact counts as down: down, timed in this type,
@@ -626,10 +663,11 @@ impl Keyer {
         }
         let given = self.decoder_time(given);
         if self.manual_down() {
-            self.set_tone(true, at, given);
+            let made = self.manual_made();
+            self.set_tone(true, at, given, made);
             return;
         }
-        self.set_tone(false, at, given);
+        self.set_tone(false, at, given, ToneMade::Keyer);
         if self.held(Element::Dit) || self.held(Element::Dah) {
             let space = self.options.unit_ms - self.options.weight_ms();
             self.progress = Some(Progress {
@@ -664,7 +702,7 @@ impl Keyer {
             ended: false,
             squeezed: self.down[0] && self.down[1],
         });
-        self.set_tone(true, at, decode_start);
+        self.set_tone(true, at, decode_start, ToneMade::Keyer);
         // A dah longer or shorter than three units: the decoder does not
         // hear the difference.
         self.shift_decoder_time(at, (sounded - e.units()) * unit);
@@ -746,7 +784,7 @@ impl Keyer {
                 return true;
             };
             if !p.ended && p.tone_end <= now {
-                self.set_tone(false, p.tone_end, p.decode_end);
+                self.set_tone(false, p.tone_end, p.decode_end, ToneMade::Keyer);
                 p.ended = true;
                 self.progress = Some(p);
             }
@@ -775,7 +813,8 @@ impl Keyer {
                     self.memory.clear();
                     if self.manual_down() {
                         let decode = self.decoder_time(p.decision);
-                        self.set_tone(true, p.decision, decode);
+                        let made = self.manual_made();
+                        self.set_tone(true, p.decision, decode, made);
                     }
                 }
             }
@@ -814,7 +853,7 @@ impl Keyer {
         self.owner = None;
         self.progress = None;
         let decode = self.decoder_time(at);
-        self.set_tone(false, at, decode);
+        self.set_tone(false, at, decode, ToneMade::Keyer);
     }
 }
 
@@ -1520,6 +1559,50 @@ mod tests {
         });
         let tones = tones_of(&mut k, &[(Dah, true, 0.0), (Dah, false, 2.5)]);
         assert_eq!(tones, [(0.0, 2.5)]);
+    }
+
+    // What made a tone.
+
+    #[test]
+    fn each_edge_says_what_made_its_tone() {
+        let made = |mode: KeyerMode, input: Input| {
+            let mut k = keyer(mode);
+            k.input(input, true, 0.0);
+            k.input(input, false, 2.5 * U);
+            k.advance(100.0 * U);
+            let edges = k.take_edges();
+            assert_eq!(edges.len() % 2, 0, "{mode:?} {input:?}");
+            let first = edges[0].made;
+            assert!(edges.iter().all(|e| e.made == first), "{mode:?}");
+            first
+        };
+        assert_eq!(made(IambicB, Dit), ToneMade::Keyer);
+        assert_eq!(made(Bug, Dit), ToneMade::Keyer);
+        assert_eq!(made(Bug, Dah), ToneMade::Paddle);
+        assert_eq!(made(IambicB, Straight), ToneMade::StraightKey);
+        assert_eq!(made(Bug, Straight), ToneMade::StraightKey);
+        assert_eq!(made(KeyerMode::Straight, Dit), ToneMade::StraightKey);
+        assert_eq!(made(KeyerMode::Straight, Dah), ToneMade::StraightKey);
+        // A hand tone held on after the elements keeps its maker.
+        let tones = {
+            let mut k = keyer(IambicB);
+            k.input(Dit, true, 0.0);
+            k.input(Straight, true, 0.5 * U);
+            k.input(Dit, false, 0.6 * U);
+            k.input(Straight, false, 5.0 * U);
+            k.advance(100.0 * U);
+            k.take_edges()
+        };
+        let made: Vec<ToneMade> = tones.iter().map(|e| e.made).collect();
+        assert_eq!(
+            made,
+            [
+                ToneMade::Keyer,
+                ToneMade::Keyer,
+                ToneMade::StraightKey,
+                ToneMade::StraightKey
+            ]
+        );
     }
 
     // Repeat pause.
