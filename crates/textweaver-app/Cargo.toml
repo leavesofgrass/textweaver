@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [features]
-default = ["publish", "lint", "grammar", "dictation", "audio-export", "opus", "carta", "mqtt"]
+default = ["publish", "lint", "grammar", "dictation", "audio-export", "opus", "carta", "mqtt", "catalogs"]
 # Export audio from the reader (Agent W6v, ADR-0011): FLAC, MP3, Ogg Vorbis
 # (W9x-o) and WAV in process, M4B through ffmpeg when it is found. Off, the Export audio
 # command stays hidden.
@@ -73,6 +73,12 @@ carta = ["textweaver-formats/carta", "textweaver-convert?/carta"]
 # are hidden and say in words that live sources are not in this build;
 # a saved live log still opens.
 mqtt = ["dep:textweaver-mqtt", "dep:textweaver-broker", "dep:textweaver-qr", "textweaver-components/credentials", "dep:arboard"]
+# Book catalogs (OPDS) and reading position sync (KOSync), beta 7: the
+# catalog crate, and the HTTP client and the system credential store
+# through textweaver-components. On by default and in releases; the lean
+# reader leaves it out. Off, the catalog commands say in words that
+# catalogs are not in this version.
+catalogs = ["dep:textweaver-catalog", "textweaver-components/download", "textweaver-components/credentials"]
 # Speech engines, passed through to textweaver-engines.
 espeak = ["textweaver-engines/espeak"]
 omnivox = ["textweaver-engines/omnivox"]
@@ -136,6 +142,8 @@ textweaver-mqtt = { workspace = true, optional = true }
 textweaver-broker = { workspace = true, optional = true }
 # Beta 5, phase 7c: the join QR code (crate::live::qr).
 textweaver-qr = { workspace = true, optional = true }
+# Beta 7: book catalogs and position sync (crate::catalogs).
+textweaver-catalog = { workspace = true, optional = true }
 pulldown-cmark.workspace = true
 # Anki packages (B1-f3): the SQLite collection, the zip, and the newest
 # format's zstd collection; sha1 for the checksum Anki keeps per note.

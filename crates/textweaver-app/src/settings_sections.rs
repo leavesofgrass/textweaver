@@ -475,6 +475,24 @@ pub const SECTIONS: &[Section] = &[
             "live.broker.checkin_topic",
         ],
     },
+    // Book catalogs and position sync (beta 7). The servers themselves
+    // are set up with Add a server and Edit a server.
+    Section {
+        id: "catalogs",
+        title: "Catalogs",
+        paths: &[
+            "catalogs.servers",
+            "catalogs.formats",
+            "catalogs.largest_download",
+            "catalogs.folder",
+            "catalogs.check_hours",
+            "catalogs.sync_other_books",
+            "catalogs.sync_ahead",
+            "catalogs.sync_behind",
+            "catalogs.sync_minutes",
+            "catalogs.device_name",
+        ],
+    },
     Section {
         id: "sync",
         title: "Sync",

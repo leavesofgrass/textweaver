@@ -137,6 +137,11 @@ fn values_text(s: &Setting) -> Option<String> {
         SettingKind::Text { optional: true } => Some("Text; empty means not set.".to_owned()),
         SettingKind::Text { optional: false } => Some("Text.".to_owned()),
         SettingKind::List => Some("A list of texts, such as `[\"a\", \"b\"]`.".to_owned()),
+        // Catalog servers are made and changed with their form only.
+        SettingKind::Table if s.path == "catalogs.servers" => Some(
+            "A table of servers, made and changed with Add a server and Edit a server, not by hand."
+                .to_owned(),
+        ),
         SettingKind::Table => Some("A table of names and values, edited in the file.".to_owned()),
     }
 }

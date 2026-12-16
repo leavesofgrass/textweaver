@@ -44,6 +44,7 @@ members = [
     "crates/textweaver-mqtt",
     "crates/textweaver-broker",
     "crates/textweaver-qr",
+    "crates/textweaver-catalog",
     "xtask",
 ]
 # The vendored Xilem and Masonry snapshot is its own workspace (ADR-0027);
@@ -92,6 +93,7 @@ default-members = [
     "crates/textweaver-mqtt",
     "crates/textweaver-broker",
     "crates/textweaver-qr",
+    "crates/textweaver-catalog",
 ]
 
 [workspace.package]
@@ -170,6 +172,9 @@ textweaver-mqtt = { path = "crates/textweaver-mqtt" }
 textweaver-broker = { path = "crates/textweaver-broker" }
 # Beta 5, phase 7b: QR codes for join links.
 textweaver-qr = { path = "crates/textweaver-qr" }
+# Beta 7: book catalogs (OPDS) and position sync (KOSync), with no network
+# code: the model, the readers, the wire forms and the fingerprint.
+textweaver-catalog = { path = "crates/textweaver-catalog" }
 
 # text and formats
 ropey = "1.6"
@@ -335,6 +340,19 @@ rubato = { version = "5.0", default-features = false }
 # for the small files kept in git.
 sha2 = "0.10"
 sha1 = "0.10"
+
+# Beta 7, book catalogs (OPDS) and reading position sync (KOSync), approved
+# by the owner on Wednesday, December 16, 2026. All four were already in
+# the lock through other crates; none is a download. md-5: KOSync's
+# document fingerprint and key, and HTTP Digest sign-in (the 0.10 line, on
+# the same digest traits as sha2 above; lopdf alone uses 0.11). base64:
+# HTTP Basic sign-in (four crates use each line: the 0.23 line is the one
+# ureq and ureq-proto use, the HTTP library catalogs go through). url: resolving a catalog's links against its page.
+# percent-encoding: filling a catalog's search template.
+md-5 = "0.10.6"
+base64 = "0.23.1"
+url = "2.5.9"
+percent-encoding = "2.3.2"
 
 # Wave 4, Agent W4c1: MathCAT math speech (ADR-0029), behind the speech
 # crate's `mathcat` feature. Pinned exactly (0.7.7 since beta 6), because

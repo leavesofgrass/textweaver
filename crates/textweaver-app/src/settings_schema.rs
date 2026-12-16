@@ -2180,6 +2180,76 @@ pub const INFO: &[Info] = &[
         "Check-in topic",
         "The topic for check-ins when the live source has no plain topic.",
     ),
+    // [catalogs] (beta 7): book catalogs and reading position sync.
+    // Servers are added with Add a server; their passwords and secret
+    // addresses are in the credential store.
+    optional(
+        "catalogs.folder",
+        "Catalog downloads folder",
+        "Where books from catalogs are saved, a folder per server. Empty uses catalog-books in the data folder.",
+    ),
+    list(
+        "catalogs.formats",
+        "Catalog formats",
+        "The formats Download and read takes, first one first. EPUB, DAISY, PDF, HTML and plain text lead by default.",
+    ),
+    number(
+        "catalogs.largest_download",
+        "Largest catalog download",
+        "Books larger than this are not downloaded. 1024 megabytes is 1 GiB.",
+        (1.0, 8192.0, 64.0),
+        "megabytes",
+    ),
+    number(
+        "catalogs.check_hours",
+        "Hours between new book checks",
+        "The fewest hours between two quiet checks of one catalog for new books.",
+        (1.0, 168.0, 1.0),
+        "hours",
+    ),
+    text(
+        "catalogs.device_name",
+        "Position sync device name",
+        "The name position sync gives this device, at most 40 characters. Never the computer's own name.",
+    ),
+    internal(
+        "catalogs.device_id",
+        "Position sync device id",
+        "This computer's random id for position sync, made once.",
+    ),
+    optional(
+        "catalogs.sync_other_books",
+        "Position sync for other books",
+        "The server, by id, that books not from a catalog sync their place with. Empty is none.",
+    ),
+    number(
+        "catalogs.sync_minutes",
+        "Minutes between place sends",
+        "While reading, the fewest minutes between two sends of your place.",
+        (1.0, 60.0, 1.0),
+        "minutes",
+    ),
+    choice(
+        "catalogs.sync_ahead",
+        "When another device is further on",
+        "What happens when another device's newer place is further on than yours. Ask, always go there, or never go.",
+        &[
+            ("ask", "ask"),
+            ("always", "always go there"),
+            ("never", "never go there"),
+        ],
+    ),
+    choice(
+        "catalogs.sync_behind",
+        "When another device is behind",
+        "What happens when another device's newer place is behind yours. Stay quietly, or ask.",
+        &[("ignore", "stay quietly"), ("ask", "ask")],
+    ),
+    table(
+        "catalogs.servers",
+        "Catalog servers",
+        "Saved catalogs and position sync servers. Add them with Add a server; passwords stay in the credential store.",
+    ),
 ];
 
 /// The leaf paths of a settings JSON tree, with their values, in order.

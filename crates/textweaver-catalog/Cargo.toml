@@ -1,0 +1,31 @@
+[package]
+name = "textweaver-catalog"
+description = "textweaver's book catalogs and reading position sync, with no network code: the catalog model, the OPDS 1 (XML) and OPDS 2 (JSON) readers, the search template, the KOSync wire forms, the document fingerprint and the position rules. It takes bytes and returns values"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# No network crate, ever: the app and textweaver-components fetch the
+# bytes; this crate reads them. `cargo xtask deps --check` holds it to the
+# crates below (xtask/src/deps.rs, CATALOG_EXTERNAL).
+[dependencies]
+# OPDS 1, the XML kind (the spec's C3).
+roxmltree.workspace = true
+# OPDS 2, the JSON kind (C4), and KOSync's wire forms (H4 to H6).
+serde.workspace = true
+serde_json.workspace = true
+# KOSync's partial fingerprint of a book (H3): MD5 is the protocol's
+# requirement, not a security choice.
+md-5.workspace = true
+# Resolving a catalog's links against the page they came from (C3, R1).
+url.workspace = true
+# Filling a catalog's search template with the reader's words (C5).
+percent-encoding.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

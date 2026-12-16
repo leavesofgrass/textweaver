@@ -481,7 +481,15 @@ pub fn export_settings(
     options: ExportOptions,
     now: i64,
 ) -> Result<String, SettingsIoError> {
-    let mut body = settings_to_json(settings)?;
+    // A catalog server table skipped for a bad id is not a setting, and
+    // this computer's position sync device id never leaves it: two
+    // computers with one id would each ignore the other's places.
+    let mut exported = settings.clone();
+    exported.catalogs.servers.clear_skipped();
+    let mut body = settings_to_json(&exported)?;
+    if let Some(Value::Object(catalogs)) = body.get_mut("catalogs") {
+        catalogs.remove("device_id");
+    }
     if options.changed_only {
         let defaults = settings_to_json(&Settings::default())?;
         body = json_minimal(body, &defaults, "");
@@ -901,7 +909,7 @@ pub fn plan_import(
         });
     }
     let mut errors = Vec::new();
-    let settings = match &incoming.settings {
+    let mut settings = match &incoming.settings {
         None => current.clone(),
         Some(map) => {
             let defaults = settings_to_json(&Settings::default())?;
@@ -944,6 +952,11 @@ pub fn plan_import(
             keymap_from_json(map, base, &mut errors)
         }
     };
+    // This computer's position sync device id is never taken from a file.
+    settings
+        .catalogs
+        .device_id
+        .clone_from(&current.catalogs.device_id);
     if !errors.is_empty() {
         return Err(SettingsIoError::Invalid(errors));
     }
@@ -995,6 +1008,7 @@ pub fn reset_sections(current: &Settings) -> Vec<String> {
         "components",
         "updates",
         "live",
+        "catalogs",
         "keymap",
     ]
     .iter()

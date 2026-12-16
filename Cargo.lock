@@ -9880,6 +9880,7 @@ dependencies = [
  "textweaver-a11y",
  "textweaver-aids",
  "textweaver-broker",
+ "textweaver-catalog",
  "textweaver-cite",
  "textweaver-components",
  "textweaver-convert",
@@ -9945,6 +9946,19 @@ dependencies = [
  "tempfile",
  "textweaver-mqtt",
  "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
+name = "textweaver-catalog"
+version = "0.1.0-beta.6"
+dependencies = [
+ "md-5 0.10.6",
+ "percent-encoding",
+ "roxmltree 0.21.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "url",
 ]
 
 [[package]]

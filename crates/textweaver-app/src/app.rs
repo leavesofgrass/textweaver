@@ -838,6 +838,7 @@ impl App {
         crate::updates::register(&mut app);
         crate::live::wire::register(&mut app);
         crate::cw_learning::register(&mut app);
+        crate::catalogs::register(&mut app);
         app
     }
 

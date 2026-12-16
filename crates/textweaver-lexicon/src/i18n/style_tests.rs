@@ -284,10 +284,13 @@ fn button_hints_are_short_in_every_language() {
 /// accessibility audit after beta 5 chose these the same way. The reasons
 /// a live source gives (`live-why-`, `live-link-bad-`,
 /// `live-topic-problem-`) are fragments said after another message's
-/// lead, such as "Not a join link:", so the lead rules do not apply.
+/// lead, such as "Not a join link:", so the lead rules do not apply; so
+/// are the reasons a catalog request failed (`catalog-reason-`), said
+/// after "No answer from Home shelf:".
 fn is_status(id: &str) -> bool {
-    const NOT_STATUS: [&str; 18] = [
+    const NOT_STATUS: [&str; 19] = [
         "action-",
+        "catalog-reason-",
         "category-",
         "choice-",
         "gui-hint-",

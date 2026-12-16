@@ -87,6 +87,25 @@ pub const PENDING: &[ActionId] = &[
     ActionId::ShareDocumentLive,
     ActionId::StopSharing,
     ActionId::SendCheckIn,
+    // Book catalogs and position sync (crate::catalogs), with the
+    // `catalogs` feature.
+    ActionId::Catalogs,
+    ActionId::CatalogAdd,
+    ActionId::CatalogAddKnown,
+    ActionId::CatalogEdit,
+    ActionId::CatalogForget,
+    ActionId::CatalogSwitch,
+    ActionId::CatalogSearch,
+    ActionId::CatalogSearchAll,
+    ActionId::CatalogReload,
+    ActionId::CatalogDownloads,
+    ActionId::CatalogCheckNew,
+    ActionId::CatalogExport,
+    ActionId::CatalogImport,
+    ActionId::CatalogForgetPassword,
+    ActionId::CatalogSignOut,
+    ActionId::PositionSyncNow,
+    ActionId::PositionSyncBook,
 ];
 
 /// The Morse code learning tools (beta 7): offered in the menus, the
@@ -220,6 +239,8 @@ pub enum MenuId {
     /// Tools, Live documents, Publish: publishing this document live and
     /// check-ins.
     LivePublish,
+    /// Tools, Catalogs: book catalogs and reading position sync (beta 7).
+    Catalogs,
 }
 
 /// One entry of a menu's definition.
@@ -247,7 +268,7 @@ impl MenuId {
     ];
 
     /// Every menu and submenu.
-    pub const ALL: [MenuId; 36] = [
+    pub const ALL: [MenuId; 37] = [
         MenuId::File,
         MenuId::Edit,
         MenuId::View,
@@ -284,6 +305,7 @@ impl MenuId {
         MenuId::LiveBroker,
         MenuId::LiveInvite,
         MenuId::LivePublish,
+        MenuId::Catalogs,
     ];
 
     /// The stable id, used in catalog ids (`menu-export-as`) and JSON-RPC.
@@ -325,6 +347,7 @@ impl MenuId {
             MenuId::LiveBroker => "live-broker",
             MenuId::LiveInvite => "live-invite",
             MenuId::LivePublish => "live-publish",
+            MenuId::Catalogs => "catalogs",
         }
     }
 
@@ -368,6 +391,27 @@ impl MenuId {
                 Do(A::Quit),
             ],
             MenuId::Recent => &[Entry::RecentDocuments],
+            MenuId::Catalogs => &[
+                Do(A::Catalogs),
+                Do(A::CatalogSwitch),
+                Do(A::CatalogSearch),
+                Do(A::CatalogSearchAll),
+                Do(A::CatalogReload),
+                Do(A::CatalogDownloads),
+                Do(A::CatalogCheckNew),
+                Sep,
+                Do(A::PositionSyncNow),
+                Do(A::PositionSyncBook),
+                Sep,
+                Do(A::CatalogAdd),
+                Do(A::CatalogAddKnown),
+                Do(A::CatalogEdit),
+                Do(A::CatalogImport),
+                Do(A::CatalogExport),
+                Do(A::CatalogSignOut),
+                Do(A::CatalogForgetPassword),
+                Do(A::CatalogForget),
+            ],
             MenuId::Live => &[
                 Do(A::OpenLiveSource),
                 Do(A::SetUpLiveSource),
@@ -735,6 +779,7 @@ impl MenuId {
                 Sub(MenuId::Morse),
                 Sep,
                 Sub(MenuId::Sync),
+                Sub(MenuId::Catalogs),
                 Sub(MenuId::Live),
                 Sep,
                 Do(A::ManageComponents),
@@ -2097,6 +2142,24 @@ mod tests {
             assert!(item.keys.is_some(), "{} has no key", item.label);
             assert!(item.access.is_some(), "{} has no access key", item.label);
         }
+    }
+
+    /// Tools, Catalogs holds every catalog and position sync command once.
+    #[test]
+    fn the_catalogs_submenu_holds_every_catalog_command() {
+        let in_menu: Vec<ActionId> = MenuId::Catalogs
+            .entries()
+            .iter()
+            .filter_map(|e| match e {
+                Do(a) => Some(*a),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(in_menu.len(), crate::catalogs::COMMANDS.len());
+        for action in crate::catalogs::COMMANDS {
+            assert!(in_menu.contains(action), "{action:?}");
+        }
+        assert!(MenuId::Tools.entries().contains(&Sub(MenuId::Catalogs)));
     }
 
     /// Each menu stays short enough to hear through (about 20 items).

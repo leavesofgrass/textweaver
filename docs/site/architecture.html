@@ -528,6 +528,7 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-a11y",
     "textweaver-aids",
     "textweaver-broker",
+    "textweaver-catalog",
     "textweaver-cite",
     "textweaver-components",
     "textweaver-convert",
@@ -1803,6 +1804,29 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
    "version": "0.1.0-beta.6"
   },
   {
+   "adr_note": {
+    "href": "../dev/architecture.md#the-crates",
+    "text": "Architecture guide: the crates"
+   },
+   "adrs": [],
+   "bins": [],
+   "build_deps": [],
+   "default_member": true,
+   "dependents": [
+    "textweaver-app"
+   ],
+   "deps": [],
+   "description": "textweaver's book catalogs and reading position sync, with no network code: the catalog model, the OPDS 1 (XML) and OPDS 2 (JSON) readers, the search template, the KOSync wire forms, the document fingerprint and the position rules. It takes bytes and returns values",
+   "dev_deps": [],
+   "job": "Book catalogs and reading position sync with no network code: the catalog model and readers, search templates, KOSync's forms and fingerprint, and the position rules.",
+   "layer": "document",
+   "name": "textweaver-catalog",
+   "path": "crates/textweaver-catalog",
+   "short": "catalog",
+   "tool": false,
+   "version": "0.1.0-beta.6"
+  },
+  {
    "adr_note": null,
    "adrs": [
     {
@@ -1980,7 +2004,8 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-ocr",
     "textweaver-math",
     "textweaver-mathcat",
-    "textweaver-cite"
+    "textweaver-cite",
+    "textweaver-catalog"
    ],
    "id": "document",
    "name": "Document"
