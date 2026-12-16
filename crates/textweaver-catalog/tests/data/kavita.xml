@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:pse="http://vaemendis.net/opds-pse/ns" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <id>http://shelf.example:5000/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/libraries/2</id>
+  <title>Comics</title>
+  <updated>2026-12-12T12:00:00Z</updated>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/libraries/2"/>
+  <link rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001"/>
+  <link rel="search" type="application/opensearchdescription+xml" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/search"/>
+  <link rel="next" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/libraries/2?pageNumber=2"/>
+  <entry>
+    <id>series-3</id>
+    <title>The Lighthouse Keeper</title>
+    <updated>2026-12-12T12:00:00Z</updated>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/series/3"/>
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=3&amp;apiKey=b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001"/>
+  </entry>
+  <entry>
+    <id>http://shelf.example:5000/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/chapter/9</id>
+    <title>The Lighthouse Keeper, Volume 1</title>
+    <updated>2026-12-12T12:00:00Z</updated>
+    <author><name>Ada Example</name></author>
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/vnd.comicbook+zip" length="52428800" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/series/3/volume/4/chapter/9/download/vol1.cbz"/>
+    <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" pse:count="48" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/image?libraryId=2&amp;seriesId=3&amp;chapterId=9&amp;pageNumber={pageNumber}"/>
+    <link rel="alternate" type="text/html" href="https://other.example/read?key=b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001"/>
+  </entry>
+  <entry>
+    <id>chapter-10</id>
+    <title>The Lighthouse Keeper, Volume 2</title>
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/api/opds/b7c1e0d2-55aa-4c3e-9f00-k3ysecret0001/series/3/volume/5/chapter/10/download/vol2.epub"/>
+  </entry>
+</feed>

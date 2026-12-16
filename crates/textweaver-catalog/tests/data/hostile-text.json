@@ -1,0 +1,23 @@
+{
+  "metadata": { "title": "Controls\u0000 in\u0007 JSON\u001b[2J" },
+  "links": [
+    { "rel": "self", "href": "https://books.example/hostile.json", "type": "application/opds+json" },
+    { "rel": "next", "href": "https://books.example/hostile.json", "type": "application/opds+json" },
+    { "rel": "search", "href": "javascript:alert({query})", "type": "application/opds+json", "templated": true }
+  ],
+  "publications": [
+    {
+      "metadata": {
+        "title": "Bell\u0007 and escape\u001b[31m red‮ and soft­hyphen",
+        "author": [ { "name": "⁦Ada⁩ Example" }, 42, null, { "name": { "fr": "Bea Exemple" } } ],
+        "description": "<img src=x onerror=alert(1)>Fine &amp; dandy."
+      },
+      "links": [
+        { "rel": "http://opds-spec.org/acquisition", "href": "file:///etc/passwd", "type": "application/epub+zip" },
+        { "rel": "http://opds-spec.org/acquisition", "href": "/ok.epub", "type": "application/epub+zip" }
+      ]
+    },
+    "not an object",
+    { "metadata": 7, "links": "nope" }
+  ]
+}

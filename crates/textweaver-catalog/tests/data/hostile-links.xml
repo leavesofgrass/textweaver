@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <id>urn:hostile:links</id>
+  <title>Hostile links</title>
+  <link rel="self" href="https://books.example/opds/hostile.xml"/>
+  <link rel="next" href="hostile.xml"/>
+  <link rel="up" href="file:///C:/Windows/System32/calc.exe"/>
+  <link rel="start" href="javascript:alert(1)"/>
+  <link rel="alternate" type="text/html" href="data:text/html,hello"/>
+  <entry>
+    <id>urn:hostile:1</id>
+    <title>Every bad link</title>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="file:///etc/passwd"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="\\attacker.example\share\book.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="//attacker.example\share\book.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="C:/Users/book.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="java&#9;script:alert(1)"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/books/a&#10;b.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/books/a&#x202E;bupe.exe"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="https://user:pass@books.example/x.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="ftp://books.example/x.epub"/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="data:application/epub+zip;base64,UEsDBA=="/>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="https://books.example/good.epub"/>
+  </entry>
+  <entry>
+    <id>urn:hostile:2</id>
+    <title>Only bad links</title>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="file:///etc/passwd"/>
+  </entry>
+</feed>

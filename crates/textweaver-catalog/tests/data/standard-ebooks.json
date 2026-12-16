@@ -1,0 +1,60 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "metadata": {
+    "@type": "http://schema.org/DataFeed",
+    "title": "New releases",
+    "identifier": "https://ebooks.example/feeds/opds/new-releases",
+    "modified": "2026-12-15T12:00:00Z",
+    "numberOfItems": 2
+  },
+  "links": [
+    { "rel": "self", "href": "/feeds/opds/new-releases", "type": "application/opds+json" },
+    { "rel": "start", "href": "/feeds/opds", "type": "application/opds+json" },
+    { "rel": "search", "href": "/feeds/opds/all?query={query}", "type": "application/opds+json", "templated": true },
+    { "rel": "alternate", "href": "/ebooks", "type": "text/html" }
+  ],
+  "publications": [
+    {
+      "metadata": {
+        "@type": "http://schema.org/Book",
+        "identifier": "url:https://ebooks.example/ebooks/herman-melville/moby-dick",
+        "title": "Moby-Dick",
+        "author": [ { "name": "Herman Melville", "sortAs": "Melville, Herman" } ],
+        "translator": [],
+        "publisher": { "name": "An Example Press" },
+        "language": "en-US",
+        "published": "2019-03-04T00:00:00Z",
+        "modified": "2026-12-15T12:00:00Z",
+        "description": "<p>The voyage of the <i>Pequod</i>, told by Ishmael.</p>",
+        "subject": [ "Sea stories", { "name": "Whaling", "code": "x" } ],
+        "belongsTo": { "series": { "name": "Great Sea Novels", "position": "2" } },
+        "accessibility": {
+          "conformsTo": "http://www.idpf.org/epub/a11y/accessibility-20170105.html#wcag-aa",
+          "certification": { "certifiedBy": "An Example Press" },
+          "summary": "This publication conforms to WCAG 2.0 Level AA.",
+          "accessMode": [ "textual" ],
+          "accessModeSufficient": [ [ "textual" ] ],
+          "feature": [ "displayTransformability", "tableOfContents", "readingOrder", "alternativeText", "ARIA" ],
+          "hazard": [ "none" ]
+        }
+      },
+      "links": [
+        { "rel": "http://opds-spec.org/acquisition/open-access", "href": "/ebooks/herman-melville/moby-dick/downloads/moby-dick.epub", "type": "application/epub+zip" },
+        { "rel": "http://opds-spec.org/acquisition/open-access", "href": "/ebooks/herman-melville/moby-dick/downloads/moby-dick.kepub.epub", "type": "application/kepub+zip" },
+        { "rel": "http://opds-spec.org/acquisition/open-access", "href": "/ebooks/herman-melville/moby-dick/downloads/moby-dick.azw3", "type": "application/x-mobi8-ebook" },
+        { "rel": "alternate", "href": "/ebooks/herman-melville/moby-dick", "type": "text/html" }
+      ],
+      "images": [ { "href": "/ebooks/herman-melville/moby-dick/downloads/cover.jpg", "type": "image/jpeg" } ]
+    },
+    {
+      "metadata": {
+        "title": "Emma",
+        "author": "Jane Austen",
+        "language": "en-GB"
+      },
+      "links": [
+        { "rel": "http://opds-spec.org/acquisition/open-access", "href": "/ebooks/jane-austen/emma/downloads/emma.epub", "type": "application/epub+zip" }
+      ]
+    }
+  ]
+}

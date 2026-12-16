@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- A catalog made of plain files behind a web server: no namespace, no
+     ids, relative links, a feed type served as text/xml, loose dates,
+     levels and books on one page, and no next link. -->
+<feed>
+  <title>Home shelf</title>
+  <updated>2026-12-01</updated>
+  <link rel="start" href="../index.xml" type="text/xml"/>
+  <entry>
+    <title>Poetry</title>
+    <link rel="subsection" href="poetry/index.xml" type="text/xml"/>
+  </entry>
+  <entry>
+    <title>Plays</title>
+    <link href="plays/"/>
+  </entry>
+  <entry>
+    <title>Leaves of Grass</title>
+    <author><name>Walt Whitman</name></author>
+    <author><name> </name></author>
+    <updated>Dec 2026</updated>
+    <link rel="alternate" href="books/leaves-of-grass.epub" type="application/epub+zip"/>
+  </entry>
+  <entry>
+    <title>A Doll's House</title>
+    <author>Henrik Ibsen</author>
+    <link rel="http://opds-spec.org/acquisition" href="books/a%20dolls%20house.pdf" type="application/octet-stream"/>
+    <link rel="http://opds-spec.org/acquisition" href="books/a-dolls-house.pdf" type="application/pdf"/>
+  </entry>
+  <entry>
+    <title>Notes without a link</title>
+  </entry>
+</feed>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:thr="http://purl.org/syndication/thread/1.0" xmlns:pse="http://vaemendis.net/opds-pse/ns">
+  <id>series</id>
+  <title>All series</title>
+  <updated>2026-12-14T09:30:00Z</updated>
+  <author><name>Komga</name><uri>https://komga.org</uri></author>
+  <opensearch:totalResults>120</opensearch:totalResults>
+  <opensearch:itemsPerPage>50</opensearch:itemsPerPage>
+  <opensearch:startIndex>1</opensearch:startIndex>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="self" href="/opds/v1.2/series"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="start" href="/opds/v1.2/catalog"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="next" href="/opds/v1.2/series?page=1"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="http://opds-spec.org/sort/new" href="/opds/v1.2/series/latest" title="Latest series"/>
+  <link type="application/opensearchdescription+xml" rel="search" href="/opds/v1.2/search"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="http://opds-spec.org/facet" href="/opds/v1.2/series?library_id=all" title="All libraries" opds:facetGroup="Library" opds:activeFacet="true" thr:count="120"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="http://opds-spec.org/facet" href="/opds/v1.2/series?library_id=1" title="Comics" opds:facetGroup="Library" thr:count="80"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="http://opds-spec.org/facet" href="/opds/v1.2/series?sort=title" title="Title" opds:facetGroup="Sort by" opds:activeFacet="true"/>
+  <link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="http://opds-spec.org/facet" href="/opds/v1.2/series?sort=new" title="Newest" opds:facetGroup="Sort by"/>
+  <entry>
+    <title>Northern Lights Anthology</title>
+    <updated>2026-12-14T09:30:00Z</updated>
+    <id>0FHNA8A1V0XYZ</id>
+    <content></content>
+    <link type="application/atom+xml;profile=opds-catalog;kind=acquisition" rel="subsection" href="/opds/v1.2/series/0FHNA8A1V0XYZ" thr:count="12"/>
+  </entry>
+  <entry>
+    <title>Harbor Tales</title>
+    <updated>2026-12-13T09:30:00Z</updated>
+    <id>0FHNA8A1V0ABC</id>
+    <content></content>
+    <link type="application/atom+xml;profile=opds-catalog;kind=acquisition" rel="subsection" href="/opds/v1.2/series/0FHNA8A1V0ABC" thr:count="1"/>
+  </entry>
+</feed>
