@@ -117,6 +117,9 @@ fn everything_changed() -> Settings {
         practice_order_custom: "ETAN".into(),
         practice_session_minutes: 30,
         tree_sound: false,
+        tree_view: crate::CwTreeViewMode::Follow,
+        tree_zoom: 150,
+        tree_direction: crate::CwTreeDirection::Down,
         tree_lesson_only: true,
         ..crate::CwSettings::default()
     };

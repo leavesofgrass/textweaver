@@ -7,3 +7,14 @@
 # textweaver-lexicon checks that each id is in English, is missing from at
 # least one language, and that every message a language lacks is listed.
 # See docs/dev/messages.md.
+choice-speech-cw-tree-direction-across
+choice-speech-cw-tree-direction-auto
+choice-speech-cw-tree-direction-down
+choice-speech-cw-tree-view-follow
+choice-speech-cw-tree-view-whole
+setting-speech-cw-tree-direction
+setting-speech-cw-tree-direction-help
+setting-speech-cw-tree-view
+setting-speech-cw-tree-view-help
+setting-speech-cw-tree-zoom
+setting-speech-cw-tree-zoom-help

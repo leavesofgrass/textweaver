@@ -154,6 +154,9 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.practice_order_custom", Portable),
     ("speech.cw.practice_session_minutes", Portable),
     ("speech.cw.tree_sound", Portable),
+    ("speech.cw.tree_view", Portable),
+    ("speech.cw.tree_zoom", Portable),
+    ("speech.cw.tree_direction", Portable),
     ("speech.cw.tree_lesson_only", Portable),
     ("speech.voice_params", Machine),
     // [highlight]

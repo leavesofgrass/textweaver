@@ -183,6 +183,11 @@ pub const WINDOW_ONLY: &[&str] = &[
     "gui.speak_messages",
     "gui.sidebar",
     "gui.graphics",
+    // The Morse code tree's drawing (beta 7, wave 4): the terminal draws
+    // no tree.
+    "speech.cw.tree_view",
+    "speech.cw.tree_zoom",
+    "speech.cw.tree_direction",
 ];
 
 /// Every setting, section by section, in the order the settings screens
@@ -898,6 +903,33 @@ pub const INFO: &[Info] = &[
         "speech.cw.tree_sound",
         "Sound the code in the code tree",
         "In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again.",
+    ),
+    choice(
+        "speech.cw.tree_view",
+        "Morse code tree view",
+        "What the Morse code tree's drawing shows in the app. The whole tree shrinks until every code is in view. Follow my place keeps the zoom and scrolls with the place. End in the tree switches between them.",
+        &[("whole", "the whole tree"), ("follow", "follow my place")],
+    ),
+    number(
+        "speech.cw.tree_zoom",
+        "Morse code tree zoom",
+        "The size of the Morse code tree's drawing when it follows your place. 100 is the standard size. Page Up and Page Down in the tree change it, and so do the text size keys.",
+        (
+            textweaver_store::CW_TREE_ZOOM.0 as f64,
+            textweaver_store::CW_TREE_ZOOM.1 as f64,
+            textweaver_store::CW_TREE_ZOOM_STEP as f64,
+        ),
+        "percent",
+    ),
+    choice(
+        "speech.cw.tree_direction",
+        "Morse code tree direction",
+        "Which way the Morse code tree's drawing runs in the app. Top down is how printed charts draw it. Automatic picks the way that gives the larger circles. The keys are the same either way.",
+        &[
+            ("auto", "automatic"),
+            ("across", "left to right"),
+            ("down", "top down"),
+        ],
     ),
     toggle(
         "speech.cw.tree_lesson_only",
