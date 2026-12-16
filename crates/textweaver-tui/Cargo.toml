@@ -10,7 +10,7 @@ authors.workspace = true
 publish.workspace = true
 
 [features]
-default = ["publish", "lint", "grammar", "clipboard", "highlight", "dictation", "audio-export", "opus", "carta", "mqtt"]
+default = ["publish", "lint", "grammar", "clipboard", "highlight", "dictation", "audio-export", "opus", "carta", "mqtt", "catalogs"]
 # Org, reStructuredText, MediaWiki, DokuWiki, and Jira read in process by
 # carta, and its writers in Batch convert (textweaver-app's `carta`, B1-k2).
 # On by default (the owner's decision); `--no-default-features` leaves it
@@ -18,6 +18,9 @@ default = ["publish", "lint", "grammar", "clipboard", "highlight", "dictation", 
 carta = ["textweaver-app/carta"]
 # Live sources over MQTT (beta 5).
 mqtt = ["textweaver-app/mqtt"]
+# Book catalogs and position sync (beta 7); on by default and in
+# releases, left out of the lean reader.
+catalogs = ["textweaver-app/catalogs"]
 # Dictation in edit mode (textweaver-app's `dictation`, ADR-0042).
 dictation = ["textweaver-app/dictation"]
 # File, Export audio (textweaver-app's `audio-export`, W6v), as in the GUI
