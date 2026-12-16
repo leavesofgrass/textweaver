@@ -8,13 +8,23 @@
 //! thread hands it one time for each pass.
 
 use crate::decode::{Decoded, Decoder, DecoderOptions};
-use crate::keyer::{Input, Keyer, KeyerOptions, ToneEdge};
+use crate::keyer::{Input, Keyer, KeyerOptions, ToneEdge, ToneMade};
 
 /// The keyer and the decoder on one virtual clock (see the module docs).
+///
+/// Beside the decoder, a second one hears only the tones made on a
+/// straight key ([`ToneMade::StraightKey`]), so the hand's speed on a
+/// straight key can be read apart from a paddle's elements
+/// ([`KeyingCore::straight_key`], [`KeyingCore::straight_tones`]). What
+/// it decodes is not used; no option of the keyer restarts its learning.
 #[derive(Clone, Debug)]
 pub struct KeyingCore {
     keyer: Keyer,
     decoder: Decoder,
+    /// The decoder that hears only the straight key's tones.
+    straight: Decoder,
+    /// How many straight key tones it has heard.
+    straight_tones: u64,
     /// Edges not yet taken, for the sidetone.
     edges: Vec<ToneEdge>,
     /// Decoded output not yet taken.
@@ -32,10 +42,41 @@ impl KeyingCore {
         });
         KeyingCore {
             keyer,
+            straight: decoder.clone(),
             decoder,
+            straight_tones: 0,
             edges: Vec::new(),
             out: Vec::new(),
         }
+    }
+
+    /// New options for both, as [`KeyingCore::set_options`], except that
+    /// a new keying speed does not restart the decoder's learning: for a
+    /// speed taken from the decoder's own measure, which must not chase
+    /// itself.
+    pub fn set_options_keeping_learning(&mut self, keyer: KeyerOptions, decoder: DecoderOptions) {
+        if keyer.mode != self.keyer.options().mode {
+            self.reset(self.keyer.clock_ms());
+        }
+        self.keyer.set_options(keyer);
+        self.decoder.set_options_keeping_learning(DecoderOptions {
+            start_unit_ms: self.keyer.options().unit_ms,
+            ..decoder
+        });
+    }
+
+    /// The decoder that hears only the straight key's tones: its
+    /// [`Decoder::unit_ms`], [`Decoder::wpm`] and
+    /// [`Decoder::tone_lengths`] are the measure of the hand on a
+    /// straight key. Read [`KeyingCore::straight_tones`] first: before any
+    /// tone it gives the keyer's speed.
+    pub fn straight_key(&self) -> &Decoder {
+        &self.straight
+    }
+
+    /// How many tones made on a straight key the core has heard.
+    pub fn straight_tones(&self) -> u64 {
+        self.straight_tones
     }
 
     /// New options for both. A change of keyer type first resets the core
@@ -75,19 +116,33 @@ impl KeyingCore {
     }
 
     /// Gives the keyer's new edges to the decoder, then runs the decoder
-    /// to the keyer's clock.
+    /// to the keyer's clock, in decoder time
+    /// ([`Keyer::decoder_clock_ms`]).
     fn settle(&mut self) {
         for edge in self.keyer.take_edges() {
             self.decoder.tone(edge.on, edge.decode_ms);
+            if edge.made == ToneMade::StraightKey {
+                self.straight.tone(edge.on, edge.decode_ms);
+                if !edge.on {
+                    self.straight_tones = self.straight_tones.saturating_add(1);
+                }
+            }
             self.edges.push(edge);
         }
-        self.decoder.advance(self.keyer.clock_ms());
+        self.decoder.advance(self.keyer.decoder_clock_ms());
         self.out.extend(self.decoder.take());
+        // Only its measure is wanted.
+        self.straight.take();
     }
 
-    /// When either next changes on its own, if it will.
+    /// When either next changes on its own, if it will, on the caller's
+    /// clock.
     pub fn next_deadline(&self) -> Option<f64> {
-        match (self.keyer.next_deadline(), self.decoder.next_deadline()) {
+        let decoder = self
+            .decoder
+            .next_deadline()
+            .map(|d| self.keyer.time_of_decoder_ms(d));
+        match (self.keyer.next_deadline(), decoder) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         }
@@ -113,6 +168,7 @@ impl KeyingCore {
         self.edges.extend(self.keyer.take_edges());
         self.decoder.finish();
         self.out.extend(self.decoder.take());
+        self.straight.clear();
     }
 
     /// Lets go of everything at `now_ms`. The tone's off edge goes to the
@@ -128,6 +184,7 @@ impl KeyingCore {
         self.edges.extend(self.keyer.take_edges());
         self.out.extend(self.decoder.take());
         self.decoder.clear();
+        self.straight.clear();
     }
 }
 
@@ -259,6 +316,150 @@ mod tests {
         assert_eq!(standard.0, "st ");
         assert_eq!(run(25), standard);
         assert_eq!(run(75), standard);
+    }
+
+    #[test]
+    fn a_changed_dah_length_decodes_at_the_keyers_speed() {
+        for dah_units in [2.5, 3.0, 4.0] {
+            let keyer = KeyerOptions {
+                dah_units,
+                ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+            };
+            let u = keyer.unit_ms;
+            let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+            // Dahs alone: held through three dahs, an O.
+            k.input(Input::Dah, true, 0.0);
+            let end = (2.0 * (dah_units + 1.0) + 0.5) * u;
+            k.input(Input::Dah, false, end);
+            k.advance(end + 2.0 * dah_units * u);
+            assert!(
+                (k.decoder().unit_ms() - u).abs() < 1e-6,
+                "{dah_units}: {}",
+                k.decoder().unit_ms()
+            );
+            // Then a K, dah first, the dit tapped during the dah, the dah
+            // held on into the second dah: dah, dit, dah.
+            let t = end + 20.0 * u;
+            k.input(Input::Dah, true, t);
+            k.input(Input::Dit, true, t + 0.5 * u);
+            k.input(Input::Dit, false, t + 0.7 * u);
+            k.input(Input::Dah, false, t + (dah_units + 3.5) * u);
+            k.advance(t + 40.0 * u);
+            assert_eq!(text(&k.take()), "o k ", "{dah_units}");
+            assert!((k.decoder().unit_ms() - u).abs() < 1e-6, "{dah_units}");
+        }
+    }
+
+    #[test]
+    fn a_repeat_pause_does_not_end_the_letter() {
+        // 12 words per minute (a unit of 100 ms) and a pause of 300 ms: a
+        // held dit still types S, H and 5, not E and then more.
+        let keyer = KeyerOptions {
+            repeat_pause_ms: 300.0,
+            ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+        };
+        let u = keyer.unit_ms;
+        let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+        let mut t = 0.0;
+        for dits in [3.0, 4.0, 5.0] {
+            // Dits start at 0, then 5 (after the gap and the pause), 7, 9
+            // and 11 units; let go in the middle of the last.
+            k.input(Input::Dit, true, t);
+            k.input(Input::Dit, false, t + (2.0 * dits + 1.5) * u);
+            t += 40.0 * u;
+            k.advance(t);
+        }
+        assert_eq!(text(&k.take()), "s h 5 ");
+        // The decoder learned the keyer's own speed: the pause is not in
+        // what it heard.
+        assert!((k.decoder().unit_ms() - u).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_core_wakes_for_a_pause_and_for_the_letter_after_it() {
+        let keyer = KeyerOptions {
+            repeat_pause_ms: 300.0,
+            ..KeyerOptions::at_wpm(KeyerMode::IambicB, 12)
+        };
+        let mut k = KeyingCore::new(keyer, DecoderOptions::default());
+        k.input(Input::Dit, true, 0.0);
+        k.advance(200.0);
+        // Pausing: the keyer wakes at the pause's end.
+        assert_eq!(k.next_deadline(), Some(500.0));
+        // Let go during the pause: the E ends two units of decoder time
+        // after its tone, which is 100 ms of silence before the pause and
+        // 100 ms after letting go at 300.
+        k.input(Input::Dit, false, 300.0);
+        assert_eq!(k.next_deadline(), Some(400.0));
+        k.advance(399.0);
+        assert!(k.take().is_empty());
+        k.advance(400.0);
+        assert_eq!(text(&k.take()), "e");
+    }
+
+    #[test]
+    fn the_straight_key_is_measured_apart_from_the_paddle() {
+        // The paddle keys at 20 (a unit of 60 ms); the straight key at 12
+        // (100 ms), both on one core.
+        let mut k = core(KeyerMode::IambicB, 20);
+        assert_eq!(k.straight_tones(), 0);
+        // A paddle K: dah held, dit tapped, dah held on.
+        k.input(Input::Dah, true, 0.0);
+        k.input(Input::Dit, true, 30.0);
+        k.input(Input::Dit, false, 40.0);
+        k.input(Input::Dah, false, 450.0);
+        k.advance(2000.0);
+        assert_eq!(k.straight_tones(), 0, "a paddle only: nothing measured");
+        // Then CQ on the straight key.
+        let mut t = 3000.0;
+        for c in ["-.-.", "--.-"] {
+            t = straight(&mut k, c, 100.0, t, 0.0) + 300.0;
+        }
+        k.advance(t + 2000.0);
+        assert_eq!(text(&k.take()), "k cq ");
+        assert_eq!(k.straight_tones(), 8);
+        let hand = k.straight_key();
+        assert!((hand.unit_ms() - 100.0).abs() < 1e-6, "{}", hand.unit_ms());
+        let lengths = hand.tone_lengths();
+        assert_eq!((lengths.dits, lengths.dahs), (3, 5));
+        assert_eq!(lengths.dit_ms, Some(100.0));
+        assert_eq!(lengths.dah_ms, Some(300.0));
+        // The paddle's tones say what made them; so do the hand's.
+        k.input(Input::Dit, true, t + 3000.0);
+        k.input(Input::Dit, false, t + 3010.0);
+        k.input(Input::Straight, true, t + 4000.0);
+        k.input(Input::Straight, false, t + 4100.0);
+        let made: Vec<ToneMade> = k.take_edges().iter().map(|e| e.made).collect();
+        assert_eq!(made.first(), Some(&ToneMade::Keyer));
+        assert_eq!(made.last(), Some(&ToneMade::StraightKey));
+    }
+
+    #[test]
+    fn a_speed_set_keeping_the_learning_keeps_it() {
+        let mut k = core(KeyerMode::Straight, 20);
+        let t = straight(&mut k, ".-.-", 100.0, 0.0, 0.0);
+        k.advance(t + 1000.0);
+        assert!((k.decoder().unit_ms() - 100.0).abs() < 1.0);
+        // The keying speed moves to 12, taken from the hand: the learned
+        // speed stays, and the keyer runs at the new speed.
+        k.set_options_keeping_learning(
+            KeyerOptions::at_wpm(KeyerMode::Straight, 12),
+            DecoderOptions::default(),
+        );
+        assert!((k.decoder().unit_ms() - 100.0).abs() < 1.0);
+        assert_eq!(k.keyer().options().unit_ms, 100.0);
+        // Another change at that speed keeps it too.
+        k.set_options(
+            KeyerOptions::at_wpm(KeyerMode::Straight, 12),
+            DecoderOptions::default(),
+        );
+        assert!((k.decoder().unit_ms() - 100.0).abs() < 1.0);
+        // A new speed set the ordinary way starts again, as before.
+        k.set_options(
+            KeyerOptions::at_wpm(KeyerMode::Straight, 30),
+            DecoderOptions::default(),
+        );
+        assert_eq!(k.decoder().unit_ms(), 40.0);
     }
 
     #[test]

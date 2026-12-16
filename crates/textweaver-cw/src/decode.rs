@@ -17,7 +17,10 @@
 //! from its own tones included, so the first mixed character at a new
 //! speed already decodes. It starts from the speed it is given, so the
 //! first characters decode at that speed. An iambic keyer's elements are
-//! exact, and decode the same way.
+//! exact, and decode the same way. **Patience** ([`Patience`]) changes the
+//! two numbers: steady learns from fewer tones, to follow a change of
+//! speed sooner; loose believes a smaller split, for dits and dahs that
+//! wander. Neither changes the gaps.
 //!
 //! Time is in milliseconds on the caller's clock, as in [`crate::keyer`];
 //! [`Decoder::next_deadline`] says when silence next ends a character or
@@ -37,12 +40,53 @@ use std::fmt;
 
 use crate::table::{KEYED, code};
 
-/// How many recent tones the speed is learned from.
+/// How many recent tones the speed is learned from, at normal patience.
 pub const HISTORY: usize = 24;
 
 /// How much longer the shortest dah must be than the longest dit for a
-/// split between them to be believed.
+/// split between them to be believed, at normal patience.
 pub const SPLIT_RATIO: f64 = 1.6;
+
+/// How many recent tones the speed is learned from, at steady patience.
+pub const STEADY_HISTORY: usize = 8;
+
+/// The split believed at loose patience (see [`SPLIT_RATIO`]).
+pub const LOOSE_SPLIT_RATIO: f64 = 1.3;
+
+/// How the decoder follows the hand ([`DecoderOptions::patience`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Patience {
+    /// For an even hand that changes speed: the speed is learned from
+    /// the last [`STEADY_HISTORY`] tones, so a new speed is followed
+    /// sooner.
+    Steady,
+    /// Today's decoder, to the number: [`HISTORY`] tones and
+    /// [`SPLIT_RATIO`].
+    #[default]
+    Normal,
+    /// For a hand whose dits and dahs wander: a smaller split between
+    /// them is believed ([`LOOSE_SPLIT_RATIO`]).
+    Loose,
+}
+
+impl Patience {
+    /// How many recent tones the speed is learned from.
+    pub fn history(self) -> usize {
+        match self {
+            Patience::Steady => STEADY_HISTORY,
+            Patience::Normal | Patience::Loose => HISTORY,
+        }
+    }
+
+    /// How much longer the shortest dah must be than the longest dit for
+    /// a split between them to be believed.
+    pub fn split_ratio(self) -> f64 {
+        match self {
+            Patience::Steady | Patience::Normal => SPLIT_RATIO,
+            Patience::Loose => LOOSE_SPLIT_RATIO,
+        }
+    }
+}
 
 /// The most tones one character holds; later tones of the same
 /// character are learned from but not kept.
@@ -198,6 +242,8 @@ pub struct DecoderOptions {
     pub word_gap_units: f64,
     /// Give a word space when a word ends.
     pub auto_space: bool,
+    /// How the decoder follows the hand: normal by default.
+    pub patience: Patience,
 }
 
 impl Default for DecoderOptions {
@@ -207,6 +253,7 @@ impl Default for DecoderOptions {
             char_gap_units: 2.0,
             word_gap_units: 5.0,
             auto_space: true,
+            patience: Patience::Normal,
         }
     }
 }
@@ -240,8 +287,23 @@ impl DecoderOptions {
             char_gap_units,
             word_gap_units,
             auto_space: self.auto_space,
+            patience: self.patience,
         }
     }
+}
+
+/// The recent tones a decoder heard, sorted by its learned boundary
+/// ([`Decoder::tone_lengths`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToneLengths {
+    /// How many of the recent tones are dits.
+    pub dits: usize,
+    /// Their mean length, in milliseconds, if there are any.
+    pub dit_ms: Option<f64>,
+    /// How many are dahs.
+    pub dahs: usize,
+    /// Their mean length, in milliseconds, if there are any.
+    pub dah_ms: Option<f64>,
 }
 
 /// The decoder (see the module docs).
@@ -319,6 +381,39 @@ impl Decoder {
         self.options = options;
     }
 
+    /// New options, checked, as [`Decoder::set_options`], except that a new
+    /// start unit does not forget the speed learned: it is kept for a
+    /// later [`Decoder::set_options`] to compare with, and the learning
+    /// goes on.
+    pub fn set_options_keeping_learning(&mut self, options: DecoderOptions) {
+        let options = options.checked();
+        if options.auto_space != self.options.auto_space {
+            self.in_word = false;
+        }
+        self.options = options;
+    }
+
+    /// The recent tones sorted as dits and dahs by the boundary learned,
+    /// with their mean lengths: what the decoder measured of the hand.
+    pub fn tone_lengths(&self) -> ToneLengths {
+        let (mut dits, mut dit_sum, mut dahs, mut dah_sum) = (0, 0.0, 0, 0.0);
+        for &len in &self.recent {
+            if len < self.boundary_ms {
+                dits += 1;
+                dit_sum += len;
+            } else {
+                dahs += 1;
+                dah_sum += len;
+            }
+        }
+        ToneLengths {
+            dits,
+            dit_ms: (dits > 0).then(|| dit_sum / dits as f64),
+            dahs,
+            dah_ms: (dahs > 0).then(|| dah_sum / dahs as f64),
+        }
+    }
+
     /// The unit learned so far, in milliseconds.
     pub fn unit_ms(&self) -> f64 {
         self.unit_ms
@@ -356,7 +451,9 @@ impl Decoder {
                 if self.pending.len() < MAX_PENDING {
                     self.pending.push(len);
                 }
-                if self.recent.len() == HISTORY {
+                // A patience changed to a shorter history drops the
+                // oldest tones here.
+                while self.recent.len() >= self.options.patience.history() {
                     self.recent.pop_front();
                 }
                 self.recent.push_back(len);
@@ -375,8 +472,9 @@ impl Decoder {
             .filter(|w| w[0] > 0.0)
             .map(|w| (w[1] / w[0], w[0], w[1]))
             .max_by(|a, b| a.0.total_cmp(&b.0));
+        let split_ratio = self.options.patience.split_ratio();
         if let Some((ratio, short, long)) = split
-            && ratio >= SPLIT_RATIO
+            && ratio >= split_ratio
         {
             self.boundary_ms = (short * long).sqrt();
         }
@@ -393,7 +491,7 @@ impl Decoder {
         };
         self.unit_ms = unit.clamp(MIN_UNIT_MS, MAX_UNIT_MS);
         // With one kind of tone only, the boundary follows the unit.
-        if split.is_none_or(|(r, _, _)| r < SPLIT_RATIO) {
+        if split.is_none_or(|(r, _, _)| r < split_ratio) {
             self.boundary_ms = 2.0 * self.unit_ms;
         }
     }
@@ -535,31 +633,146 @@ mod tests {
     /// Keys `text` by hand at `wpm`, every length off by up to `jitter`
     /// (a fraction), and decodes it starting from `start_wpm`.
     fn hand_keyed(text: &str, wpm: f64, jitter: f64, start_wpm: u16, seed: u64) -> String {
-        let unit = 1200.0 / wpm;
-        let mut rng = Lcg(seed);
         let mut d = Decoder::new(start_wpm);
-        let mut t = 1000.0;
-        let mut len = |units: f64| units * unit * (1.0 + jitter * rng.next());
+        key_by_hand(&mut d, text, wpm, (jitter, jitter), &mut Lcg(seed));
+        render(&d.take())
+    }
+
+    /// Keys `text` by hand at `wpm` into `d`, the tones off by up to
+    /// `jitter.0` and the gaps by up to `jitter.1` (fractions), and runs
+    /// `d` on until the last word has ended.
+    fn key_by_hand(d: &mut Decoder, text: &str, wpm: f64, jitter: (f64, f64), rng: &mut Lcg) {
+        let unit = 1200.0 / wpm;
+        let mut t = d.latest_ms.max(0.0) + 1000.0;
+        let mut len = |units: f64, j: f64| units * unit * (1.0 + j * rng.next());
         for word in text.split(' ') {
             for (ci, c) in word.chars().enumerate() {
                 if ci > 0 {
-                    t += len(3.0);
+                    t += len(3.0, jitter.1);
                 }
                 let pattern = code(c).unwrap_or("");
                 for (ei, e) in pattern.chars().enumerate() {
                     if ei > 0 {
-                        t += len(1.0);
+                        t += len(1.0, jitter.1);
                     }
                     d.tone(true, t);
-                    t += len(if e == '-' { 3.0 } else { 1.0 });
+                    t += len(if e == '-' { 3.0 } else { 1.0 }, jitter.0);
                     d.tone(false, t);
                 }
             }
-            t += len(7.0);
+            t += len(7.0, jitter.1);
             d.advance(t);
         }
         d.advance(t + 100.0 * unit);
-        render(&d.take())
+    }
+
+    /// A decoder at `patience`, expecting `start_wpm` at first.
+    fn patient(patience: Patience, start_wpm: f64) -> Decoder {
+        Decoder::with_options(DecoderOptions {
+            start_unit_ms: 1200.0 / start_wpm,
+            patience,
+            ..DecoderOptions::default()
+        })
+    }
+
+    /// The 400 fixed seeds of the loose test, each with its speed (5 to 25
+    /// words per minute): how many decode `CQ CQ DE TEST 73` exactly at
+    /// `patience`, with tones wandering 35 percent and gaps 20.
+    fn loose_hand_right(patience: Patience) -> usize {
+        (1..=400u64)
+            .filter(|seed| {
+                let wpm = 5.0 + (seed % 21) as f64;
+                let mut d = patient(patience, 20.0);
+                key_by_hand(
+                    &mut d,
+                    "CQ CQ DE TEST 73",
+                    wpm,
+                    (0.35, 0.2),
+                    &mut Lcg(*seed),
+                );
+                render(&d.take()) == "cq cq de test 73 "
+            })
+            .count()
+    }
+
+    /// After `PARIS PARIS` at 12 words per minute, `THE QUICK BROWN FOX`
+    /// at 20, keyed exactly: how many letters of the second text decode
+    /// wrong before the rest all decode right (the letters it takes to
+    /// follow the jump).
+    fn letters_to_follow_a_jump(patience: Patience) -> usize {
+        let mut d = patient(patience, 12.0);
+        let mut rng = Lcg(1);
+        key_by_hand(&mut d, "PARIS PARIS", 12.0, (0.0, 0.0), &mut rng);
+        assert_eq!(render(&d.take()), "paris paris ", "{patience:?}");
+        let after = "THE QUICK BROWN FOX";
+        key_by_hand(&mut d, after, 20.0, (0.0, 0.0), &mut rng);
+        let got: Vec<char> = render(&d.take()).chars().filter(|c| *c != ' ').collect();
+        let want: Vec<char> = after.to_lowercase().chars().filter(|c| *c != ' ').collect();
+        (0..=want.len())
+            .find(|k| got.ends_with(&want[*k..]))
+            .unwrap_or(want.len())
+    }
+
+    #[test]
+    fn loose_patience_decodes_a_wandering_hand() {
+        // Tones wandering 35 percent, gaps 20, 5 to 25 words per minute,
+        // 400 fixed seeds: loose decodes 352 exactly, normal 223.
+        let normal = loose_hand_right(Patience::Normal);
+        let loose = loose_hand_right(Patience::Loose);
+        assert!(loose >= 320, "loose {loose} of 400");
+        assert!(loose >= normal + 80, "loose {loose}, normal {normal}");
+    }
+
+    #[test]
+    fn steady_patience_follows_a_change_of_speed_sooner() {
+        // From 12 to 20 words per minute: steady 2 letters, normal 3.
+        let steady = letters_to_follow_a_jump(Patience::Steady);
+        let normal = letters_to_follow_a_jump(Patience::Normal);
+        assert!(steady < normal, "steady {steady}, normal {normal}");
+        // And it passes the 20 percent test of the normal decoder.
+        for (wpm, seed) in [
+            (5.0, 2),
+            (10.0, 3),
+            (15.0, 4),
+            (20.0, 5),
+            (25.0, 6),
+            (30.0, 7),
+        ] {
+            let mut d = patient(Patience::Steady, 20.0);
+            key_by_hand(&mut d, "CQ CQ DE TEST 73", wpm, (0.2, 0.2), &mut Lcg(seed));
+            assert_eq!(render(&d.take()), "cq cq de test 73 ", "{wpm}");
+        }
+    }
+
+    #[test]
+    fn normal_patience_is_todays_decoder() {
+        assert_eq!(Patience::default(), Patience::Normal);
+        assert_eq!(DecoderOptions::default().patience, Patience::Normal);
+        assert_eq!(Patience::Normal.history(), HISTORY);
+        assert_eq!(Patience::Normal.split_ratio(), SPLIT_RATIO);
+        // The same keying, through the default decoder and one set to
+        // normal by hand, gives the same out and the same speed.
+        let mut a = Decoder::new(20);
+        let mut b = patient(Patience::Normal, 20.0);
+        key_by_hand(&mut a, "PARIS 73", 18.0, (0.3, 0.2), &mut Lcg(11));
+        key_by_hand(&mut b, "PARIS 73", 18.0, (0.3, 0.2), &mut Lcg(11));
+        assert_eq!(a.take(), b.take());
+        assert_eq!(a.unit_ms(), b.unit_ms());
+    }
+
+    #[test]
+    fn a_shorter_history_drops_the_oldest_tones() {
+        let mut d = Decoder::new(20);
+        key_by_hand(&mut d, "PARIS PARIS", 20.0, (0.0, 0.0), &mut Lcg(1));
+        let heard = d.tone_lengths();
+        assert_eq!(heard.dits + heard.dahs, HISTORY);
+        d.set_options(DecoderOptions {
+            patience: Patience::Steady,
+            ..d.options()
+        });
+        key_by_hand(&mut d, "E", 20.0, (0.0, 0.0), &mut Lcg(1));
+        let heard = d.tone_lengths();
+        assert_eq!(heard.dits + heard.dahs, STEADY_HISTORY);
     }
 
     fn render(out: &[Decoded]) -> String {
@@ -730,8 +943,10 @@ mod tests {
             char_gap_units: f64::NAN,
             word_gap_units: f64::INFINITY,
             auto_space: false,
+            patience: Patience::Loose,
         }
         .checked();
+        assert_eq!(o.patience, Patience::Loose);
         assert_eq!(
             (
                 o.start_unit_ms,
@@ -746,6 +961,7 @@ mod tests {
             char_gap_units: 5.5,
             word_gap_units: 4.0,
             auto_space: true,
+            patience: Patience::Normal,
         }
         .checked();
         assert_eq!(o.start_unit_ms, 300.0);
@@ -755,6 +971,7 @@ mod tests {
             char_gap_units: 0.0,
             word_gap_units: 100.0,
             auto_space: true,
+            patience: Patience::Steady,
         }
         .checked();
         assert_eq!(
@@ -779,6 +996,39 @@ mod tests {
         assert_eq!(d.next_deadline(), Some(t + 4.0 * 60.0));
         d.advance(t + 4.0 * 60.0);
         assert_eq!(d.take(), [Decoded::Char(Keyed::Text("e"))]);
+    }
+
+    /// The letter gap: the same keying is two letters at today's 2.0 and
+    /// one at 4.0, and the word gap in effect stays at least one unit
+    /// above it.
+    #[test]
+    fn the_letter_gap_joins_or_splits_letters() {
+        let keyed = |char_gap_units: f64| {
+            let mut d = Decoder::with_options(DecoderOptions {
+                char_gap_units,
+                ..DecoderOptions::default()
+            });
+            // Two dits three units apart.
+            let t = key(&mut d, 0.0, &[1.0]);
+            let t = key(&mut d, t + 2.0 * 60.0, &[1.0]);
+            d.advance(t + 1000.0 * 60.0);
+            render(&d.take())
+        };
+        assert_eq!(keyed(2.0), "ee ");
+        assert_eq!(keyed(4.0), "i ");
+        let in_effect = |char_gap_units: f64, word_gap_units: f64| {
+            DecoderOptions {
+                char_gap_units,
+                word_gap_units,
+                ..DecoderOptions::default()
+            }
+            .checked()
+            .word_gap_units
+        };
+        assert_eq!(in_effect(2.0, 5.0), 5.0);
+        assert_eq!(in_effect(4.5, 5.0), 5.5);
+        assert_eq!(in_effect(6.0, 4.0), 7.0);
+        assert_eq!(DecoderOptions::default().char_gap_units, 2.0);
     }
 
     #[test]

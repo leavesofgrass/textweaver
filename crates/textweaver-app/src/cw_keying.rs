@@ -411,8 +411,10 @@ fn keyer_options(settings: &Settings) -> KeyerOptions {
     KeyerOptions {
         mode: keyer_mode(cw.keyer),
         unit_ms: 1200.0 / f64::from(wpm),
-        memory: cw.keyer_memory,
+        dit_memory: cw.keyer_memory,
+        dah_memory: cw.keyer_memory,
         weight: cw.keyer_weight,
+        ..KeyerOptions::default()
     }
     .checked()
 }
@@ -1266,7 +1268,7 @@ mod tests {
         let o = keyer_options(&s);
         assert_eq!(o.mode, KeyerMode::IambicB);
         assert!((o.unit_ms - 60.0).abs() < 1e-9);
-        assert!(o.memory);
+        assert!(o.dit_memory && o.dah_memory);
         assert_eq!(o.weight, 50);
         s.speech.cw.keyer = CwKeyer::Straight;
         s.speech.cw.wpm = 30;
@@ -1294,7 +1296,7 @@ mod tests {
         s.speech.cw.keyer_weight = 60;
         let o = keyer_options(&s);
         assert!((o.unit_ms - 20.0).abs() < 1e-9);
-        assert!(!o.memory);
+        assert!(!o.dit_memory && !o.dah_memory);
         assert_eq!(o.weight, 60);
         // A speed of 0 cannot reach the keyer as an endless unit.
         s.speech.cw.keying_wpm = 0;

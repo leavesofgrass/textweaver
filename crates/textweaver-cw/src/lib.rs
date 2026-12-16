@@ -51,13 +51,13 @@ pub mod table;
 pub mod timing;
 pub mod training;
 
-pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, decode};
+pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, Patience, ToneLengths, decode};
 pub use input::{
     ContactMerge, Expired, Held, KeyAdapter, KeyMap, KeyMods, KeyName, KeyNameError, KeyPhase,
     KeyVerdict, MidiMap, MouseAdapter, MouseButton, PAIR_MS, PAIRS_TO_REFUSE, QUIET_MS,
     ReleaseJudge, Releases, SourceId, SourceKind, mouse_contact,
 };
-pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, ToneEdge};
+pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, ToneEdge, ToneMade};
 pub use keying::KeyingCore;
 pub use render::{RenderOptions, render, to_samples};
 pub use schedule::{Options, Schedule, SentChar, SentWord, Tone, schedule};
