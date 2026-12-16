@@ -10,8 +10,8 @@
 //! (reading in Morse code keeps its own). A new edge
 //! ([`Sidetone::set_edge`]) applies from the next tone that starts in
 //! silence, never inside a tone or its fall, so a change cannot click.
-//! [`Sidetone::edge_in_effect_ms`] gives the edge to use at a keying
-//! speed: never more than half a dit.
+//! It is kept within 2 to 15 milliseconds and never more than half a dit
+//! at the keying speed given ([`Sidetone::edge_in_effect_ms`]).
 
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
@@ -51,8 +51,9 @@ fn edge_samples(sample_rate: u32, edge_ms: f64) -> u32 {
 }
 
 impl Sidetone {
-    /// A tone of `hz` at `level` (0 to 1), with edges of `edge_ms`, at
-    /// `sample_rate`.
+    /// A tone of `hz` at `level` (0 to 1), with edges of `edge_ms` as
+    /// given, at `sample_rate`. The keying setting's edge is applied with
+    /// [`Sidetone::set_edge`], which keeps it in range for the speed.
     pub fn new(sample_rate: u32, hz: f64, level: f64, edge_ms: f64) -> Self {
         let rate = f64::from(sample_rate.max(1));
         Sidetone {
@@ -82,11 +83,15 @@ impl Sidetone {
         }
     }
 
-    /// A new edge of `edge_ms` (at `sample_rate`), from the next tone that
-    /// starts in silence: the tone sounding now, and its fall, keep the
-    /// edge they began with.
-    pub fn set_edge(&mut self, sample_rate: u32, edge_ms: f64) {
-        self.next_edge = Some(edge_samples(sample_rate, edge_ms));
+    /// A new edge for the setting `edge_ms` at a keying unit (a dit) of
+    /// `unit_ms`, at `sample_rate`: the edge in effect
+    /// ([`Sidetone::edge_in_effect_ms`]: within 2 to 15, never more than
+    /// half the dit), from the next tone that starts in silence. The tone
+    /// sounding now, and its fall, keep the edge they began with. Call it
+    /// again when the keying speed changes.
+    pub fn set_edge(&mut self, sample_rate: u32, edge_ms: f64, unit_ms: f64) {
+        let edge = Self::edge_in_effect_ms(edge_ms, unit_ms);
+        self.next_edge = Some(edge_samples(sample_rate, edge));
     }
 
     /// The edge in use, in samples.
@@ -243,7 +248,7 @@ mod tests {
         let mut s = Sidetone::new(22_050, 600.0, 1.0, 5.0);
         let last = hold(&mut s, 441, true);
         // Changed while the tone sounds: this tone falls with 5 ms.
-        s.set_edge(22_050, 15.0);
+        s.set_edge(22_050, 15.0, 60.0);
         assert_eq!(s.edge_samples(), 110);
         let fall = no_step_from(&mut s, 600.0, 1.0, 100, 882, last);
         assert_eq!(fall, 110);
@@ -256,7 +261,7 @@ mod tests {
         let mut s = Sidetone::new(22_050, 600.0, 1.0, 15.0);
         hold(&mut s, 441, true);
         hold(&mut s, 50, false);
-        s.set_edge(22_050, 2.0);
+        s.set_edge(22_050, 2.0, 60.0);
         let last = hold(&mut s, 50, true);
         assert_eq!(s.edge_samples(), 331);
         no_step_from(&mut s, 600.0, 1.0, 0, 882, last);
@@ -276,6 +281,35 @@ mod tests {
         assert_eq!(Sidetone::edge_in_effect_ms(f64::NAN, 60.0), 5.0);
         assert_eq!(Sidetone::edge_in_effect_ms(15.0, f64::NAN), 15.0);
         assert_eq!(DEFAULT_EDGE_MS, crate::RenderOptions::default().edge_ms);
+    }
+
+    /// The edge `set_edge` gives the next tone, in samples at 22,050 Hz.
+    fn edge_set(edge_ms: f64, unit_ms: f64) -> u32 {
+        let mut s = Sidetone::new(22_050, 600.0, 1.0, 5.0);
+        s.set_edge(22_050, edge_ms, unit_ms);
+        s.next(true);
+        s.edge_samples()
+    }
+
+    #[test]
+    fn set_edge_keeps_the_edge_in_range_and_within_half_a_dit() {
+        // 60 words per minute, a unit of 20 ms: 40 and 15 become 10 ms.
+        assert_eq!(edge_set(40.0, 20.0), 221);
+        assert_eq!(edge_set(15.0, 20.0), 221);
+        // Below and above the range, and not a number.
+        assert_eq!(edge_set(0.0, 60.0), 44);
+        assert_eq!(edge_set(-3.0, 60.0), 44);
+        assert_eq!(edge_set(40.0, 60.0), 331);
+        assert_eq!(edge_set(f64::INFINITY, 60.0), 110);
+        assert_eq!(edge_set(f64::NAN, 60.0), 110);
+        // In range and within half a dit: as given.
+        assert_eq!(edge_set(8.0, 60.0), 176);
+        // A 10 ms edge at 60 words per minute still rises and falls
+        // without a step, in a 20 ms dit.
+        let mut s = Sidetone::new(22_050, 600.0, 1.0, 5.0);
+        s.set_edge(22_050, 15.0, 20.0);
+        let fall = no_step(&mut s, 600.0, 1.0, 441, 441);
+        assert_eq!(fall, 221);
     }
 
     #[test]
