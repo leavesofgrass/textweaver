@@ -25,10 +25,13 @@
 //!
 //! The [`Input::Straight`] contact keys by hand in every type.
 //!
-//! **Dot and dash memory** ([`KeyerOptions::memory`]): a timed contact
-//! pressed while an element sounds, in the silence after it, or in the
-//! silence after a hand-keyed tone, is remembered and its element sent
-//! later, in the order pressed, even if it was let go before then.
+//! **Dot and dash memory** ([`KeyerOptions::dit_memory`],
+//! [`KeyerOptions::dah_memory`]): a timed contact pressed while an
+//! element sounds, in the silence after it, or in the silence after a
+//! hand-keyed tone, is remembered and its element sent later, in the
+//! order pressed, even if it was let go before then. Each contact has its
+//! own switch; a contact still held is seen with its memory off. A bug
+//! times only its dit contact, so only dit memory acts on a bug.
 //!
 //! **Weighting** ([`KeyerOptions::weight`]): the share of a dit and the
 //! silence after it that is tone, in percent. 50 is standard. The speed
@@ -165,8 +168,13 @@ pub struct KeyerOptions {
     /// One unit (a dit, and the silence after each element, at a weight
     /// of 50), in milliseconds: `1200 / wpm`.
     pub unit_ms: f64,
-    /// Dot and dash memory.
-    pub memory: bool,
+    /// Dit memory: a dit tapped while a dah sounds, or in a silence, is
+    /// remembered. On by default.
+    pub dit_memory: bool,
+    /// Dah memory: a dah tapped while a dit sounds, or in a silence, is
+    /// remembered. On by default. A bug's dahs are keyed by hand, so it
+    /// does nothing on a bug.
+    pub dah_memory: bool,
     /// Weighting, in percent: the share of a dit and its silence that
     /// is tone. 50 is standard. 25 to 75.
     pub weight: u8,
@@ -177,7 +185,8 @@ impl Default for KeyerOptions {
         KeyerOptions {
             mode: KeyerMode::IambicB,
             unit_ms: 1200.0 / f64::from(crate::timing::DEFAULT_CHAR_WPM),
-            memory: true,
+            dit_memory: true,
+            dah_memory: true,
             weight: 50,
         }
     }
@@ -185,15 +194,22 @@ impl Default for KeyerOptions {
 
 impl KeyerOptions {
     /// Options for `wpm` words per minute (kept within
-    /// [`crate::MIN_WPM`] to [`MAX_KEYING_WPM`]), with memory on and a
-    /// weight of 50.
+    /// [`crate::MIN_WPM`] to [`MAX_KEYING_WPM`]), with both memories on
+    /// and the other fields at their defaults.
     pub fn at_wpm(mode: KeyerMode, wpm: u16) -> Self {
         let wpm = wpm.clamp(crate::MIN_WPM, MAX_KEYING_WPM);
         KeyerOptions {
             mode,
             unit_ms: 1200.0 / f64::from(wpm),
-            memory: true,
-            weight: 50,
+            ..KeyerOptions::default()
+        }
+    }
+
+    /// True when the memory of `e`'s contact is on.
+    fn remembers(&self, e: Element) -> bool {
+        match e {
+            Element::Dit => self.dit_memory,
+            Element::Dah => self.dah_memory,
         }
     }
 
@@ -305,15 +321,13 @@ impl Keyer {
     }
 
     /// New options, checked, from the next element on. A change of type
-    /// lets go of everything; memory turned off forgets what it held.
+    /// lets go of everything; a memory turned off forgets what it held.
     pub fn set_options(&mut self, options: KeyerOptions) {
         let options = options.checked();
         if options.mode != self.options.mode {
             self.reset(self.clock);
         }
-        if !options.memory {
-            self.memory.clear();
-        }
+        self.memory.retain(|e| options.remembers(*e));
         self.options = options;
     }
 
@@ -405,7 +419,7 @@ impl Keyer {
             self.owner = Some(e);
         }
         if let Some(p) = self.progress.as_mut() {
-            if self.options.memory && !self.memory.contains(&e) {
+            if self.options.remembers(e) && !self.memory.contains(&e) {
                 self.memory.push(e);
             }
             if self.options.mode == KeyerMode::IambicB
@@ -604,8 +618,18 @@ mod tests {
         KeyerOptions {
             mode,
             unit_ms: U,
-            memory: true,
+            dit_memory: true,
+            dah_memory: true,
             weight: 50,
+        }
+    }
+
+    /// `opts(mode)` with the dit and dah memories as given.
+    fn with_memory(mode: KeyerMode, dit_memory: bool, dah_memory: bool) -> KeyerOptions {
+        KeyerOptions {
+            dit_memory,
+            dah_memory,
+            ..opts(mode)
         }
     }
 
@@ -726,18 +750,21 @@ mod tests {
         let (code, starts) = run(IambicA, &events);
         assert_eq!(code, ".-");
         assert_eq!(starts, [0.0, 2.0]);
-        // Memory off: only the dit.
-        let mut k = Keyer::new(KeyerOptions {
-            mode: IambicA,
-            unit_ms: U,
-            memory: false,
-            weight: 50,
-        });
-        for (i, d, at) in events {
-            k.input(i, d, at * U);
+        // Memory off: only the dit. Dah memory alone is what sends the
+        // dah; dit memory alone does not.
+        for (dit_memory, dah_memory, want) in [
+            (false, false, "."),
+            (false, true, ".-"),
+            (true, false, "."),
+            (true, true, ".-"),
+        ] {
+            let mut k = Keyer::new(with_memory(IambicA, dit_memory, dah_memory));
+            assert_eq!(
+                run_with(&mut k, &events).0,
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
         }
-        k.advance(100.0 * U);
-        assert_eq!(k.take_edges().len(), 2);
     }
 
     #[test]
@@ -753,6 +780,17 @@ mod tests {
         assert_eq!(code, "-.");
         assert_eq!(starts, [0.0, 4.0]);
         assert_eq!(run(IambicB, &events).0, "-.");
+        // Dit memory is what sends the dit.
+        for (dit_memory, dah_memory, want) in
+            [(false, false, "-"), (false, true, "-"), (true, false, "-.")]
+        {
+            let mut k = Keyer::new(with_memory(IambicA, dit_memory, dah_memory));
+            assert_eq!(
+                run_with(&mut k, &events).0,
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
+        }
     }
 
     #[test]
@@ -768,6 +806,16 @@ mod tests {
         ];
         assert_eq!(run(IambicA, &events).0, "-.");
         assert_eq!(run(IambicB, &events).0, "-.");
+        for (dit_memory, dah_memory, want) in
+            [(false, false, "-"), (false, true, "-"), (true, false, "-.")]
+        {
+            let mut k = Keyer::new(with_memory(IambicB, dit_memory, dah_memory));
+            assert_eq!(
+                run_with(&mut k, &events).0,
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
+        }
     }
 
     #[test]
@@ -856,11 +904,12 @@ mod tests {
         assert_eq!(weight(60), 60);
         let o = KeyerOptions {
             mode: Bug,
-            memory: false,
+            dit_memory: false,
+            dah_memory: true,
             ..KeyerOptions::default()
         }
         .checked();
-        assert_eq!((o.mode, o.memory), (Bug, false));
+        assert_eq!((o.mode, o.dit_memory, o.dah_memory), (Bug, false, true));
     }
 
     #[test]
@@ -929,7 +978,10 @@ mod tests {
     #[test]
     fn at_wpm_gives_the_unit_and_the_defaults() {
         let o = KeyerOptions::at_wpm(IambicA, 20);
-        assert_eq!((o.unit_ms, o.weight, o.memory), (60.0, 50, true));
+        assert_eq!(
+            (o.unit_ms, o.weight, o.dit_memory, o.dah_memory),
+            (60.0, 50, true, true)
+        );
         assert_eq!(KeyerOptions::at_wpm(IambicA, 60).unit_ms, 20.0);
         assert_eq!(KeyerOptions::at_wpm(IambicA, 200).unit_ms, 20.0);
         assert_eq!(KeyerOptions::at_wpm(IambicA, 1).unit_ms, 240.0);
@@ -1069,17 +1121,23 @@ mod tests {
         assert!(!k.tone());
         k.input(Dit, true, 103.0 * U);
         assert!(k.tone());
-        // Memory turned off forgets what it held.
-        let mut k = keyer(IambicA);
-        k.input(Dit, true, 0.0);
-        k.input(Dah, true, 0.2 * U);
-        k.input(Dah, false, 0.3 * U);
-        k.input(Dit, false, 0.4 * U);
-        k.set_options(KeyerOptions {
-            memory: false,
-            ..opts(IambicA)
-        });
-        assert_eq!(tones_of(&mut k, &[]).len(), 1);
+        // Memory turned off forgets what it held: both off, or dah memory
+        // alone, forgets the dah; dit memory off alone keeps it.
+        for (dit_memory, dah_memory, want) in
+            [(false, false, 1), (true, false, 1), (false, true, 2)]
+        {
+            let mut k = keyer(IambicA);
+            k.input(Dit, true, 0.0);
+            k.input(Dah, true, 0.2 * U);
+            k.input(Dah, false, 0.3 * U);
+            k.input(Dit, false, 0.4 * U);
+            k.set_options(with_memory(IambicA, dit_memory, dah_memory));
+            assert_eq!(
+                tones_of(&mut k, &[]).len(),
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
+        }
     }
 
     #[test]
@@ -1237,11 +1295,16 @@ mod tests {
             (Dah, false, 0.6),
         ];
         assert_eq!(run(SingleLever, &events).0, ".-");
-        let mut k = Keyer::new(KeyerOptions {
-            memory: false,
-            ..opts(SingleLever)
-        });
-        assert_eq!(run_with(&mut k, &events).0, ".");
+        for (dit_memory, dah_memory, want) in
+            [(false, false, "."), (true, false, "."), (false, true, ".-")]
+        {
+            let mut k = Keyer::new(with_memory(SingleLever, dit_memory, dah_memory));
+            assert_eq!(
+                run_with(&mut k, &events).0,
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
+        }
     }
 
     #[test]
@@ -1317,6 +1380,33 @@ mod tests {
     }
 
     #[test]
+    fn a_bug_uses_dit_memory_only() {
+        let events = [
+            (Dit, true, 0.0),
+            (Dit, false, 0.2),
+            (Dit, true, 0.5),
+            (Dit, false, 0.7),
+            (Dah, true, 0.8),
+            (Dah, false, 0.9),
+        ];
+        // Dah memory does nothing on a bug: the dah tap is lost either
+        // way, and the remembered dit comes from dit memory alone.
+        for (dit_memory, dah_memory, want) in [
+            (true, true, vec![(0.0, 1.0), (2.0, 3.0)]),
+            (true, false, vec![(0.0, 1.0), (2.0, 3.0)]),
+            (false, true, vec![(0.0, 1.0)]),
+            (false, false, vec![(0.0, 1.0)]),
+        ] {
+            let mut k = Keyer::new(with_memory(Bug, dit_memory, dah_memory));
+            assert_eq!(
+                tones_of(&mut k, &events),
+                want,
+                "dit memory {dit_memory}, dah memory {dah_memory}"
+            );
+        }
+    }
+
+    #[test]
     fn a_paddle_wins_over_a_straight_contact_at_a_decision() {
         let tones = tones_of(
             &mut keyer(IambicB),
@@ -1363,12 +1453,19 @@ mod tests {
     #[test]
     fn memory_off_still_sees_a_held_contact() {
         for mode in [IambicA, IambicB, Ultimatic, SingleLever, Bug] {
-            let mut k = Keyer::new(KeyerOptions {
-                memory: false,
-                ..opts(mode)
-            });
-            let tones = tones_of(&mut k, &[(Dit, true, 0.0), (Dit, false, 2.5)]);
-            assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0)], "{mode:?}");
+            for (dit_memory, dah_memory) in [(false, false), (false, true), (true, false)] {
+                let mut k = Keyer::new(with_memory(mode, dit_memory, dah_memory));
+                let tones = tones_of(&mut k, &[(Dit, true, 0.0), (Dit, false, 2.5)]);
+                assert_eq!(tones, [(0.0, 1.0), (2.0, 3.0)], "{mode:?}");
+                let mut k = Keyer::new(with_memory(mode, dit_memory, dah_memory));
+                let tones = tones_of(&mut k, &[(Dah, true, 0.0), (Dah, false, 4.5)]);
+                let want = if mode == Bug {
+                    vec![(0.0, 4.5)]
+                } else {
+                    vec![(0.0, 3.0), (4.0, 7.0)]
+                };
+                assert_eq!(tones, want, "{mode:?}");
+            }
         }
     }
 
