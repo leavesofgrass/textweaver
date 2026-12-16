@@ -42,7 +42,7 @@ use ureq::unversioned::transport::{
 
 pub(super) use ureq::http::Uri;
 
-use super::address::{is_private_host, is_private_ip};
+use super::address::{is_private_host, is_private_ip, is_unusable_ip};
 use super::failure::Reason;
 use super::{Address, Cancel};
 
@@ -493,6 +493,16 @@ impl Resolver for CheckedResolver {
             Lookup::Resolve => DefaultResolver::default().resolve(uri, config, timeout)?,
             Lookup::Refused => return Err(ureq::Error::HostNotFound),
         };
+        // An answer no server lives at (0.0.0.0, as a blocking resolver
+        // gives, or a multicast address) is never connected to.
+        let mut usable = self.empty();
+        for a in addrs.iter().filter(|a| !is_unusable_ip(a.ip())) {
+            usable.push(*a);
+        }
+        if usable.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        let addrs = usable;
         let private = if self.hooks.is_public(&host) {
             false
         } else {

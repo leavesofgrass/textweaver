@@ -26,13 +26,16 @@
 //!   `localhost`, or the reader said yes for it) and the request goes to
 //!   its own origin (scheme, host and port) without having left it. Any
 //!   other request that reaches a private network, by its host or by
-//!   what the host resolves to, is [`Failure::PrivateAddress`]: the
-//!   server's own name when it is not a home server, another port, a
-//!   link or redirect from a public catalog, or from a home catalog to
-//!   another home address, until the reader says yes for this catalog
-//!   ([`Client::allow_private_links`]). Nothing is learned from a lookup,
-//!   and an answer that changes between two requests is checked again
-//!   each time.
+//!   what the host resolves to, is [`Failure::PrivateAddress`], which
+//!   says whether it was the server's own request. The server's own
+//!   (not a home server) waits for "Is this server on your own
+//!   network?" ([`Client::allow_home_server`]); any other (another port,
+//!   a link or redirect from a public catalog, or from a home catalog to
+//!   another home address) waits for "Follow a link into your own
+//!   network?" ([`Client::allow_private_links`]). The two answers are
+//!   separate: neither covers the other's requests. Nothing is learned
+//!   from a lookup, and an answer that changes between two requests is
+//!   checked again each time.
 //! - **Sign-in** (B2, R4): nothing is sent until the server asks (or,
 //!   for the position sync server's `sync_basic`, when the entry says
 //!   so), and only to the server's own origin. Over HTTPS Basic is
@@ -88,7 +91,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-pub use address::{Address, AddressError, Origin, home_as_written, is_private_host, is_private_ip};
+pub use address::{
+    Address, AddressError, Origin, home_as_written, is_private_host, is_private_ip, is_unusable_ip,
+};
 pub use auth::{Credentials, Secret, SignInKind};
 pub use failure::{Failure, Reason};
 
@@ -561,7 +566,8 @@ pub struct ServerConfig {
     /// The server is on the home network (B4): true when the address as
     /// the reader wrote it is a private address or `localhost`
     /// ([`home_as_written`], which [`ServerConfig::new`] uses), or after
-    /// the reader's yes to the home-network question for this server.
+    /// the reader's yes to the home-network question for this server
+    /// ([`Client::allow_home_server`] holds it for a running client).
     /// The app saves it. Only with it set may the server's own origin
     /// (scheme, host and port) be reached on a private address without a
     /// question; another port or another home host still asks. Without
@@ -624,8 +630,12 @@ impl ServerConfig {
 struct Session {
     credentials: Option<Credentials>,
     plain_http_allowed: bool,
+    /// The server is on the home network ([`ServerConfig::home`], or
+    /// [`Client::allow_home_server`]): its own origin only.
+    home: bool,
     /// The reader said yes to following links from this catalog into the
-    /// home network (B4); held until textweaver closes.
+    /// home network (B4); held until textweaver closes. Never covers the
+    /// server's own requests.
     private_links_allowed: bool,
     /// The reader said yes to an `http` link from this `https` catalog
     /// (R4); held until textweaver closes.
@@ -646,8 +656,6 @@ struct Session {
 pub struct Client {
     id: String,
     server: Address,
-    /// The server is on the home network ([`ServerConfig::home`]).
-    home: bool,
     /// The key or possible keys in the server's address (R2), decoded and
     /// lower-cased; empty when there is none to look for.
     keys: Vec<Secret>,
@@ -694,7 +702,6 @@ impl Client {
         };
         Ok(Client {
             id: config.id,
-            home: config.home,
             keys,
             basic_first: config.basic_first,
             gap: config.gap,
@@ -703,6 +710,7 @@ impl Client {
             session: Mutex::new(Session {
                 credentials: config.credentials,
                 plain_http_allowed: config.plain_http_allowed,
+                home: config.home,
                 digest_used: config.digest_used,
                 ..Session::default()
             }),
@@ -746,10 +754,23 @@ impl Client {
         self.session().plain_http_allowed = true;
     }
 
-    /// The reader said yes to following links from this catalog into the
-    /// home network (B4). Held until textweaver closes.
+    /// The reader said yes to "Follow a link into your own network?" for
+    /// this catalog (B4, R12): the answer to [`Failure::PrivateAddress`]
+    /// with `own_server` false. Held until textweaver closes. It never
+    /// lets the server's own requests reach a private address, and it is
+    /// never the answer when `own_server` is true.
     pub fn allow_private_links(&self) {
         self.session().private_links_allowed = true;
+    }
+
+    /// The reader said yes to "Is this server on your own network?": the
+    /// answer to [`Failure::PrivateAddress`] with `own_server` true. From
+    /// now on the server's own origin may be on a private address; the
+    /// app also saves [`ServerConfig::home`]. It never allows links or
+    /// redirects anywhere else, and it is never the answer when
+    /// `own_server` is false.
+    pub fn allow_home_server(&self) {
+        self.session().home = true;
     }
 
     /// The reader said yes to an `http` link from this `https` catalog
@@ -1043,7 +1064,12 @@ impl Client {
             // B4: the home network only for a home server's own origin,
             // reached without leaving it, or after the reader's yes for
             // this catalog's links.
-            let private_allowed = (self.home && own) || self.session().private_links_allowed;
+            // The two answers stay apart: the server's yes covers only its
+            // own requests, the links' yes only the others.
+            let private_allowed = {
+                let s = self.session();
+                if own { s.home } else { s.private_links_allowed }
+            };
             let wire = Wire {
                 method,
                 address: &address,
@@ -1059,7 +1085,12 @@ impl Client {
             };
             let reply = match net::send(wire) {
                 Ok(r) => r,
-                Err(WireError::Private(host)) => return Err(Failure::PrivateAddress { host }),
+                Err(WireError::Private(host)) => {
+                    return Err(Failure::PrivateAddress {
+                        host,
+                        own_server: own,
+                    });
+                }
                 Err(WireError::Failed(r)) => return Err(request.read_failure(r)),
             };
             match reply.status {

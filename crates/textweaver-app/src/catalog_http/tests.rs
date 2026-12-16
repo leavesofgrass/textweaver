@@ -690,7 +690,7 @@ fn a_public_catalog_never_leads_into_the_home_network_unasked() {
     ] {
         assert_eq!(
             c.get(&at(path)).unwrap_err(),
-            Failure::PrivateAddress { host: host.into() },
+            private(host, false),
             "{path}"
         );
     }
@@ -718,9 +718,7 @@ fn a_home_server_asks_before_another_port_of_its_own_address() {
     let c = client_of(&first, "/opds");
     assert_eq!(
         c.get(&page(&c, "/opds")).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "127.0.0.1".into()
-        }
+        private("127.0.0.1", false)
     );
     assert!(second.seen().is_empty());
     c.allow_private_links();
@@ -751,12 +749,7 @@ fn a_chain_that_leaves_the_origin_does_not_regain_sign_in_or_home() {
     );
     let r = page(&c, "/start").secret_header("x-auth-key", Secret::new("made-up-sync-key"));
     // The hop back is not the home server's own request any more.
-    assert_eq!(
-        c.get(&r).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "127.0.0.1".into()
-        }
-    );
+    assert_eq!(c.get(&r).unwrap_err(), private("127.0.0.1", false));
     assert_eq!(home.seen().len(), 1);
     // After the reader's yes it is followed, with no sign-in and no
     // secret header.
@@ -1273,19 +1266,60 @@ fn a_saved_name_that_resolves_home_is_refused_unless_the_server_is_home() {
     let shelf = StandIn::start(|_, _| ok("<feed/>"));
     let router = StandIn::start(|_, _| ok("router page"));
     let c = named_client("shelf.example", &shelf, &[("router.example", &router)], &[]);
-    for (host, at) in [
-        ("shelf.example", &shelf),
-        ("shelf.example", &router),
-        ("router.example", &router),
-        ("127.0.0.1", &router),
+    for (host, at, own) in [
+        ("shelf.example", &shelf, true),
+        ("shelf.example", &router, false),
+        ("router.example", &router, false),
+        ("127.0.0.1", &router, false),
     ] {
         assert_eq!(
             c.get(&page_at(host, at, "/cgi-bin/config")).unwrap_err(),
-            Failure::PrivateAddress { host: host.into() },
+            private(host, own),
             "{host}"
         );
     }
+    // The links' yes never answers the server's own question.
+    c.allow_private_links();
+    assert_eq!(
+        c.get(&page_at("shelf.example", &shelf, "/opds"))
+            .unwrap_err(),
+        private("shelf.example", true)
+    );
     assert!(shelf.seen().is_empty() && router.seen().is_empty());
+}
+
+#[test]
+fn the_servers_yes_never_allows_links() {
+    let shelf = StandIn::start(|_, _| ok("<feed/>"));
+    let router = StandIn::start(|_, _| ok("router page"));
+    let c = named_client("shelf.example", &shelf, &[("router.example", &router)], &[]);
+    let own = page_at("shelf.example", &shelf, "/opds");
+    assert_eq!(c.get(&own).unwrap_err(), private("shelf.example", true));
+    c.allow_home_server();
+    assert_eq!(c.get(&own).unwrap().status, 200);
+    for host in ["router.example", "127.0.0.1"] {
+        assert_eq!(
+            c.get(&page_at(host, &router, "/x")).unwrap_err(),
+            private(host, false),
+            "{host}"
+        );
+    }
+    assert!(router.seen().is_empty());
+    c.allow_private_links();
+    assert_eq!(
+        c.get(&page_at("router.example", &router, "/x"))
+            .unwrap()
+            .body,
+        b"router page"
+    );
+}
+
+/// The B4 failure for `host`, the server's own request or not.
+fn private(host: &str, own_server: bool) -> Failure {
+    Failure::PrivateAddress {
+        host: host.into(),
+        own_server,
+    }
 }
 
 #[test]
@@ -1311,7 +1345,7 @@ fn a_home_server_reaches_only_its_own_origin_unasked() {
         assert_eq!(
             c.get(&page_at(host, &router, "/cgi-bin/config"))
                 .unwrap_err(),
-            Failure::PrivateAddress { host: host.into() },
+            private(host, false),
             "{host}"
         );
     }
@@ -1326,12 +1360,7 @@ fn the_saved_names_answer_is_checked_again_on_every_call() {
     let own = page_at("shelf.example", &shelf, "/opds");
     assert_eq!(c.get(&own).unwrap().status, 200);
     c.public_hosts().lock().unwrap().clear();
-    assert_eq!(
-        c.get(&own).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "shelf.example".into()
-        }
-    );
+    assert_eq!(c.get(&own).unwrap_err(), private("shelf.example", true));
     assert_eq!(shelf.seen().len(), 1);
 }
 
@@ -1375,20 +1404,13 @@ fn a_home_catalog_asks_before_another_home_address() {
     assert_eq!(c.get(&page(&c, "/opds")).unwrap().status, 200);
     assert_eq!(
         c.get(&page(&c, "/to-nas")).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "nas.example".into()
-        }
+        private("nas.example", false)
     );
     let link = Request::page(
         Address::parse(&format!("http://localhost:{}/opds", home.port())).unwrap(),
         false,
     );
-    assert_eq!(
-        c.get(&link).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "localhost".into()
-        }
-    );
+    assert_eq!(c.get(&link).unwrap_err(), private("localhost", false));
     assert!(nas.seen().is_empty() && home.seen().is_empty());
     c.allow_private_links();
     assert_eq!(c.get(&page(&c, "/to-nas")).unwrap().body, b"nas");
@@ -1424,9 +1446,7 @@ fn a_public_hop_of_a_redirect_never_leads_home_unasked() {
     );
     assert_eq!(
         c.get(&page(&c, "/opds")).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "nas.example".into()
-        }
+        private("nas.example", false)
     );
     assert_eq!(cdn.seen().len(), 1);
     assert!(nas.seen().is_empty());
@@ -1449,12 +1469,7 @@ fn an_answer_that_turns_private_between_two_calls_is_checked_again() {
         .lock()
         .unwrap()
         .retain(|h| h != "cdn.example");
-    assert_eq!(
-        c.get(&link).unwrap_err(),
-        Failure::PrivateAddress {
-            host: "cdn.example".into()
-        }
-    );
+    assert_eq!(c.get(&link).unwrap_err(), private("cdn.example", false));
     assert_eq!(cdn.seen().len(), 1);
 }
 
@@ -1609,6 +1624,64 @@ fn a_key_in_the_middle_of_the_path_or_in_a_query_is_found() {
         );
     }
     assert!(cdn.seen().is_empty() && s.seen().is_empty());
+}
+
+#[test]
+fn an_unmarked_query_key_is_found_in_every_form() {
+    let s = StandIn::start(|_, _| ok("book"));
+    let p = s.port();
+    let cdn = StandIn::start(|_, _| ok("cover"));
+    let q = cdn.port();
+    // A key holding a plus sign.
+    let c = keyed_client(
+        format!("https://kavita.example:{p}/opds?apikey=Ab+cd9Ef0"),
+        &s,
+        &cdn,
+        None,
+    );
+    let link = |t: String| Request::book(Address::parse(&t).unwrap(), 1000);
+    assert_eq!(
+        c.open(
+            &link(format!("https://cdn.example:{q}/b.epub?apikey=Ab+cd9Ef0")),
+            None
+        )
+        .unwrap_err(),
+        Failure::KeyElsewhere
+    );
+    // A bare query: its own host over http asks the key's question (B3),
+    // not only the plain link's (R4).
+    let c = keyed_client(
+        format!("https://kavita.example:{p}/catalogue/opds?0f3c9a77abcdef"),
+        &s,
+        &cdn,
+        None,
+    );
+    assert_eq!(
+        c.open(
+            &link(format!(
+                "http://kavita.example:{p}/catalogue/dl?0f3c9a77abcdef"
+            )),
+            None
+        )
+        .unwrap_err(),
+        Failure::PlainHttpNotAllowed
+    );
+    // A key percent-encoded in the saved address, plain in the link.
+    let c = keyed_client(
+        format!("https://kavita.example:{p}/opds?k=made%2Dup%2Dkey99"),
+        &s,
+        &cdn,
+        None,
+    );
+    assert_eq!(
+        c.open(
+            &link(format!("https://cdn.example:{q}/made-up-key99")),
+            None
+        )
+        .unwrap_err(),
+        Failure::KeyElsewhere
+    );
+    assert!(s.seen().is_empty() && cdn.seen().is_empty());
 }
 
 #[test]

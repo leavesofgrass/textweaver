@@ -92,6 +92,16 @@ impl Address {
         if url.host_str().is_none_or(|h| h.is_empty() || h == "[]") {
             return Err(AddressError::Host);
         }
+        // No catalog lives at an unspecified, broadcast or multicast
+        // address, and 0.0.0.0 can reach the computer itself.
+        let literal = match url.host() {
+            Some(url::Host::Ipv4(v4)) => Some(IpAddr::V4(v4)),
+            Some(url::Host::Ipv6(v6)) => Some(IpAddr::V6(v6)),
+            _ => None,
+        };
+        if literal.is_some_and(is_unusable_ip) {
+            return Err(AddressError::Host);
+        }
         url.set_fragment(None);
         if url.as_str().len() > MAX_ADDRESS {
             return Err(AddressError::Characters);
@@ -140,21 +150,30 @@ impl Address {
         self.uri.path_and_query().map_or("/", |p| p.as_str())
     }
 
-    /// Every part of the address that may hold a key: each path segment
-    /// after the host (as written, percent escapes kept) and each query
-    /// value (decoded). Empty parts are left out.
+    /// Every part of the address that may hold a key, as written (all
+    /// decoding is left to the caller, so a `+` stays a `+`): each path
+    /// segment after the host; each query part's name and value (a part
+    /// with no `=` is taken whole); and the whole query. Empty parts are
+    /// left out.
     pub(super) fn key_candidates(&self) -> Vec<String> {
         let mut parts: Vec<String> = self
             .url
             .path_segments()
             .map(|s| s.filter(|p| !p.is_empty()).map(str::to_owned).collect())
             .unwrap_or_default();
-        parts.extend(
-            self.url
-                .query_pairs()
-                .map(|(_, v)| v.into_owned())
-                .filter(|v| !v.is_empty()),
-        );
+        if let Some(query) = self.url.query() {
+            for part in query.split('&') {
+                match part.split_once('=') {
+                    Some((name, value)) => {
+                        parts.push(name.to_owned());
+                        parts.push(value.to_owned());
+                    }
+                    None => parts.push(part.to_owned()),
+                }
+            }
+            parts.push(query.to_owned());
+        }
+        parts.retain(|p| !p.is_empty());
         parts
     }
 
@@ -256,6 +275,21 @@ pub fn is_private_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// True for an address no server lives at: unspecified (0.0.0.0, `::`),
+/// broadcast, or multicast, also inside an IPv4-mapped IPv6 address.
+/// Never a server address, written or looked up.
+pub fn is_unusable_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || v4.octets()[0] == 0
+        }
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => is_unusable_ip(IpAddr::V4(v4)),
+            None => v6.is_unspecified() || v6.is_multicast(),
+        },
+    }
+}
+
 fn embedded_v4(high: u16, low: u16) -> Ipv4Addr {
     let [a, b] = high.to_be_bytes();
     let [c, d] = low.to_be_bytes();
@@ -284,7 +318,8 @@ pub fn is_private_host(host: &str) -> bool {
 /// [`ServerConfig::home`](super::ServerConfig::home) for it only after
 /// the reader's yes to the home-network question for this server.
 pub fn home_as_written(address: &Address) -> bool {
-    is_private_host(&address.host())
+    let host = address.host();
+    !host.parse::<IpAddr>().is_ok_and(is_unusable_ip) && is_private_host(&host)
 }
 
 #[cfg(test)]
@@ -532,7 +567,46 @@ mod tests {
             .unwrap();
         assert_eq!(
             a.key_candidates(),
-            ["api", "abc%20def", "opds", "v1", "z/y"]
+            [
+                "api",
+                "abc%20def",
+                "opds",
+                "k",
+                "v1",
+                "apiKey",
+                "z%2Fy",
+                "e",
+                "k=v1&apiKey=z%2Fy&e="
+            ]
         );
+        // A plus stays a plus, and a bare query is taken whole.
+        let plus = Address::parse("https://srv.example/opds?apikey=Ab+cd9Ef0").unwrap();
+        assert!(plus.key_candidates().contains(&"Ab+cd9Ef0".to_string()));
+        let bare = Address::parse("https://srv.example/catalogue/opds?0f3c9a77abcdef").unwrap();
+        assert!(
+            bare.key_candidates()
+                .contains(&"0f3c9a77abcdef".to_string())
+        );
+    }
+
+    #[test]
+    fn addresses_no_server_lives_at_are_refused_and_never_home() {
+        for bad in [
+            "http://0.0.0.0/opds",
+            "http://0.1.2.3/opds",
+            "http://[::]/opds",
+            "http://[::ffff:0.0.0.0]/opds",
+            "http://255.255.255.255/opds",
+            "http://224.0.0.1/opds",
+            "http://[ff02::1]/opds",
+        ] {
+            assert_eq!(Address::parse(bad), Err(AddressError::Host), "{bad}");
+        }
+        let a = Address::parse("http://192.168.1.20/opds").unwrap();
+        assert_eq!(a.join("http://0.0.0.0:8080/x"), Err(AddressError::Host));
+        for ip in ["0.0.0.0", "::", "224.0.0.1"] {
+            assert!(is_unusable_ip(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(!is_unusable_ip("127.0.0.1".parse().unwrap()));
     }
 }

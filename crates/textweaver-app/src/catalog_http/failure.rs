@@ -99,13 +99,26 @@ pub enum Failure {
     PlainLinkNotAllowed,
     /// A redirect from `https` to `http`, refused (B2).
     RedirectToPlain,
-    /// A request would reach a computer on the reader's own network that
-    /// the saved server is not (B4, R4): a link or redirect from a public
-    /// catalog, or from a home catalog to another home address. `host`
-    /// is the host name to name in the question. Nothing was sent to it.
+    /// A request would reach a private address on the reader's own
+    /// network without a yes (B4, R4). Nothing was sent to it. There are
+    /// two questions, with two separate answers, and a caller must never
+    /// answer both with one switch:
+    ///
+    /// - `own_server` true: the saved server itself (its own origin, the
+    ///   chain not yet gone elsewhere) is on a private address, and it is
+    ///   not a home server. Ask "Is this server on your own network?";
+    ///   a yes is [`Client::allow_home_server`](super::Client::allow_home_server)
+    ///   and a saved [`ServerConfig::home`](super::ServerConfig::home).
+    ///   Never [`Client::allow_private_links`](super::Client::allow_private_links).
+    /// - `own_server` false: a link or redirect points into the home
+    ///   network (another host, port or scheme, or a chain that left the
+    ///   server's origin). Ask "Follow a link into your own network?"; a
+    ///   yes is `allow_private_links`.
     PrivateAddress {
         /// The host, to name in the question.
         host: String,
+        /// True when the refused request was the saved server's own.
+        own_server: bool,
     },
     /// Another host than the server's asks for a sign-in (B2): its own,
     /// which textweaver does not send.
