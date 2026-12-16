@@ -48,7 +48,7 @@ use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
 use textweaver_speech::Caps;
-use textweaver_store::{CwKeyer, CwKeys, CwPatience, Settings};
+use textweaver_store::{CwKeyer, CwKeys, CwOrSame, CwPatience, Settings};
 
 use crate::app::App;
 use crate::command::Effect;
@@ -531,9 +531,9 @@ fn keyer_mode(keyer: CwKeyer) -> KeyerMode {
 /// Checked.
 pub(crate) fn keyer_options(settings: &Settings) -> KeyerOptions {
     let cw = &settings.speech.cw;
-    // The keying speed: with `cw.keying_follows` on, the character speed
-    // `cw.wpm`; off, `cw.keying_wpm` (`CwSettings::keying_speed`, the
-    // one place the rule is written).
+    // The keying speed: `cw.keying_wpm`, or the character speed `cw.wpm`
+    // when it is "same" (`CwSettings::keying_speed`, the one place the
+    // rule is written).
     let wpm = cw.keying_speed();
     KeyerOptions {
         mode: keyer_mode(cw.keyer),
@@ -597,15 +597,10 @@ fn plain_name(id: &str) -> String {
     }
 }
 
-/// The sidetone's level in percent: the CW level while it follows it,
-/// else its own (D8). Reading in Morse code always uses the CW level.
+/// The sidetone's level in percent: the CW level when it is "same", else
+/// its own (D8). Reading in Morse code always uses the CW level.
 pub(crate) fn sidetone_level(settings: &Settings) -> u8 {
-    let cw = &settings.speech.cw;
-    if cw.sidetone_level_follows {
-        cw.volume
-    } else {
-        cw.sidetone_level
-    }
+    settings.speech.cw.sidetone_level()
 }
 
 /// The decoder's patience for a setting.
@@ -768,12 +763,13 @@ impl App {
         let hand_wpm = k.hand_wpm;
         drop(k);
         // The speed taken from the hand is saved as the keying speed now,
-        // not at every change (D10).
+        // not at every change (D10). A keying speed of "same as character
+        // speed" stays so: the hand starts from the character speed again.
         if let Some(wpm) = hand_wpm
             && self.settings.speech.cw.keying_speed_from_hand
-            && self.settings.speech.cw.keying_wpm != wpm
+            && matches!(self.settings.speech.cw.keying_wpm, CwOrSame::Own(n) if n != wpm)
         {
-            self.settings.speech.cw.keying_wpm = wpm;
+            self.settings.speech.cw.keying_wpm = CwOrSame::Own(wpm);
             self.settings_dirty = true;
             self.cw_profile_save("speech.cw.keying_wpm");
         }
@@ -998,10 +994,11 @@ impl App {
 
     /// The commands "CW keying slower" and "CW keying faster": the keying
     /// speed by one word per minute, within 5 to 60, whether keying is on
-    /// or not. Following the character speed, the first press stops
-    /// following and starts from the character speed; the listening speed
-    /// is not touched. A running keyer takes the speed at its next element
-    /// (crate::settings_schema's settings_changed sends the options).
+    /// or not. From "same as character speed", the first press starts
+    /// from the character speed in effect and leaves "same"; the listening
+    /// speed is not touched. A running keyer takes the speed at its next
+    /// element (crate::settings_schema's settings_changed sends the
+    /// options).
     pub(crate) fn cw_keying_speed_step(&mut self, faster: bool) -> Vec<Effect> {
         use textweaver_store::{CW_KEYING_STEP, CW_MAX_KEYING_WPM, CW_MIN_WPM};
         let now = self.settings.speech.cw.keying_speed();
@@ -1010,18 +1007,10 @@ impl App {
         } else {
             now.saturating_sub(CW_KEYING_STEP).max(CW_MIN_WPM)
         };
-        let mut failed = None;
-        if self.settings.speech.cw.keying_follows {
-            failed = self
-                .set_setting("speech.cw.keying_follows", serde_json::Value::Bool(false))
-                .err();
-        }
-        if failed.is_none() && next != self.settings.speech.cw.keying_wpm {
-            failed = self
-                .set_setting("speech.cw.keying_wpm", serde_json::Value::from(next))
-                .err();
-        }
-        if let Some(why) = failed {
+        if self.settings.speech.cw.keying_wpm != CwOrSame::Own(next)
+            && let Err(why) =
+                self.set_setting("speech.cw.keying_wpm", serde_json::Value::from(next))
+        {
             self.error(&why);
             return vec![Effect::Redraw];
         }
@@ -1648,7 +1637,7 @@ mod tests {
         assert!(o.dit_memory && o.dah_memory);
         assert_eq!(o.weight, 50);
         s.speech.cw.keyer = CwKeyer::Straight;
-        s.speech.cw.keying_follows = true;
+        s.speech.cw.keying_wpm = CwOrSame::Same;
         s.speech.cw.wpm = 30;
         let o = keyer_options(&s);
         assert_eq!(o.mode, KeyerMode::Straight);
@@ -1668,8 +1657,7 @@ mod tests {
             assert_eq!(keyer_options(&s).mode, mode);
         }
         // The keying speed of its own, the memory and the weight.
-        s.speech.cw.keying_follows = false;
-        s.speech.cw.keying_wpm = 60;
+        s.speech.cw.keying_wpm = CwOrSame::Own(60);
         use textweaver_store::CwMemory;
         s.speech.cw.keyer_memory = CwMemory::Off;
         s.speech.cw.keyer_weight = 60;
@@ -1685,7 +1673,7 @@ mod tests {
         let o = keyer_options(&s);
         assert!(!o.dit_memory && o.dah_memory);
         // A speed of 0 cannot reach the keyer as an endless unit.
-        s.speech.cw.keying_wpm = 0;
+        s.speech.cw.keying_wpm = CwOrSame::Own(0);
         assert!(keyer_options(&s).unit_ms.is_finite());
     }
 

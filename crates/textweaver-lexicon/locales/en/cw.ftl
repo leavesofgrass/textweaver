@@ -128,8 +128,7 @@ cw-keying-speed-fastest = Keying speed { $wpm }, the fastest.
 # Said at the first paddle press after the speed moved to the straight key's.
 cw-keying-speed-from-hand = Keying speed { $wpm }, from your hand.
 ## Said after a keying setting changes. $units is a number of dits.
-cw-sidetone-level-own = No longer follows CW volume.
-cw-keying-follows-unused = Not used: the paddle speed follows your straight key.
+cw-keying-same-from-hand = Straight key then sets paddle speed.
 cw-word-gap-in-effect = Word gap in effect: { $units }.
 # A value cut to half a dit at the keying speed.
 cw-in-effect-ms = In effect: { $ms } milliseconds.

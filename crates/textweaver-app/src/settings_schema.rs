@@ -45,7 +45,7 @@ use textweaver_store::{
 };
 // Keying comfort (beta 7, wave 4).
 use textweaver_store::{
-    CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_LETTER_GAP_RANGE, CW_REPEAT_PAUSE_MS,
+    CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_LETTER_GAP_RANGE, CW_REPEAT_PAUSE_MS, CW_SAME,
     CW_SIDETONE_EDGE_MS,
 };
 
@@ -259,8 +259,6 @@ const fn number(
 
 /// A [`number`] with a named first step before its smallest value:
 /// `first` is the stored value and its English label.
-// The keying rows use it in the next commit of beta 7's wave 4.
-#[allow(dead_code)]
 const fn number_or(
     path: &'static str,
     label: &'static str,
@@ -683,22 +681,18 @@ pub const INFO: &[Info] = &[
             ("straight", "straight key"),
         ],
     ),
-    toggle(
-        "speech.cw.keying_follows",
-        "CW keying follows character speed",
-        "On, the keyer's dits and dahs run at CW character speed. Off, they run at CW keying speed, so you can key at one speed and listen at another. To key at the listening speed again, turn this on.",
-    ),
-    number(
+    number_or(
         "speech.cw.keying_wpm",
         "CW keying speed",
-        "The speed of the keyer's dits and dahs when keying Morse code. The decoder expects it at first. Used only when CW keying follows character speed is off.",
+        "The speed of the keyer's dits and dahs when keying Morse code. The decoder expects it at first. Its first step, same as character speed, keys at CW character speed, so you key at the speed you listen at; a number lets you key at one speed and listen at another.",
         (CW_MIN_WPM as f64, CW_MAX_KEYING_WPM as f64, 1.0),
         "words per minute",
+        (CW_SAME, "same as character speed"),
     ),
     toggle(
         "speech.cw.keying_speed_from_hand",
         "CW paddle speed follows my straight key",
-        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. While it is on, CW keying follows character speed is not used. The speed is saved when keying turns off.",
+        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. A number of its own for CW keying speed is where it starts, and the speed is saved there when keying turns off; same as character speed starts from CW character speed each time.",
     ),
     number(
         "speech.cw.keyer_dah",
@@ -794,17 +788,13 @@ pub const INFO: &[Info] = &[
         "CW sidetone low delay",
         "Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on.",
     ),
-    toggle(
-        "speech.cw.sidetone_level_follows",
-        "CW sidetone level follows CW volume",
-        "On, the sidetone is as loud as CW volume. Off, it uses CW sidetone level, and reading in Morse code keeps CW volume. Setting CW sidetone level turns this off.",
-    ),
-    number(
+    number_or(
         "speech.cw.sidetone_level",
         "CW sidetone level",
-        "How loud the tone heard while keying is, apart from CW volume. Setting it turns CW sidetone level follows CW volume off. A change is heard at the next tone.",
+        "How loud the tone heard while keying is. Its first step, same as CW tone level, is as loud as Morse code being read; a number sets the sidetone apart, and reading keeps CW tone level. A change is heard at the next tone.",
         (0.0, 100.0, 5.0),
         "percent",
+        (CW_SAME, "same as CW tone level"),
     ),
     number(
         "speech.cw.sidetone_edge_ms",
@@ -3287,10 +3277,6 @@ fn tenths(x: f64) -> String {
     format!("{}", (x * 10.0).round() / 10.0)
 }
 
-/// The sidetone's own level, and its switch to follow the CW volume.
-const SIDETONE_LEVEL: &str = "speech.cw.sidetone_level";
-const SIDETONE_LEVEL_FOLLOWS: &str = "speech.cw.sidetone_level_follows";
-
 /// The own-key settings, whose names are checked when they change.
 const OWN_KEYS: [&str; 3] = [
     "speech.cw.keys_dit",
@@ -3669,14 +3655,6 @@ impl App {
             };
         let mut tree = json(&self.settings);
         set(&mut tree, path, value);
-        // Setting the sidetone's own level stops it following the CW
-        // volume, here, where every way of setting a value passes (beta 7,
-        // wave 4, D8 and K8): the screen, a search and JSON-RPC.
-        let stopped_following =
-            path == SIDETONE_LEVEL && self.settings.speech.cw.sidetone_level_follows;
-        if stopped_following {
-            set(&mut tree, SIDETONE_LEVEL_FOLLOWS, Value::Bool(false));
-        }
         let mut new: Settings = serde_json::from_value(Value::Object(tree)).map_err(|e| {
             self.msg_args(
                 "settings-cannot-be",
@@ -3723,10 +3701,6 @@ impl App {
                 said.push_str(&note);
             }
         }
-        if stopped_following {
-            said.push(' ');
-            said.push_str(&c.tr("cw-sidetone-level-own"));
-        }
         // An edge or a filter cut to half a dit at the keying speed says
         // the value in effect (D2, D7, K4).
         let cut = match path {
@@ -3746,11 +3720,14 @@ impl App {
             said.push(' ');
             said.push_str(&c.fmt("cw-in-effect-ms", &args!["ms" => tenths(in_effect)]));
         }
-        // Following the character speed does nothing while the speed is
-        // taken from the straight key (D10).
-        if path == "speech.cw.keying_follows" && self.settings.speech.cw.keying_speed_from_hand {
+        // The character speed is only where keying starts while the speed
+        // is taken from the straight key (D10).
+        if path == "speech.cw.keying_wpm"
+            && self.settings.speech.cw.keying_wpm == textweaver_store::CwOrSame::Same
+            && self.settings.speech.cw.keying_speed_from_hand
+        {
             said.push(' ');
-            said.push_str(&c.tr("cw-keying-follows-unused"));
+            said.push_str(&c.tr("cw-keying-same-from-hand"));
         }
         // The letter gap that lifts the word gap above its row (D5).
         if path == "speech.cw.letter_gap" || path == "speech.cw.word_gap" {
@@ -4573,8 +4550,9 @@ mod tests {
         assert_eq!(ids.first().copied(), Some(KEYING_NOW), "{ids:?}");
     }
 
-    /// The keying speed is a plain number from 5 to 60, by 1 (the keyer
-    /// spec's request 4).
+    /// The keying speed is a number from 5 to 60, by 1 (the keyer spec's
+    /// request 4), with "same as character speed" before 5, and 12 by
+    /// default (K1). The sidetone level has "same as CW volume" before 0.
     #[test]
     fn the_keying_speed_steps_within_5_to_60() {
         let schema = SettingsSchema::generate();
@@ -4584,12 +4562,25 @@ mod tests {
             max,
             step,
             unit,
-            ..
+            ref first,
         } = s.kind
         else {
             panic!("not a number: {:?}", s.kind);
         };
         assert_eq!((min, max, step, unit), (5.0, 60.0, 1.0, "words per minute"));
+        let first = first.as_ref().expect("a named first step");
+        assert_eq!(first.value, serde_json::json!("same"));
+        assert_eq!(first.label, "same as character speed");
+        assert_eq!(s.default, serde_json::json!(12));
+        assert_eq!(s.describe(&serde_json::json!(12)), "12 words per minute");
+        let level = schema.get("speech.cw.sidetone_level").unwrap();
+        assert_eq!(level.default, serde_json::json!("same"));
+        assert_eq!(level.describe(&level.default), "same as CW tone level");
+        assert_eq!(level.describe(&serde_json::json!(40)), "40 percent");
+        assert_eq!(
+            level.stepped(&serde_json::json!(0), false),
+            Some(serde_json::json!("same"))
+        );
     }
 
     /// The RSVP rate takes on screen exactly the range the engine keeps a

@@ -405,12 +405,10 @@ pub struct CwSettings {
     pub status_line: bool,
     /// Keying: how a paddle's contacts become dits and dahs.
     pub keyer: CwKeyer,
-    /// Keying: the keyer runs at the character speed, `wpm`; off, at
-    /// `keying_wpm`. See [`CwSettings::keying_speed`].
-    pub keying_follows: bool,
-    /// Keying: the keyer's speed in words per minute, 5 to 60, when it
-    /// does not follow the character speed.
-    pub keying_wpm: u16,
+    /// Keying: the keyer's speed in words per minute, 5 to 60, or `same`
+    /// for the character speed, `wpm`. See [`CwSettings::keying_speed`];
+    /// was two settings with `keying_follows` ([`migrate_keying_follows`]).
+    pub keying_wpm: CwOrSame<u16>,
     /// Keying: the keyer's speed follows the speed the decoder measured
     /// from a straight key, for a station with a straight key and a
     /// paddle.
@@ -453,12 +451,9 @@ pub struct CwSettings {
     /// of its own, so the tone follows the key sooner. Read when keying
     /// turns on.
     pub sidetone_low_delay: bool,
-    /// Keying: the sidetone's level is the CW level (`volume`); off, it
-    /// is `sidetone_level` (the app's `cw_keying::sidetone_level`).
-    pub sidetone_level_follows: bool,
-    /// Keying: the sidetone's own level, 0 to 100 percent, used when
-    /// `sidetone_level_follows` is off.
-    pub sidetone_level: u8,
+    /// Keying: the sidetone's level, 0 to 100 percent, or `same` for the
+    /// CW level, `volume` (the app's `cw_keying::sidetone_level`).
+    pub sidetone_level: CwOrSame<u8>,
     /// Keying: how fast each sidetone rises and falls, in milliseconds, 2
     /// to 15; 5 is what it always used. Never more than half a dit at the
     /// keying speed. Reading in Morse code keeps its own.
@@ -594,16 +589,17 @@ impl CwSettings {
         is_midi_off(text)
     }
 
-    /// The speed the keyer runs at, in words per minute: `wpm` when the
-    /// keying follows the character speed, else `keying_wpm`.
+    /// The speed the keyer starts at, in words per minute: `keying_wpm`,
+    /// or the character speed `wpm` when it is `same`. With the speed taken
+    /// from the straight key, the app follows the hand from there (D10).
     pub fn keying_speed(&self) -> u16 {
-        // With the speed taken from the straight key, the character speed
-        // is not followed (D10).
-        if self.keying_follows && !self.keying_speed_from_hand {
-            self.wpm
-        } else {
-            self.keying_wpm
-        }
+        self.keying_wpm.or(self.wpm)
+    }
+
+    /// The sidetone's level in percent: `sidetone_level`, or the CW level
+    /// `volume` when it is `same`.
+    pub fn sidetone_level(&self) -> u8 {
+        self.sidetone_level.or(self.volume)
     }
 
     /// True when keying listens to no MIDI input (`midi_input` is
@@ -616,7 +612,6 @@ impl CwSettings {
     pub fn key_profile(&self) -> CwKeyProfile {
         CwKeyProfile {
             keyer: self.keyer,
-            keying_follows: self.keying_follows,
             keying_wpm: self.keying_wpm,
             swap_paddles: self.swap_paddles,
             keyer_memory: self.keyer_memory,
@@ -630,7 +625,6 @@ impl CwSettings {
     /// A key's saved profile made the settings in effect.
     pub fn use_profile(&mut self, p: CwKeyProfile) {
         self.keyer = p.keyer;
-        self.keying_follows = p.keying_follows;
         self.keying_wpm = p.keying_wpm;
         self.swap_paddles = p.swap_paddles;
         self.keyer_memory = p.keyer_memory;
@@ -707,10 +701,8 @@ pub enum CwPatience {
 pub struct CwKeyProfile {
     /// `keyer`.
     pub keyer: CwKeyer,
-    /// `keying_follows`.
-    pub keying_follows: bool,
     /// `keying_wpm`.
-    pub keying_wpm: u16,
+    pub keying_wpm: CwOrSame<u16>,
     /// `swap_paddles`.
     pub swap_paddles: bool,
     /// `keyer_memory`.
@@ -738,8 +730,10 @@ impl CwKeyProfile {
         let keyer = serde_json::to_value(self.keyer).unwrap_or_default();
         vec![
             ("keyer", keyer),
-            ("keying_follows", self.keying_follows.into()),
-            ("keying_wpm", self.keying_wpm.into()),
+            (
+                "keying_wpm",
+                serde_json::to_value(self.keying_wpm).unwrap_or_default(),
+            ),
             ("swap_paddles", self.swap_paddles.into()),
             (
                 "keyer_memory",
@@ -751,6 +745,79 @@ impl CwKeyProfile {
             ("repeat_pause_ms", self.repeat_pause_ms.into()),
         ]
     }
+}
+
+/// A number, or the word `same` for a value taken from another setting:
+/// `[speech.cw] keying_wpm` (the character speed) and `sidetone_level`
+/// (CW volume). Written as the number or as `"same"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CwOrSame<T> {
+    /// The other setting's value.
+    Same,
+    /// A value of its own.
+    Own(T),
+}
+
+impl<T: Copy> CwOrSame<T> {
+    /// The value of its own, or `same` when it is the other setting's.
+    pub fn or(self, same: T) -> T {
+        match self {
+            CwOrSame::Same => same,
+            CwOrSame::Own(v) => v,
+        }
+    }
+}
+
+impl<T: Serialize> Serialize for CwOrSame<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            CwOrSame::Same => s.serialize_str(CW_SAME),
+            CwOrSame::Own(v) => v.serialize(s),
+        }
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for CwOrSame<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw<T> {
+            Own(T),
+            Word(String),
+        }
+        match Raw::<T>::deserialize(d)? {
+            Raw::Own(v) => Ok(CwOrSame::Own(v)),
+            Raw::Word(w) if w.trim().eq_ignore_ascii_case(CW_SAME) => Ok(CwOrSame::Same),
+            Raw::Word(w) => Err(serde::de::Error::custom(format!(
+                "expected a number or \"{CW_SAME}\", found \"{w}\""
+            ))),
+        }
+    }
+}
+
+/// How [`CwOrSame::Same`] is written in `settings.toml`.
+pub const CW_SAME: &str = "same";
+
+/// Turns `[speech.cw] keying_follows` of textweaver before beta 7's wave 4
+/// into `keying_wpm`, in a parsed `settings.toml` or an import:
+/// `keying_follows = true` makes `keying_wpm = "same"`; false keeps the
+/// number. The old key is removed. Returns whether it was found.
+pub fn migrate_keying_follows(table: &mut toml::Table) -> bool {
+    let Some(cw) = table
+        .get_mut("speech")
+        .and_then(toml::Value::as_table_mut)
+        .and_then(|s| s.get_mut("cw"))
+        .and_then(toml::Value::as_table_mut)
+    else {
+        return false;
+    };
+    let Some(old) = cw.remove("keying_follows") else {
+        return false;
+    };
+    if old.as_bool() == Some(true) {
+        cw.insert("keying_wpm".into(), toml::Value::String(CW_SAME.into()));
+    }
+    true
 }
 
 /// `[speech.cw] keyer_memory`: which paddle the keyer remembers.
@@ -841,8 +908,7 @@ impl Default for CwSettings {
             keyer: CwKeyer::default(),
             // Beta 7, wave 4 (B3): a new user keys at 12, apart from the
             // character speed.
-            keying_follows: false,
-            keying_wpm: CW_KEYING_START_WPM,
+            keying_wpm: CwOrSame::Own(CW_KEYING_START_WPM),
             keying_speed_from_hand: false,
             keyer_memory: CwMemory::Both,
             keyer_dah: CW_DAH_RANGE.2,
@@ -857,8 +923,7 @@ impl Default for CwSettings {
             sidetone: true,
             sidetone_hz: 600,
             sidetone_low_delay: true,
-            sidetone_level_follows: true,
-            sidetone_level: 50,
+            sidetone_level: CwOrSame::Same,
             sidetone_edge_ms: 5,
             profile_per_input: false,
             profiles: BTreeMap::new(),
@@ -3135,6 +3200,9 @@ impl Settings {
         if migrate_keyer_memory(&mut table) {
             log::info!("settings: speech.cw.keyer_memory is now a choice; its meaning is kept");
         }
+        if migrate_keying_follows(&mut table) {
+            log::info!("settings: speech.cw.keying_follows is now part of keying_wpm");
+        }
         for key in drop_removed_settings(&mut table) {
             log::info!("settings: {key} was removed and is dropped");
         }
@@ -3375,17 +3443,27 @@ impl Settings {
         if cw.midi_input.is_empty() || cw.midi_input == CW_MIDI_OFF {
             cw.midi_input_name.clear();
         }
-        if !(CW_MIN_WPM..=CW_MAX_KEYING_WPM).contains(&cw.keying_wpm) {
-            let c = cw.keying_wpm.clamp(CW_MIN_WPM, CW_MAX_KEYING_WPM);
+        // `same` needs no fixing; a number of its own is kept in range.
+        if let CwOrSame::Own(wpm) = cw.keying_wpm
+            && !(CW_MIN_WPM..=CW_MAX_KEYING_WPM).contains(&wpm)
+        {
+            let c = wpm.clamp(CW_MIN_WPM, CW_MAX_KEYING_WPM);
             fix(
                 "speech.cw.keying_wpm".into(),
-                format!(
-                    "{} is outside {CW_MIN_WPM} to {CW_MAX_KEYING_WPM} words per minute",
-                    cw.keying_wpm
-                ),
+                format!("{wpm} is outside {CW_MIN_WPM} to {CW_MAX_KEYING_WPM} words per minute"),
                 c.to_string(),
             );
-            cw.keying_wpm = c;
+            cw.keying_wpm = CwOrSame::Own(c);
+        }
+        if let CwOrSame::Own(level) = cw.sidetone_level
+            && level > 100
+        {
+            fix(
+                "speech.cw.sidetone_level".into(),
+                format!("{level} is outside 0 to 100 percent"),
+                "100".into(),
+            );
+            cw.sidetone_level = CwOrSame::Own(100);
         }
         for (key, value, (lo, hi), unit) in [
             (
@@ -3400,12 +3478,6 @@ impl Settings {
                 &mut cw.contact_filter_ms,
                 (0, CW_CONTACT_FILTER_MS),
                 "milliseconds",
-            ),
-            (
-                "sidetone_level",
-                &mut cw.sidetone_level,
-                (0, 100),
-                "percent",
             ),
             (
                 "sidetone_edge_ms",
@@ -5364,39 +5436,59 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.tree_direction, CwTreeDirection::Down);
     }
 
-    /// `[speech.cw] keying_follows` and `keying_wpm` (beta 7, the keyer
-    /// spec's R30; defaults changed in wave 4, B3): a file that sets
-    /// neither keys at 12, apart from the character speed; a file that
-    /// sets both keeps them; 3 becomes 5 and 90 becomes 60, each said; the
-    /// speed in use follows the switch.
+    /// `[speech.cw] keying_wpm` (beta 7, the keyer spec's R30; one row
+    /// since wave 4): a file that sets nothing keys at 12 (B3); `"same"`
+    /// keys at the character speed; 3 becomes 5 and 90 becomes 60, each
+    /// said. Every combination of the old `keying_follows` keeps its
+    /// meaning.
     #[test]
     fn keying_speed_values_are_corrected() {
-        let (s, w) = Settings::from_table("[speech.cw]\nwpm = 25\n".parse().unwrap());
+        let load = |text: &str| Settings::from_table(text.parse().unwrap());
+        let (s, w) = load("[speech.cw]\nwpm = 25\n");
         assert!(w.is_empty(), "{w:?}");
-        assert!(!s.speech.cw.keying_follows);
-        assert_eq!(s.speech.cw.keying_wpm, CW_KEYING_START_WPM);
+        assert_eq!(s.speech.cw.keying_wpm, CwOrSame::Own(CW_KEYING_START_WPM));
         assert_eq!(s.speech.cw.keying_speed(), 12);
-        let (s, w) = Settings::from_table(
-            "[speech.cw]\nwpm = 25\nkeying_follows = true\nkeying_wpm = 20\n"
-                .parse()
-                .unwrap(),
-        );
+        let (s, w) = load("[speech.cw]\nwpm = 25\nkeying_wpm = \"same\"\n");
         assert!(w.is_empty(), "{w:?}");
-        assert!(s.speech.cw.keying_follows);
-        assert_eq!(s.speech.cw.keying_wpm, 20);
+        assert_eq!(s.speech.cw.keying_wpm, CwOrSame::Same);
         assert_eq!(s.speech.cw.keying_speed(), 25);
-        let (s, w) = Settings::from_table(
-            "[speech.cw]\nkeying_follows = false\nkeying_wpm = 3\n"
-                .parse()
-                .unwrap(),
-        );
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("keying_wpm = \"same\""), "{text}");
+        // The old switch, in every combination with the number.
+        for (old, wpm, speed) in [
+            (
+                "keying_follows = true\nkeying_wpm = 20\n",
+                CwOrSame::Same,
+                25,
+            ),
+            ("keying_follows = true\n", CwOrSame::Same, 25),
+            (
+                "keying_follows = false\nkeying_wpm = 20\n",
+                CwOrSame::Own(20),
+                20,
+            ),
+            ("keying_follows = false\n", CwOrSame::Own(12), 12),
+        ] {
+            let (s, w) = load(&format!("[speech.cw]\nwpm = 25\n{old}"));
+            assert!(w.is_empty(), "{old}: {w:?}");
+            assert_eq!(s.speech.cw.keying_wpm, wpm, "{old}");
+            assert_eq!(s.speech.cw.keying_speed(), speed, "{old}");
+            assert!(!s.speech.cw.extra.contains_key("keying_follows"), "{old}");
+            let text = toml::to_string(&s).unwrap();
+            assert!(!text.contains("keying_follows"), "{text}");
+        }
+        let (s, w) = load("[speech.cw]\nkeying_wpm = 3\n");
         assert_eq!(
             w,
             ["speech.cw.keying_wpm 3 is outside 5 to 60 words per minute; using 5"]
         );
         assert_eq!(s.speech.cw.keying_speed(), 5);
-        let (s, _) = Settings::from_table("[speech.cw]\nkeying_wpm = 90\n".parse().unwrap());
-        assert_eq!(s.speech.cw.keying_wpm, CW_MAX_KEYING_WPM);
+        let (s, _) = load("[speech.cw]\nkeying_wpm = 90\n");
+        assert_eq!(s.speech.cw.keying_wpm, CwOrSame::Own(CW_MAX_KEYING_WPM));
+        // Another word is not `same`: the default, with a line.
+        let (s, w) = load("[speech.cw]\nkeying_wpm = \"fast\"\n");
+        assert_eq!(s.speech.cw.keying_wpm, CwOrSame::Own(CW_KEYING_START_WPM));
+        assert_eq!(w.len(), 1, "{w:?}");
         let (s, w) = Settings::from_table(
             "[speech.cw]\nkeyer_weight = 90\nword_gap = 2\nkeyer = \"single_lever\"\n"
                 .parse()
@@ -5461,8 +5553,12 @@ shape = \"brackets\"
         assert_eq!((cw.keyer_dah, cw.letter_gap), (3.0, 2.0));
         assert_eq!((cw.repeat_pause_ms, cw.contact_filter_ms), (0, 0));
         assert_eq!(cw.decoder_patience, CwPatience::Normal);
-        assert_eq!((cw.sidetone_edge_ms, cw.sidetone_level), (5, 50));
-        assert!(cw.sidetone_level_follows && !cw.profile_per_input);
+        assert_eq!(
+            (cw.sidetone_edge_ms, cw.sidetone_level),
+            (5, CwOrSame::Same)
+        );
+        assert_eq!(cw.sidetone_level(), cw.volume);
+        assert!(!cw.profile_per_input);
         assert!(cw.profiles.is_empty() && !cw.keying_speed_from_hand);
         assert_eq!(cw.volume, 50, "the sidetone keeps today's level");
         let (s, w) = Settings::from_table(
@@ -5474,7 +5570,11 @@ shape = \"brackets\"
         let cw = &s.speech.cw;
         assert_eq!((cw.keyer_dah, cw.letter_gap), (3.1, 6.0));
         assert_eq!((cw.repeat_pause_ms, cw.contact_filter_ms), (120, 30));
-        assert_eq!((cw.sidetone_edge_ms, cw.sidetone_level), (2, 100));
+        assert_eq!(
+            (cw.sidetone_edge_ms, cw.sidetone_level),
+            (2, CwOrSame::Own(100))
+        );
+        assert_eq!(cw.sidetone_level(), 100);
         assert_eq!(w.len(), 6, "{w:?}");
         assert!(
             w.iter().any(|l| l.starts_with("speech.cw.keyer_dah 3.14")),
@@ -5498,12 +5598,16 @@ shape = \"brackets\"
     fn key_profiles_round_trip() {
         let mut s = Settings::default();
         let mut p = s.speech.cw.key_profile();
-        p.keying_wpm = 18;
+        p.keying_wpm = CwOrSame::Own(18);
         p.keyer = CwKeyer::IambicA;
         s.speech.cw.profiles.insert("keys".into(), p);
+        p.keying_wpm = CwOrSame::Same;
+        s.speech.cw.profiles.insert("mouse".into(), p);
         let text = toml::to_string(&s).unwrap();
         let (back, w) = Settings::from_table(text.parse().unwrap());
         assert!(w.is_empty(), "{w:?}");
+        assert_eq!(back.speech.cw.profiles["mouse"], p);
+        p.keying_wpm = CwOrSame::Own(18);
         assert_eq!(back.speech.cw.profiles["keys"], p);
         let (s, w) = Settings::from_table(
             "[speech.cw.profiles.mouse]\nkeying_wpm = 9\n"
@@ -5512,9 +5616,9 @@ shape = \"brackets\"
         );
         assert!(w.is_empty(), "{w:?}");
         let p = s.speech.cw.profiles["mouse"];
-        assert_eq!(p.keying_wpm, 9);
+        assert_eq!(p.keying_wpm, CwOrSame::Own(9));
         assert_eq!(p.keyer, CwKeyer::IambicB);
-        assert_eq!(p.settings().len(), 9);
+        assert_eq!(p.settings().len(), 8);
     }
 
     /// `[speech.cw] code_*` and the Shift pairs (beta 7, the typing

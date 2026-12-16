@@ -43,7 +43,7 @@ fn quiet() -> Settings {
     s.speech.cw.tree_sound = false;
     // The rig keys at 20 words per minute ([`U`]); the keying speed's
     // default is 12 since beta 7.
-    s.speech.cw.keying_wpm = 20;
+    s.speech.cw.keying_wpm = textweaver_app::store::CwOrSame::Own(20);
     s
 }
 

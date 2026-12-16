@@ -16,7 +16,7 @@ use textweaver_app::cw_source::{
 };
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::store::{CwKeyer, CwKeys, DocKey, Settings};
+use textweaver_app::store::{CwKeyer, CwKeys, CwOrSame, DocKey, Settings};
 use textweaver_app::testing::recording_service;
 use textweaver_app::{App, AppConfig, Command};
 
@@ -147,7 +147,7 @@ fn straight() -> Settings {
 /// ([`U`]); the keying speed's default is 12 since beta 7.
 fn at_20() -> Settings {
     let mut s = Settings::default();
-    s.speech.cw.keying_wpm = 20;
+    s.speech.cw.keying_wpm = CwOrSame::Own(20);
     s
 }
 
@@ -1426,44 +1426,51 @@ fn the_low_delay_row_follows_the_sidetone_pitch() {
 }
 
 /// Beta 7 (B1): "CW keying slower" and "CW keying faster" step the keying
-/// speed by one, say it, stop following the character speed, and stop
-/// at the ends with words that say so.
+/// speed by one, say it, leave "same as character speed" from the
+/// character speed in effect, and stop at the ends with words that say
+/// so.
 #[test]
 fn the_keying_speed_steps_and_says_its_ends() {
     let (mut app, said) = plain(Settings::default(), false);
     assert_eq!(app.settings().speech.cw.keying_speed(), 12);
     act(&mut app, ActionId::CwKeyingFaster);
-    assert_eq!(app.settings().speech.cw.keying_wpm, 13);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(13));
     assert!(said_any(&said, "Keying speed 13."), "{:?}", texts(&said));
     act(&mut app, ActionId::CwKeyingSlower);
     act(&mut app, ActionId::CwKeyingSlower);
-    assert_eq!(app.settings().speech.cw.keying_wpm, 11);
-    // Following the character speed: the step starts from it, and turns
-    // following off.
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(11));
+    // Same as character speed: the step starts from it and leaves
+    // "same"; the character speed is not touched.
     let mut s = Settings::default();
-    s.speech.cw.keying_follows = true;
+    s.speech.cw.keying_wpm = CwOrSame::Same;
     s.speech.cw.wpm = 25;
     let (mut app, said) = plain(s, false);
     act(&mut app, ActionId::CwKeyingSlower);
-    assert!(!app.settings().speech.cw.keying_follows);
-    assert_eq!(app.settings().speech.cw.keying_wpm, 24);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(24));
+    assert_eq!(app.settings().speech.cw.wpm, 25);
     assert!(said_any(&said, "Keying speed 24."), "{:?}", texts(&said));
+    let mut s = Settings::default();
+    s.speech.cw.keying_wpm = CwOrSame::Same;
+    s.speech.cw.wpm = 25;
+    let (mut app, _said) = plain(s, false);
+    act(&mut app, ActionId::CwKeyingFaster);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(26));
     // The ends.
     let mut s = Settings::default();
-    s.speech.cw.keying_wpm = 5;
+    s.speech.cw.keying_wpm = CwOrSame::Own(5);
     let (mut app, said) = plain(s, false);
     act(&mut app, ActionId::CwKeyingSlower);
-    assert_eq!(app.settings().speech.cw.keying_wpm, 5);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(5));
     assert!(
         said_any(&said, "Keying speed 5, the slowest."),
         "{:?}",
         texts(&said)
     );
     let mut s = Settings::default();
-    s.speech.cw.keying_wpm = 60;
+    s.speech.cw.keying_wpm = CwOrSame::Own(60);
     let (mut app, said) = plain(s, false);
     act(&mut app, ActionId::CwKeyingFaster);
-    assert_eq!(app.settings().speech.cw.keying_wpm, 60);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(60));
     assert!(
         said_any(&said, "Keying speed 60, the fastest."),
         "{:?}",
@@ -1494,29 +1501,37 @@ fn a_speed_step_reaches_the_running_keyer() {
     assert!(text(&app).starts_with("e "), "{:?}", text(&app));
 }
 
-/// Beta 7 (D8): setting the sidetone's own level turns following the CW
-/// volume off, and says so; D10: following the character speed says it
-/// is not used while the speed comes from the straight key.
+/// Beta 7 (D8): the sidetone level is "same as CW tone level" until a
+/// number is set, and says its value in words first; D10: "same as
+/// character speed" says the paddle speed then follows the straight key
+/// while the speed comes from it.
 #[test]
 fn setting_notes_say_what_changed_beside() {
     let (mut app, _said) = plain(Settings::default(), false);
-    assert!(app.settings().speech.cw.sidetone_level_follows);
+    assert_eq!(app.settings().speech.cw.sidetone_level, CwOrSame::Same);
     let note = app
         .set_setting("speech.cw.sidetone_level", serde_json::json!(40))
         .unwrap();
-    assert!(!app.settings().speech.cw.sidetone_level_follows);
-    assert!(note.contains("No longer follows CW volume."), "{note}");
+    assert_eq!(app.settings().speech.cw.sidetone_level, CwOrSame::Own(40));
+    assert!(note.contains("40 percent"), "{note}");
+    let note = app
+        .set_setting("speech.cw.sidetone_level", serde_json::json!("same"))
+        .unwrap();
+    assert!(note.contains("same as CW tone level"), "{note}");
+    assert_eq!(app.settings().speech.cw.sidetone_level, CwOrSame::Same);
     app.set_setting("speech.cw.keying_speed_from_hand", serde_json::json!(true))
         .unwrap();
     let note = app
-        .set_setting("speech.cw.keying_follows", serde_json::json!(true))
+        .set_setting("speech.cw.keying_wpm", serde_json::json!("same"))
         .unwrap();
+    assert!(note.contains("same as character speed"), "{note}");
     assert!(
-        note.contains("Not used: the paddle speed follows your straight key."),
+        note.contains("Straight key then sets paddle speed."),
         "{note}"
     );
-    // The speed in effect is the keying speed's own.
-    assert_eq!(app.settings().speech.cw.keying_speed(), 12);
+    // The speed keying starts at is the character speed.
+    let cw = &app.settings().speech.cw;
+    assert_eq!(cw.keying_speed(), cw.wpm);
 }
 
 /// Beta 7 (D9): with settings per key on, a change is saved for the key

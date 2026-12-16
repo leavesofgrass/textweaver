@@ -249,7 +249,7 @@ fn a_keyed_path_reaches_the_open_dialog() {
     // The keying speed's default is 12 since beta 7; this keys at 20.
     let _ = app.update_settings(|s| {
         s.speech.cw.keyer = CwKeyer::Straight;
-        s.speech.cw.keying_wpm = 20;
+        s.speech.cw.keying_wpm = textweaver_app::store::CwOrSame::Own(20);
     });
     app.cw_keying_stepped();
     app.set_cw_frontend(CwFrontend::app());

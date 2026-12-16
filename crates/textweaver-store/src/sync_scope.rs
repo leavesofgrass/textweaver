@@ -102,7 +102,6 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.prosigns", Portable),
     ("speech.cw.status_line", Portable),
     ("speech.cw.keyer", Portable),
-    ("speech.cw.keying_follows", Portable),
     ("speech.cw.keying_wpm", Portable),
     ("speech.cw.keying_speed_from_hand", Portable),
     ("speech.cw.keyer_memory", Portable),
@@ -120,7 +119,6 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.sidetone_hz", Portable),
     // The sidetone's buffer: right for this computer's sound device.
     ("speech.cw.sidetone_low_delay", Machine),
-    ("speech.cw.sidetone_level_follows", Portable),
     ("speech.cw.sidetone_level", Portable),
     ("speech.cw.sidetone_edge_ms", Portable),
     // Settings per key: the keys of this computer, and a MIDI input's
