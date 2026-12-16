@@ -82,8 +82,16 @@ catalogs = [
     "dep:textweaver-catalog",
     "textweaver-components/download",
     "textweaver-components/credentials",
-    # Digest sign-in's SHA-256 and its client nonce (crate::catalog_http).
+    # The catalog client (crate::catalog_http): the HTTP library set up
+    # in its own way, Digest sign-in's MD5, SHA-256 and client nonce,
+    # Basic's base64, and addresses read and joined as the catalog crate
+    # reads them.
+    "dep:ureq",
     "dep:ring",
+    "dep:md-5",
+    "dep:base64",
+    "dep:url",
+    "dep:percent-encoding",
 ]
 # Speech engines, passed through to textweaver-engines.
 espeak = ["textweaver-engines/espeak"]
@@ -150,6 +158,15 @@ textweaver-broker = { workspace = true, optional = true }
 textweaver-qr = { workspace = true, optional = true }
 # Beta 7: book catalogs and position sync (crate::catalogs).
 textweaver-catalog = { workspace = true, optional = true }
+# Beta 7: the catalog client (crate::catalog_http), with `catalogs` only.
+# ureq is set up there in its own way (no proxy, redirects by hand, a
+# checked resolver); md-5 and base64 for sign-in; url and
+# percent-encoding for addresses, as the catalog crate reads them.
+ureq = { workspace = true, optional = true }
+md-5 = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
 pulldown-cmark.workspace = true
 # Anki packages (B1-f3): the SQLite collection, the zip, and the newest
 # format's zstd collection; sha1 for the checksum Anki keeps per note.
@@ -192,6 +209,10 @@ arboard = { workspace = true, optional = true, features = ["image-data", "waylan
 
 [dev-dependencies]
 tempfile.workspace = true
+# The catalog client's TLS tests: a certificate authority and a server
+# made in the test, on the loopback address (crate::catalog_http).
+rcgen.workspace = true
+rustls.workspace = true
 
 [lints]
 workspace = true
