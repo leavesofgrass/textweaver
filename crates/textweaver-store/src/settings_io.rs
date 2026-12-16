@@ -995,6 +995,7 @@ pub fn reset_sections(current: &Settings) -> Vec<String> {
         "components",
         "updates",
         "live",
+        "catalogs",
         "keymap",
     ]
     .iter()

@@ -7,3 +7,30 @@
 # textweaver-lexicon checks that each id is in English, is missing from at
 # least one language, and that every message a language lacks is listed.
 # See docs/dev/messages.md.
+choice-catalogs-sync-ahead-always
+choice-catalogs-sync-ahead-ask
+choice-catalogs-sync-ahead-never
+choice-catalogs-sync-behind-ask
+choice-catalogs-sync-behind-ignore
+section-catalogs
+setting-catalogs-check-hours
+setting-catalogs-check-hours-help
+setting-catalogs-device-name
+setting-catalogs-device-name-help
+setting-catalogs-folder
+setting-catalogs-folder-help
+setting-catalogs-formats
+setting-catalogs-formats-help
+setting-catalogs-largest-download
+setting-catalogs-largest-download-help
+setting-catalogs-servers
+setting-catalogs-servers-help
+setting-catalogs-sync-ahead
+setting-catalogs-sync-ahead-help
+setting-catalogs-sync-behind
+setting-catalogs-sync-behind-help
+setting-catalogs-sync-minutes
+setting-catalogs-sync-minutes-help
+setting-catalogs-sync-other-books
+setting-catalogs-sync-other-books-help
+settings-unit-hours

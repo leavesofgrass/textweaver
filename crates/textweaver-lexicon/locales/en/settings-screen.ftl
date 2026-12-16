@@ -223,6 +223,11 @@ settings-unit-minutes =
         [one] minute
        *[other] minutes
     }
+settings-unit-hours =
+    { $n ->
+        [one] hour
+       *[other] hours
+    }
 # Units of Morse timing: a dit is one unit.
 settings-unit-units =
     { $n ->

@@ -340,6 +340,27 @@ fn everything_changed() -> Settings {
             ..crate::LiveSourceSettings::default()
         },
     );
+    s.catalogs.folder = "D:/books".into();
+    s.catalogs.formats = vec!["pdf".into(), "epub".into()];
+    s.catalogs.largest_download = 512;
+    s.catalogs.check_hours = 12;
+    s.catalogs.device_name = "Kitchen tablet".into();
+    s.catalogs.device_id = "0123456789abcdef0123456789abcdef".into();
+    s.catalogs.sync_other_books = "home".into();
+    s.catalogs.sync_minutes = 10;
+    s.catalogs.sync_ahead = crate::SyncAhead::Always;
+    s.catalogs.sync_behind = crate::SyncBehind::Ask;
+    s.catalogs.servers.insert(
+        "home".into(),
+        crate::CatalogServer {
+            name: "Home shelf".into(),
+            catalog: "https://books.example/opds".into(),
+            username: "reader".into(),
+            sync: "https://books.example/kosync".into(),
+            sync_direction: crate::SyncDirection::SendOnly,
+            ..crate::CatalogServer::default()
+        },
+    );
     s.interface.language = "en-XA".into();
     s.interface.rtl = crate::RtlDisplay::Off;
     s.interface.recent_settings = vec!["speech.rate".into()];

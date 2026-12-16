@@ -402,6 +402,22 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     // [live.broker]: the addresses and topics of this computer's
     // network.
     ("live.broker", Machine),
+    // [catalogs] (beta 7): which formats, how large, how often and what
+    // to do with another device's place travel; the downloads folder is a
+    // path, the device name and id are this computer's, and the servers
+    // (host names, user names) belong to this computer's network. A
+    // server moves to another computer as a file.
+    ("catalogs.folder", Machine),
+    ("catalogs.formats", Portable),
+    ("catalogs.largest_download", Portable),
+    ("catalogs.check_hours", Portable),
+    ("catalogs.device_name", Machine),
+    ("catalogs.device_id", Machine),
+    ("catalogs.sync_other_books", Machine),
+    ("catalogs.sync_minutes", Portable),
+    ("catalogs.sync_ahead", Portable),
+    ("catalogs.sync_behind", Portable),
+    ("catalogs.servers", Machine),
 ];
 
 /// Portable settings that travel in a group of their own, not with the

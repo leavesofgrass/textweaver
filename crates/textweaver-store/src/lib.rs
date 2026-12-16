@@ -46,6 +46,7 @@
 
 mod atomic;
 pub mod cards;
+pub mod catalog_settings;
 pub mod cw_practice;
 mod doc_state;
 pub mod fulltext;
@@ -71,6 +72,10 @@ pub mod time;
 
 pub use atomic::atomic_write;
 pub use cards::{Card, CardDeck, CardKind, CardSource, CardStore, Grade, Imported, Review};
+pub use catalog_settings::{
+    CATALOG_BOOKS_DIR, CATALOG_FORMATS, CatalogServer, CatalogsSettings, SyncAhead, SyncBehind,
+    SyncDirection, SyncMatch, catalog_server_id_ok,
+};
 pub use cw_practice::{CwPractice, PracticeScore};
 pub use doc_state::{
     Anchor, Bookmark, ClockStamp, DEFAULT_DEBOUNCE, Deletion, Deletions, DocKey, DocState,

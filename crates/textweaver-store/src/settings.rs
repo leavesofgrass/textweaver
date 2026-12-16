@@ -2721,6 +2721,8 @@ pub struct Settings {
     pub updates: UpdatesSettings,
     /// `[live]`: live documents and their sources.
     pub live: crate::LiveSettings,
+    /// `[catalogs]`: book catalogs and reading position sync.
+    pub catalogs: crate::CatalogsSettings,
     /// Unknown top-level keys and tables, preserved.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -2882,6 +2884,16 @@ impl Settings {
         };
         let mut live: crate::LiveSettings = lenient_section("live", live_table, &mut w);
         live.sources = crate::live_settings::live_sources_leniently(live_sources, &mut w);
+        // Each catalog server is read on its own, as each live source is.
+        let mut catalogs_table = table.remove("catalogs");
+        let catalog_servers = match &mut catalogs_table {
+            Some(toml::Value::Table(t)) => t.remove("servers"),
+            _ => None,
+        };
+        let mut catalogs: crate::CatalogsSettings =
+            lenient_section("catalogs", catalogs_table, &mut w);
+        catalogs.servers =
+            crate::catalog_settings::catalog_servers_leniently(catalog_servers, &mut w);
         let s = Settings {
             speech,
             highlight: lenient_section("highlight", table.remove("highlight"), &mut w),
@@ -2908,6 +2920,7 @@ impl Settings {
             components: lenient_section("components", table.remove("components"), &mut w),
             updates: lenient_section("updates", table.remove("updates"), &mut w),
             live,
+            catalogs,
             extra: table,
         };
         (s, w)
@@ -3381,6 +3394,9 @@ impl Settings {
                 *seconds = max;
             }
         }
+        for (path, problem, using) in self.catalogs.fix_ranges() {
+            fix(path, problem, using);
+        }
         w
     }
 
@@ -3439,7 +3455,7 @@ pub(crate) struct RangeFix {
 /// Tables whose own keys are compared one by one with the defaults. Every
 /// other table-valued setting (`speed_presets`, `pronunciations`, ...) is a
 /// map that replaces its default as a whole, so it is stored whole.
-pub(crate) const STRUCT_TABLES: [&str; 40] = [
+pub(crate) const STRUCT_TABLES: [&str; 41] = [
     "keyboard",
     "colors",
     "sync",
@@ -3480,6 +3496,7 @@ pub(crate) const STRUCT_TABLES: [&str; 40] = [
     "authoring",
     "library",
     "live",
+    "catalogs",
 ];
 
 /// `table` without the values equal to `defaults`, descending into the
