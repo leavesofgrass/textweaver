@@ -24,6 +24,7 @@ cw-tree-size-smallest
 cw-tree-size-whole
 cw-tree-size-whole-scrolls
 cw-tree-size-zoom
+section-morse-tree
 setting-speech-cw-tree-direction
 setting-speech-cw-tree-direction-help
 setting-speech-cw-tree-view

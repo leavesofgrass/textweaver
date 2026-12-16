@@ -283,11 +283,19 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.practice_order",
             "speech.cw.practice_order_custom",
             "speech.cw.practice_session_minutes",
+            "speech.cw.tree_lesson_only",
+        ],
+    },
+    Section {
+        id: "morse-tree",
+        title: "Morse code: tree",
+        // Every row applies only while the learning tools are on
+        // (Condition::Learning), as in the section before it.
+        paths: &[
             "speech.cw.tree_sound",
             "speech.cw.tree_view",
             "speech.cw.tree_zoom",
             "speech.cw.tree_direction",
-            "speech.cw.tree_lesson_only",
         ],
     },
     Section {
@@ -681,9 +689,9 @@ fn engine_name(c: &Catalog, id: &str) -> String {
         .unwrap_or_else(|| id.to_owned())
 }
 
-/// The section of the Morse learning tools, and its switch, whose other
-/// rows apply only while the switch is on.
-const LEARNING_SECTION: &str = "morse-practice";
+/// The sections of the Morse learning tools, and their switch: every
+/// other row of them applies only while the switch is on.
+const LEARNING_SECTIONS: &[&str] = &["morse-practice", "morse-tree"];
 const LEARNING_SWITCH: &str = "speech.cw.learning";
 
 /// The settings for a speaking voice: nothing while CW is the engine.
@@ -712,14 +720,17 @@ const VOICE_ONLY: &[&str] = &[
 /// - Apple speech engine: macOS, and an Apple engine is the engine.
 /// - DECtalk library, eSpeak NG helper, and Piper's voice, folder and
 ///   phonemizer: that engine is the engine.
-/// - Every row of "Morse code: learning" but its switch: the Morse
-///   learning tools are on.
+/// - Every row of "Morse code: learning" but its switch, and every row
+///   of "Morse code: tree": the Morse learning tools are on.
 pub fn conditions(path: &str) -> &'static [Condition] {
     use Condition::{Engines, NotEngine, Os as On};
     if VOICE_ONLY.contains(&path) {
         return &[NotEngine(CW)];
     }
-    if path != LEARNING_SWITCH && section(LEARNING_SECTION).is_some_and(|s| s.paths.contains(&path))
+    if path != LEARNING_SWITCH
+        && LEARNING_SECTIONS
+            .iter()
+            .any(|id| section(id).is_some_and(|s| s.paths.contains(&path)))
     {
         return &[Condition::Learning];
     }

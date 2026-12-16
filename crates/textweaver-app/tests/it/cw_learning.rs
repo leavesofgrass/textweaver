@@ -676,7 +676,7 @@ fn the_learning_section_shows_one_row_while_off() {
             textweaver_app::Frontend::Terminal,
         )
         .len();
-    assert_eq!(n, 14);
+    assert_eq!(n, 13);
 }
 
 /// Every new line fits its meaning into 40 cells in all six languages:
@@ -692,6 +692,7 @@ fn the_new_lines_lead_within_forty_cells() {
             "cw-learning-hidden",
             "settings-applies-learning",
             "section-morse-practice",
+            "section-morse-tree",
             "menu-morse",
             "name-cw-learning",
             "name-cw-practice-lesson",

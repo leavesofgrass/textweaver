@@ -253,6 +253,7 @@ section-morse = Morse code
 section-morse-keys = Morse code: keys
 section-morse-typing = Morse code: typing
 section-morse-practice = Morse code: learning
+section-morse-tree = Morse code: tree
 section-spacing = Spacing, font and ruler
 section-word-aids = Word aids
 section-rsvp = Word by word (RSVP)
