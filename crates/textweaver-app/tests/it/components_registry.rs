@@ -59,6 +59,10 @@ const HTTP_ALLOWED: &[(&str, &str)] = &[
         "textweaver-formats/src/web.rs",
         "opening a web page the reader asked for: a document, not a component",
     ),
+    (
+        "textweaver-app/src/catalog_http/net.rs",
+        "book catalogs and position sync: pages, places and books the reader chose, not components",
+    ),
 ];
 
 /// The only files that call the shared downloader or install from a
@@ -106,7 +110,21 @@ fn every_download_goes_through_a_registered_component() {
     ];
     let mut bad = Vec::new();
     for (file, text) in sources() {
-        if text.contains("ureq::") && !HTTP_ALLOWED.iter().any(|(f, _)| *f == file) {
+        // The crate named in code: a path (`ureq::`), a `use`, an
+        // `extern crate`, or a rename (`use ::ureq as h`). Its name in a
+        // string, such as a log target, does not count.
+        let uses_http = text.match_indices("ureq").any(|(i, _)| {
+            let before = &text[..i];
+            let after = &text[i + 4..];
+            let ident = |c: char| c.is_alphanumeric() || c == '_';
+            !before.ends_with(ident)
+                && !after.starts_with(ident)
+                && (after.starts_with("::")
+                    || before.ends_with("use ")
+                    || before.ends_with("::")
+                    || before.ends_with("crate "))
+        });
+        if uses_http && !HTTP_ALLOWED.iter().any(|(f, _)| *f == file) {
             bad.push(format!(
                 "{file} uses ureq; downloads go through textweaver-components"
             ));
