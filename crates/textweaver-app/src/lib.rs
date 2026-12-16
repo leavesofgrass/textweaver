@@ -302,7 +302,7 @@ pub use command::{
 };
 pub use command_list::CommandRow;
 pub use cw_practice::PracticeKeying;
-pub use cw_tree::{CwTreeMove, CwTreeView};
+pub use cw_tree::{CwTreeFit, CwTreeMove, CwTreeSize, CwTreeView, SizeSaid, tree_size};
 pub use cw_tree_model::{CodeTree, TreeNode};
 pub use cw_typing::{CW_QUEUE_LIMIT, CwStep, CwTarget, CwTyped, FieldEdit, SharedCode};
 pub use dictation::DictationStatus;

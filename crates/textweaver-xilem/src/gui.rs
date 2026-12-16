@@ -4901,6 +4901,14 @@ impl Gui {
             crate::log::line(&format!("list key {k:?}"));
         }
         self.menu_dirty = true;
+        // In the code tree's rows, Page Up, Page Down and End size the
+        // drawing instead (the window only: the terminal has no drawing).
+        if let Some(op) = crate::code_tree::size_of_list_key(k)
+            && self.tree_drawn(ctx)
+        {
+            self.tree_size(ctx, op);
+            return;
+        }
         if k == textweaver_app::ListKey::Enter {
             // Enter on a window command in the list menu: the window runs
             // it, as it would from the palette.
@@ -4964,6 +4972,13 @@ impl Gui {
         if self.log {
             crate::log::line(&format!("list chord {chord} -> {action:?}"));
         }
+        // In the code tree, the app's text size keys size the drawing.
+        if let Some(op) = crate::code_tree::size_of_command(action)
+            && self.tree_drawn(ctx)
+        {
+            self.tree_size(ctx, op);
+            return;
+        }
         match action {
             // In the command palette, the Help key says what the selected
             // command does (its row has only the name and the key).
@@ -4995,6 +5010,27 @@ impl Gui {
             }
             _ => {}
         }
+    }
+
+    /// True while the code tree is the list shown and its drawing is open.
+    fn tree_drawn(&mut self, ctx: &mut DriverCtx<'_>) -> bool {
+        self.app.cw_tree_view().is_some()
+            && ctx
+                .render_root(self.window_id)
+                .get_widget_with_tag(crate::code_tree::CODE_TREE)
+                .is_some()
+    }
+
+    /// A change of the code tree drawing's size, from a key or a button:
+    /// the app changes and saves the setting and says it, and the drawing
+    /// and its view button follow.
+    fn tree_size(&mut self, ctx: &mut DriverCtx<'_>, op: textweaver_app::CwTreeSize) {
+        let fit = crate::code_tree::fit_of(ctx.render_root(self.window_id));
+        if self.log {
+            crate::log::line(&format!("code tree size {op:?} from {fit:?}"));
+        }
+        let effects = self.app.cw_tree_size(op, fit);
+        self.list_shown(ctx, false, effects);
     }
 
     /// Shows the app's list model in the open list dialog, or closes the
@@ -5889,9 +5925,13 @@ impl AppDriver for Gui {
                 .render_root(self.window_id)
                 .get_widget_with_tag(DIALOG_CLOSE)
                 .map(|w| w.id());
+            let tree = crate::code_tree::button_of(ctx.render_root(self.window_id), widget_id);
             if self.dialog.is_some() && close == Some(widget_id) {
                 // Every dialog's Close: as Escape (W9b-d).
                 self.cancel_dialog(ctx);
+            } else if let Some(op) = tree {
+                // The code tree's Zoom in, Zoom out and view buttons.
+                self.tree_size(ctx, op);
             } else if let Some(OpenDialog::Question { yes, no }) = &self.dialog {
                 let answer = if *yes == widget_id {
                     Some(textweaver_app::Confirm::Yes)
@@ -5987,6 +6027,8 @@ impl AppDriver for Gui {
                     self.list_shown(ctx, false, effects);
                 }
                 crate::code_tree::CodeTreeAction::Close => self.answer(ctx, Command::Cancel),
+                crate::code_tree::CodeTreeAction::Size(op) => self.tree_size(ctx, op),
+                crate::code_tree::CodeTreeAction::Chord(c) => self.list_chord(ctx, c),
             }
         } else if let Some(d) = action.downcast_ref::<DialogAction>()
             && ctx
@@ -6236,6 +6278,11 @@ impl AppDriver for Gui {
         let now = Instant::now();
         let mut effects = self.app.poll_speech();
         effects.extend(self.app.tick(now));
+        // The code tree's whole tree stopped fitting its room, on opening
+        // or after a resize: said once.
+        if crate::code_tree::scroll_news(ctx.render_root(self.window_id)) {
+            effects.extend(self.app.cw_tree_whole_scrolls());
+        }
         // A tick that changed nothing the window shows skips the refresh
         // (performance report G8), with one at least every second.
         let quiet = effects.is_empty()
@@ -6467,6 +6514,8 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
     }
     app.set_announce_list_focus(opts.experiments.app_list_announcements);
     app.set_cw_tree_rows_read(!opts.experiments.app_list_announcements);
+    // The window draws the code tree and sizes it by keys and buttons.
+    app.set_cw_tree_sizes(true);
     // Paste reads the system clipboard's HTML (and RTF on Windows), so
     // formatted text pastes as Markdown.
     app.set_clipboard(Box::new(crate::clipboard::System));

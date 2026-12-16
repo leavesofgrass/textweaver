@@ -128,6 +128,10 @@ pub use settings::{
     cw_code_in_words, cw_shift_pairs_shaped, default_palette, drop_removed_settings,
     migrate_preview_follow,
 };
+// The Morse code tree's size (beta 7, wave 4), kept on a line of its own.
+pub use settings::{
+    CW_TREE_ZOOM, CW_TREE_ZOOM_STEP, CwTreeDirection, CwTreeViewMode, cw_tree_zoom_step,
+};
 pub use settings_io::{
     Applied, Change, ChangeArea, ExportFormat, ExportOptions, ImportMode, ImportPlan,
     SettingsIoError,

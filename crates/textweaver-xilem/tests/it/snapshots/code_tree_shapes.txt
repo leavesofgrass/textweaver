@@ -1,0 +1,65 @@
+The Morse code tree's dialog as a screen reader finds it, in both
+shapes (rows beside the drawing, and above it), with the focus on
+the rows, and the focus order from the rows. Written by
+tests/it/code_tree.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+Rows beside the drawing:
+- Dialog "Morse code tree" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Morse code tree" [focused, active item "Start. No code yet."]
+      - ListBoxOption "Start. No code yet." [selected]
+      - ListBoxOption "Dit: E"
+      - ListBoxOption "Dah: T"
+      - ListBoxOption "Back: none, this is the start"
+      - ListBoxOption "Show: all 68 codes"
+      - ListBoxOption "Keying: off"
+    - Label value="Dotted line: dit. Solid line: dah."
+    - Tree "Morse code tree, drawing" [active item "Start. No code yet."] with 79 items
+    - GenericContainer
+      - Label [hidden]
+      - GenericContainer
+        - Button "Zoom in" key "PageUp"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Zoom out" key "PageDown"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Follow my place" key "End"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Close" key "Escape"
+          - Label [hidden]
+          - Label [hidden]
+Focus order: rows, drawing, zoom in, zoom out, view, close
+
+Rows above the drawing:
+- Dialog "Morse code tree" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Morse code tree" [focused, active item "Start. No code yet."]
+      - ListBoxOption "Start. No code yet." [selected]
+      - ListBoxOption "Dit: E"
+      - ListBoxOption "Dah: T"
+      - ListBoxOption "Back: none, this is the start"
+      - ListBoxOption "Show: all 68 codes"
+      - ListBoxOption "Keying: off"
+    - Label value="Dotted line: dit. Solid line: dah."
+    - Tree "Morse code tree, drawing" [active item "Start. No code yet."] with 79 items
+    - GenericContainer
+      - Label [hidden]
+      - GenericContainer
+        - Button "Zoom in" key "PageUp"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Zoom out" key "PageDown"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Follow my place" key "End"
+          - Label [hidden]
+          - Label [hidden]
+        - Button "Close" key "Escape"
+          - Label [hidden]
+          - Label [hidden]
+Focus order: rows, drawing, zoom in, zoom out, view, close
+

@@ -524,6 +524,15 @@ pub struct CwSettings {
     pub practice_session_minutes: u8,
     /// The code tree: a move sounds the code of the new place.
     pub tree_sound: bool,
+    /// The code tree's drawing in the app: the whole tree in view, or
+    /// following the place at `tree_zoom`.
+    pub tree_view: CwTreeViewMode,
+    /// The code tree's drawing in the app: its zoom when it follows the
+    /// place, in percent of the 32 pixel cell, 75 to 300 in steps of 25.
+    pub tree_zoom: u16,
+    /// The code tree's drawing in the app: left to right, top down, or
+    /// whichever gives the larger cells.
+    pub tree_direction: CwTreeDirection,
     /// The code tree: only the characters of the Koch lesson are shown.
     pub tree_lesson_only: bool,
     /// Unknown keys, preserved.
@@ -649,6 +658,9 @@ impl Default for CwSettings {
             practice_order_custom: String::new(),
             practice_session_minutes: 15,
             tree_sound: true,
+            tree_view: CwTreeViewMode::default(),
+            tree_zoom: CW_TREE_ZOOM.2,
+            tree_direction: CwTreeDirection::default(),
             tree_lesson_only: false,
             extra: toml::Table::new(),
         }
@@ -768,6 +780,49 @@ pub enum CwPracticeOrder {
     Cwa,
     /// The learner's own order (`practice_order_custom`).
     Custom,
+}
+
+/// `[speech.cw] tree_view`: what the code tree's drawing shows in the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwTreeViewMode {
+    /// The whole tree: the cells shrink until every node is in view. The
+    /// default.
+    #[default]
+    Whole,
+    /// Follow my place: the cells keep their zoom, and the drawing scrolls
+    /// with the place.
+    Follow,
+}
+
+/// `[speech.cw] tree_direction`: which way the code tree's drawing runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwTreeDirection {
+    /// The direction whose whole-tree cell is larger in the room the
+    /// drawing has. The default.
+    #[default]
+    Auto,
+    /// Left to right: dit above, dah below.
+    Across,
+    /// Top down: the start at the top, dit to the left, dah to the right,
+    /// as the printed charts draw it.
+    Down,
+}
+
+/// The code tree's zoom (`[speech.cw] tree_zoom`), in percent of the 32
+/// pixel cell: the smallest, the largest and the default.
+pub const CW_TREE_ZOOM: (u16, u16, u16) = (75, 300, 100);
+
+/// The step of the code tree's zoom, in percent.
+pub const CW_TREE_ZOOM_STEP: u16 = 25;
+
+/// `zoom` as a step of the code tree's zoom: the nearest step within
+/// [`CW_TREE_ZOOM`].
+pub fn cw_tree_zoom_step(zoom: u16) -> u16 {
+    let (lo, hi, _) = CW_TREE_ZOOM;
+    let s = CW_TREE_ZOOM_STEP;
+    (zoom.saturating_add(s / 2) / s * s).clamp(lo, hi)
 }
 
 /// The rate and pitch a voice was last used at (`[speech.voice_params]`).
@@ -3229,6 +3284,19 @@ impl Settings {
             );
             cw.practice_session_minutes = CW_PRACTICE_SESSION_MINUTES;
         }
+        let zoom = cw_tree_zoom_step(cw.tree_zoom);
+        if zoom != cw.tree_zoom {
+            let (lo, hi, _) = CW_TREE_ZOOM;
+            fix(
+                "speech.cw.tree_zoom".into(),
+                format!(
+                    "{} is not {lo} to {hi} percent in steps of {CW_TREE_ZOOM_STEP}",
+                    cw.tree_zoom
+                ),
+                zoom.to_string(),
+            );
+            cw.tree_zoom = zoom;
+        }
         let (lo, hi) = PREVIEW_DELAY_RANGE_MS;
         let delay = self.preview.pane_delay_ms;
         if !(lo..=hi).contains(&delay) {
@@ -4965,6 +5033,41 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.sidetone_hz, 200);
         let (s, _) = Settings::from_table("[speech.cw]\nsidetone_hz = 4000\n".parse().unwrap());
         assert_eq!(s.speech.cw.sidetone_hz, 1500);
+    }
+
+    /// `[speech.cw] tree_view`, `tree_zoom` and `tree_direction` (beta 7,
+    /// the tree's size): a zoom off the steps goes to the nearest step,
+    /// within 75 to 300, with a line; a value of the wrong kind falls back
+    /// to its default without resetting the rest.
+    #[test]
+    fn code_tree_values_are_corrected() {
+        for (written, kept) in [(130, 125), (10, 75), (9999, 300), (150, 150)] {
+            let (s, w) = Settings::from_table(
+                format!("[speech.cw]\ntree_zoom = {written}\n")
+                    .parse()
+                    .unwrap(),
+            );
+            assert_eq!(s.speech.cw.tree_zoom, kept, "{written}");
+            assert_eq!(w.is_empty(), written == kept, "{written}: {w:?}");
+        }
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\ntree_zoom = \"big\"\ntree_view = \"sideways\"\ntree_direction = 3\nwpm = 25\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(s.speech.cw.tree_zoom, CW_TREE_ZOOM.2);
+        assert_eq!(s.speech.cw.tree_view, CwTreeViewMode::Whole);
+        assert_eq!(s.speech.cw.tree_direction, CwTreeDirection::Auto);
+        assert_eq!(s.speech.cw.wpm, 25, "the rest is kept");
+        assert_eq!(w.len(), 3, "{w:?}");
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\ntree_view = \"follow\"\ntree_direction = \"down\"\n"
+                .parse()
+                .unwrap(),
+        );
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(s.speech.cw.tree_view, CwTreeViewMode::Follow);
+        assert_eq!(s.speech.cw.tree_direction, CwTreeDirection::Down);
     }
 
     /// `[speech.cw] keying_follows` and `keying_wpm` (beta 7, the keyer

@@ -29,7 +29,7 @@
 - `[preview]`: Editing.
 - `[reading]`: Reading, Documents, Math.
 - `[reading_aids]`: Spacing, font and ruler, Word aids, Word by word (RSVP).
-- `[speech]`: Voice and speech, Pauses and verbosity, Speaking text, Reading, Highlight, Morse code, Morse code: keys, Morse code: typing, Morse code: learning.
+- `[speech]`: Voice and speech, Pauses and verbosity, Speaking text, Reading, Highlight, Morse code, Morse code: keys, Morse code: typing, Morse code: learning, Morse code: tree.
 - `[stats]`: Library and study tools.
 - `[summary]`: Library and study tools.
 - `[sync]`: Sync.
@@ -210,8 +210,14 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.cw.practice_order`: default Learn CW Online (`"lcwo"`). CW practice character order. The order in which Koch practice adds characters. Learn CW Online's order is the default; CW Academy's beginner order and an order of your own are the others. Choices: `"lcwo"` (Learn CW Online), `"cwa"` (CW Academy), `"custom"` (your own). Applies when learning tools are on. Syncs between computers.
 - `speech.cw.practice_order_custom`: default empty (`""`). CW practice own order. Your own Koch order: the characters in the order to learn them. It is used when the character order is your own. Text. Applies when learning tools are on. Syncs between computers.
 - `speech.cw.practice_session_minutes`: default 15 minutes. CW practice session reminder. After this many minutes of practice, a reminder suggests stopping. 0 turns it off. The reminder never stops a round. From 0 to 60 minutes, in steps of 5. Applies when learning tools are on. Syncs between computers.
-- `speech.cw.tree_sound`: default on (`true`). Sound the code in the code tree. In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
 - `speech.cw.tree_lesson_only`: default off (`false`). Code tree shows the lesson only. The Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this too. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
+
+## Morse code: tree
+
+- `speech.cw.tree_sound`: default on (`true`). Sound the code in the code tree. In the Morse code tree, each move sounds the code of the new place. A move may be made by a key, a click or a typed character. Moves made with the Morse key are not sounded again. On or off: `true` or `false`. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.tree_view`: default the whole tree (`"whole"`). Code tree view. What the Morse code tree's drawing shows in the app. The whole tree shrinks until every code is in view. Follow my place keeps the zoom and scrolls with the place. End in the tree switches between them. Choices: `"whole"` (the whole tree), `"follow"` (follow my place). Applies when learning tools are on. Syncs between computers.
+- `speech.cw.tree_zoom`: default 100 percent. Code tree zoom. The size of the Morse code tree's drawing when it follows your place. 100 is the standard size. Page Up and Page Down in the tree change it, and so do the text size keys. From 75 to 300 percent, in steps of 25. Applies when learning tools are on. Syncs between computers.
+- `speech.cw.tree_direction`: default automatic (`"auto"`). Code tree direction. Which way the Morse code tree's drawing runs in the app. Top down is how printed charts draw it. Automatic picks the way that gives the larger circles. The keys are the same either way. Choices: `"auto"` (automatic), `"across"` (left to right), `"down"` (top down). Applies when learning tools are on. Syncs between computers.
 
 ## Display
 

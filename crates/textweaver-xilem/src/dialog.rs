@@ -87,6 +87,9 @@ pub const TITLE_SIZE: f32 = 20.0;
 /// The gap above a dialog's footer (its hint and buttons).
 pub const FOOTER_GAP: f64 = 8.0;
 
+/// The height of one row of a [`ChoiceList`], in pixels.
+pub const LIST_ROW_H: f64 = 36.0;
+
 /// The widest a dialog of text is: a prompt, a list, a question.
 pub const WIDTH_TEXT: f64 = 600.0;
 
@@ -125,6 +128,29 @@ pub struct Modal {
     show_box: Option<WidgetId>,
     /// What the dialog says beyond its name (the join QR code's warning).
     description: Option<String>,
+    /// The card takes the window less a margin of [`FILL_MARGIN`] each
+    /// side, both ways, whatever its content measures: the Morse code
+    /// tree, whose drawing grows into the room.
+    fill: bool,
+}
+
+/// The margin round a dialog that fills the window, in logical pixels.
+pub const FILL_MARGIN: f64 = 24.0;
+
+/// The card's size in a window of `size`: filling it less the margins, or
+/// as wide as `max_width` allows and as high as `content_height`, up to
+/// the window's. Pure: no window.
+pub fn card_size(size: Size, fill: bool, max_width: f64, content_height: f64) -> Size {
+    let room = Size::new(
+        (size.width - FILL_MARGIN * 2.0).max(240.0),
+        (size.height - FILL_MARGIN * 2.0).max(120.0),
+    );
+    if fill {
+        room
+    } else {
+        let width = room.width.min(max_width);
+        Size::new(width, content_height.min(room.height))
+    }
 }
 
 impl Modal {
@@ -148,7 +174,15 @@ impl Modal {
             platform: Platform::current(),
             show_box: None,
             description: None,
+            fill: false,
         }
+    }
+
+    /// The card fills the window less a margin, both ways, and its
+    /// flexible parts grow into the room ([`card_size`]).
+    pub fn with_fill(mut self, on: bool) -> Self {
+        self.fill = on;
+        self
     }
 
     /// The dialog's description, heard after its name as it opens.
@@ -339,21 +373,24 @@ impl Widget for Modal {
     }
 
     fn layout(&mut self, ctx: &mut LayoutCtx<'_>, _props: &PropertiesRef<'_>, size: Size) {
-        let width = (size.width - 48.0).clamp(240.0, self.max_width);
-        let avail = Size::new(width, (size.height - 48.0).max(120.0));
-        // The card's own height at this width, up to the window's.
-        let height = ctx.compute_length(
-            &mut self.card,
-            LenReq::MaxContent.into(),
-            LayoutSize::maybe(Axis::Horizontal, Some(Length::px(width))),
-            Axis::Vertical,
-            Some(Length::px(width)),
-        );
-        let card = Size::new(width, height.get().min(avail.height));
+        let card = if self.fill {
+            card_size(size, true, self.max_width, 0.0)
+        } else {
+            let width = card_size(size, false, self.max_width, 0.0).width;
+            // The card's own height at this width, up to the window's.
+            let height = ctx.compute_length(
+                &mut self.card,
+                LenReq::MaxContent.into(),
+                LayoutSize::maybe(Axis::Horizontal, Some(Length::px(width))),
+                Axis::Vertical,
+                Some(Length::px(width)),
+            );
+            card_size(size, false, self.max_width, height.get())
+        };
         ctx.run_layout(&mut self.card, card);
         let x = ((size.width - card.width) / 2.0).max(0.0);
         // A little above the middle, where the eye expects a dialog.
-        let y = ((size.height - card.height) * 0.38).max(24.0);
+        let y = ((size.height - card.height) * 0.38).max(FILL_MARGIN);
         ctx.place_child(&mut self.card, Point::new(x, y));
     }
 
@@ -545,7 +582,7 @@ impl ChoiceList {
             palette,
             focused: false,
             top: 0,
-            row_h: 36.0,
+            row_h: LIST_ROW_H,
             visible_rows: 10,
             layouts: (0..n).map(|_| None).collect(),
             option_ids: Vec::new(),

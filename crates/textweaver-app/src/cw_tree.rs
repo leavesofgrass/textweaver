@@ -38,10 +38,11 @@
 
 use std::time::{Duration, Instant};
 
-use textweaver_a11y::Priority;
+use textweaver_a11y::{Importance, Priority, Verbosity};
 use textweaver_cw::extended::{Editing, code_words};
 use textweaver_cw::{Code, Decoded, Keyed, Symbol};
 use textweaver_lexicon::args;
+use textweaver_store::{CW_TREE_ZOOM, CW_TREE_ZOOM_STEP, CwTreeViewMode, cw_tree_zoom_step};
 
 use crate::app::{App, ListKind};
 use crate::command::Effect;
@@ -88,6 +89,103 @@ pub enum CwTreeMove {
     Find(char),
     /// Say the place again.
     Again,
+}
+
+/// A change of the size of a frontend's drawing of the tree
+/// ([`App::cw_tree_size`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CwTreeSize {
+    /// One zoom step larger: the larger text key, Page Up, Zoom in. From
+    /// the whole tree, it follows the place.
+    Larger,
+    /// One zoom step smaller: the smaller text key, Page Down, Zoom out.
+    Smaller,
+    /// The whole tree: the text size reset key.
+    Whole,
+    /// Between the whole tree and following the place: End, and the view
+    /// button.
+    Switch,
+}
+
+/// What a frontend's drawing has in view at the whole-tree size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CwTreeFit {
+    /// The whole-tree cell, in percent of the 32 pixel cell.
+    pub percent: u16,
+    /// The whole tree fits at that size; when not, it is at the smallest
+    /// size and scrolls.
+    pub fits: bool,
+}
+
+/// What a size change says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SizeSaid {
+    /// "Whole tree in view.", or that it scrolls.
+    Whole,
+    /// "Follow my place. Zoom 100 percent."
+    Follow,
+    /// Following the place, at the largest zoom.
+    FollowLargest,
+    /// Following the place, at the smallest zoom.
+    FollowSmallest,
+    /// "Zoom 125 percent."
+    Zoom,
+    /// At the largest zoom.
+    Largest,
+    /// At the smallest zoom.
+    Smallest,
+}
+
+/// The view and zoom after `op` from `view` at `zoom`, and what is said.
+/// Leaving the whole tree by a zoom step starts from the step nearest the
+/// whole tree's size in view (`fit.percent`), never below the smallest,
+/// and takes the step from there. Pure: no window.
+pub fn tree_size(
+    view: CwTreeViewMode,
+    zoom: u16,
+    op: CwTreeSize,
+    fit: CwTreeFit,
+) -> (CwTreeViewMode, u16, SizeSaid) {
+    use CwTreeViewMode::{Follow, Whole};
+    let (lo, hi, _) = CW_TREE_ZOOM;
+    let zoom = cw_tree_zoom_step(zoom);
+    let step = |from: u16, larger: bool| {
+        if larger {
+            from.saturating_add(CW_TREE_ZOOM_STEP).min(hi)
+        } else {
+            from.saturating_sub(CW_TREE_ZOOM_STEP).max(lo)
+        }
+    };
+    match (op, view) {
+        (CwTreeSize::Larger | CwTreeSize::Smaller, Whole) => {
+            let from = cw_tree_zoom_step(fit.percent);
+            let to = step(from, op == CwTreeSize::Larger);
+            // At a limit, the limit is said too, so a press that leaves
+            // the whole tree is never heard as a size that grew or shrank
+            // when it could not.
+            let said = if op == CwTreeSize::Larger && to == hi {
+                SizeSaid::FollowLargest
+            } else if op == CwTreeSize::Smaller && to == lo {
+                SizeSaid::FollowSmallest
+            } else {
+                SizeSaid::Follow
+            };
+            (Follow, to, said)
+        }
+        (CwTreeSize::Larger | CwTreeSize::Smaller, Follow) => {
+            let to = step(zoom, op == CwTreeSize::Larger);
+            let said = if to == hi {
+                SizeSaid::Largest
+            } else if to == lo {
+                SizeSaid::Smallest
+            } else {
+                SizeSaid::Zoom
+            };
+            (Follow, to, said)
+        }
+        (CwTreeSize::Whole, _) | (CwTreeSize::Switch, Follow) => (Whole, zoom, SizeSaid::Whole),
+        (CwTreeSize::Switch, Whole) => (Follow, zoom, SizeSaid::Follow),
+    }
 }
 
 /// What a frontend draws.
@@ -276,6 +374,86 @@ impl App {
         self.cw_tree_rows_read = on;
     }
 
+    /// The frontend draws the tree and sizes its drawing by keys and
+    /// buttons ([`App::cw_tree_size`]): the tree's opening names those
+    /// keys. Off by default, so the terminal reader's tree is unchanged.
+    pub fn set_cw_tree_sizes(&mut self, on: bool) {
+        self.cw_tree_sizes = on;
+    }
+
+    /// A change of the drawing's size from the frontend: a zoom step, the
+    /// whole tree, or a switch between the whole tree and following the
+    /// place. `fit` is what the drawing has in view at the whole-tree size.
+    /// The setting it names is changed and saved, and the change is said,
+    /// meaning first. Does nothing when the tree is not the list shown.
+    pub fn cw_tree_size(&mut self, op: CwTreeSize, fit: CwTreeFit) -> Vec<Effect> {
+        self.entry(|app| {
+            if app.cw_tree_live().is_none() {
+                return vec![Effect::Redraw];
+            }
+            let cw = &app.settings.speech.cw;
+            let (view, zoom, said) = tree_size(cw.tree_view, cw.tree_zoom, op, fit);
+            let msg = match said {
+                SizeSaid::Whole if fit.fits => app.msg("cw-tree-size-whole"),
+                SizeSaid::Whole => app.msg("cw-tree-size-whole-scrolls"),
+                SizeSaid::Follow => app.msg_args("cw-tree-size-follow", &args!["percent" => zoom]),
+                SizeSaid::FollowLargest => {
+                    app.msg_args("cw-tree-size-follow-largest", &args!["percent" => zoom])
+                }
+                SizeSaid::FollowSmallest => {
+                    app.msg_args("cw-tree-size-follow-smallest", &args!["percent" => zoom])
+                }
+                SizeSaid::Zoom => app.msg_args("cw-tree-size-zoom", &args!["percent" => zoom]),
+                SizeSaid::Largest => {
+                    app.msg_args("cw-tree-size-largest", &args!["percent" => zoom])
+                }
+                SizeSaid::Smallest => {
+                    app.msg_args("cw-tree-size-smallest", &args!["percent" => zoom])
+                }
+            };
+            let cw = &mut app.settings.speech.cw;
+            if cw.tree_view != view || cw.tree_zoom != zoom {
+                cw.tree_view = view;
+                cw.tree_zoom = zoom;
+                app.settings_dirty = true;
+            }
+            // A result, as the text size keys say theirs, so the
+            // announcement level governs it; assertive, so a held key says
+            // only the latest.
+            app.say_kind(
+                &msg,
+                Verbosity::Low,
+                Priority::Assertive,
+                Importance::Result,
+            );
+            vec![Effect::Redraw]
+        })
+    }
+
+    /// The frontend's whole-tree drawing found it cannot fit, on opening
+    /// or after a resize: says that it is at the smallest size and
+    /// scrolls, once for each such change, at a size change's importance;
+    /// polite, so the tree's opening is said first. Nothing unless the
+    /// tree is the list shown and its view is the whole tree.
+    pub fn cw_tree_whole_scrolls(&mut self) -> Vec<Effect> {
+        self.entry(|app| {
+            if app.cw_tree_live().is_none()
+                || app.settings.speech.cw.tree_view != CwTreeViewMode::Whole
+            {
+                return Vec::new();
+            }
+            let msg = app.msg("cw-tree-size-whole-scrolls");
+            app.say_kind(&msg, Verbosity::Low, Priority::Polite, Importance::Result);
+            vec![Effect::Redraw]
+        })
+    }
+
+    /// True while keying is on and a Control key is one of its keys: a
+    /// Control chord then first keys an element.
+    fn cw_tree_control_paddles(&self) -> bool {
+        self.cw_keying_active() && self.cw_input.keys.map().is_some_and(|m| m.has_control())
+    }
+
     /// Tests: what the tree asked to be sounded since it opened.
     #[doc(hidden)]
     pub fn cw_tree_sounded(&self) -> Vec<String> {
@@ -334,11 +512,19 @@ impl App {
             ),
             None => self.msg_args("cw-tree-open", &args!["count" => full.filled()]),
         };
-        let intro = format!(
+        let mut intro = format!(
             "{opening} {} {}",
             self.msg("cw-tree-keys-1"),
             self.msg("cw-tree-keys-2")
         );
+        // A frontend that draws the tree sizes it by keys of the tree's own;
+        // with a Control key as a paddle, a Control chord would first key.
+        if self.cw_tree_sizes {
+            intro = format!("{intro} {}", self.msg("cw-tree-keys-zoom"));
+            if self.cw_tree_control_paddles() {
+                intro = format!("{intro} {}", self.msg("cw-tree-keys-paddle"));
+            }
+        }
         self.cw_tree = Some(CwTreeState {
             full,
             lesson,

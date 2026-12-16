@@ -620,6 +620,8 @@ pub struct App {
     /// The frontend's list rows are read by a screen reader by itself
     /// (crate::cw_tree).
     pub(crate) cw_tree_rows_read: bool,
+    /// The frontend draws the tree and sizes it by keys (crate::cw_tree).
+    pub(crate) cw_tree_sizes: bool,
     /// The tree closed while practice's engine was starting: it is let go
     /// when it arrives (crate::cw_tree).
     pub(crate) cw_tree_engine_owed: bool,
@@ -809,6 +811,7 @@ impl App {
             cw_practice: crate::cw_practice::CwPracticeState::default(),
             cw_tree: None,
             cw_tree_rows_read: false,
+            cw_tree_sizes: false,
             cw_tree_engine_owed: false,
             browse: crate::browse::BrowseState::new(),
             batch: crate::batch::BatchState::default(),
