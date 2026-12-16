@@ -18,14 +18,28 @@ use roxmltree::{Document, Node, ParsingOptions};
 use crate::model::{
     Accessibility, CatalogError, CatalogKind, Context, DATE_MAX, Entry, Facet, FacetGroup, Link,
     MAX_DEPTH, MAX_ENTRY_LINKS, MAX_FACETS, MAX_INDIRECT, MAX_NAMES, MAX_PAGE_BYTES,
-    MAX_PAGE_LINKS, MAX_ROWS, MediaType, NotCatalog, Page, Paging, Price, Rel, SUMMARY_MAX, Series,
-    TEXT_MAX, strip_markup,
+    MAX_PAGE_LINKS, MAX_ROWS, Markup, MediaType, NotCatalog, Page, Paging, Price, Rel, SUMMARY_MAX,
+    Series, TEXT_MAX, cap_bytes,
 };
 use crate::search::{SearchTarget, SearchTemplate, TemplateStyle};
 
-/// The most nodes roxmltree builds for one page. An 8 MiB page of 5,000
+/// The most nodes roxmltree builds for one page. A full page of 5,000
 /// entries has a few hundred thousand.
-const MAX_NODES: u32 = 2_000_000;
+const MAX_NODES: u32 = 500_000;
+
+/// The most attributes, namespace declarations included, on one element.
+/// A catalog's elements carry a handful.
+pub(crate) const MAX_ELEMENT_ATTRIBUTES: usize = 256;
+
+/// The most attributes in a whole page: about 100 for each of 5,000 rows.
+pub(crate) const MAX_PAGE_ATTRIBUTES: usize = 500_000;
+
+/// The most namespace declarations (`xmlns`, `xmlns:x`) on one element.
+pub(crate) const MAX_ELEMENT_NAMESPACES: usize = 32;
+
+/// The most namespace declarations in a whole page. Some servers repeat
+/// a few on every entry.
+pub(crate) const MAX_PAGE_NAMESPACES: usize = 50_000;
 
 /// The Atom namespace.
 const ATOM: &str = "http://www.w3.org/2005/Atom";
@@ -65,7 +79,7 @@ pub fn parse(bytes: &[u8], context: &Context<'_>) -> Result<Page, CatalogError> 
         }
         _ => return Err(CatalogError::NotACatalog(NotCatalog::OtherXml)),
     }
-    Ok(page)
+    Ok(context.finish(page))
 }
 
 /// The page as UTF-8 text, its byte order mark dropped. Catalogs are
@@ -94,9 +108,14 @@ pub(crate) fn parse_xml(text: &str) -> Result<Document<'_>, CatalogError> {
 /// One scan of the markup before parsing: a document type (or any other
 /// `<!` declaration outside comments and CDATA) is refused, and so is
 /// nesting deeper than [`MAX_DEPTH`]. roxmltree recurses once per nested
-/// element, so this keeps its stack bounded. Unterminated markup ends the
-/// scan; the parser then refuses it.
+/// element, so this keeps its stack bounded. Attributes and namespace
+/// declarations are counted, per element and in the page, and refused as
+/// too large past [`MAX_ELEMENT_ATTRIBUTES`], [`MAX_PAGE_ATTRIBUTES`],
+/// [`MAX_ELEMENT_NAMESPACES`] and [`MAX_PAGE_NAMESPACES`]. Unterminated
+/// markup ends the scan; the parser then refuses it.
 pub(crate) fn guard(text: &str) -> Result<(), CatalogError> {
+    let mut page_attributes = 0usize;
+    let mut page_namespaces = 0usize;
     let b = text.as_bytes();
     let find = |from: usize, pat: &[u8]| -> Option<usize> {
         b.get(from..)?
@@ -126,6 +145,8 @@ pub(crate) fn guard(text: &str) -> Result<(), CatalogError> {
         } else {
             let mut quote = None;
             let mut close = None;
+            let mut attributes = 0usize;
+            let mut namespaces = 0usize;
             for (k, &c) in rest.iter().enumerate().skip(1) {
                 match (quote, c) {
                     (None, b'"' | b'\'') => quote = Some(c),
@@ -133,6 +154,21 @@ pub(crate) fn guard(text: &str) -> Result<(), CatalogError> {
                     (None, b'>') => {
                         close = Some(k);
                         break;
+                    }
+                    (None, b'=') => {
+                        attributes += 1;
+                        page_attributes += 1;
+                        if is_namespace_declaration(&rest[..k]) {
+                            namespaces += 1;
+                            page_namespaces += 1;
+                        }
+                        if attributes > MAX_ELEMENT_ATTRIBUTES
+                            || page_attributes > MAX_PAGE_ATTRIBUTES
+                            || namespaces > MAX_ELEMENT_NAMESPACES
+                            || page_namespaces > MAX_PAGE_NAMESPACES
+                        {
+                            return Err(CatalogError::TooLarge);
+                        }
                     }
                     _ => {}
                 }
@@ -155,15 +191,36 @@ pub(crate) fn guard(text: &str) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// The text of a node: every text below it, joined.
+/// Whether the attribute whose name ends just before an `=` at the end
+/// of `before` declares a namespace (`xmlns` or `xmlns:x`). It looks back
+/// only over that one name, so the guard stays one pass.
+fn is_namespace_declaration(before: &[u8]) -> bool {
+    let trimmed = before.trim_ascii_end();
+    let start = trimmed
+        .iter()
+        .rposition(|c| c.is_ascii_whitespace() || matches!(c, b'"' | b'\'' | b'<' | b'='))
+        .map_or(0, |p| p + 1);
+    let name = &trimmed[start..];
+    name == b"xmlns" || name.starts_with(b"xmlns:")
+}
+
+/// The most bytes of a node's text read ([`all_text`]): the input budget
+/// of the longest field, a summary. Each field is then cut to its own
+/// budget before it is reduced or cleaned.
+const NODE_TEXT_MAX: usize = SUMMARY_MAX * 8 + 64;
+
+/// The text of a node: every text below it, joined, stopping at
+/// [`NODE_TEXT_MAX`] bytes (the last text cut on a character boundary).
 fn all_text(node: Node<'_, '_>) -> String {
     let mut out = String::new();
     for t in node.descendants().filter(|n| n.is_text()) {
         if !out.is_empty() {
             out.push(' ');
         }
-        out.push_str(t.text().unwrap_or(""));
-        if out.len() > SUMMARY_MAX * 8 {
+        let room = NODE_TEXT_MAX.saturating_sub(out.len());
+        let piece = t.text().unwrap_or("");
+        out.push_str(cap_bytes(piece, room));
+        if out.len() >= NODE_TEXT_MAX || piece.len() > room {
             break;
         }
     }
@@ -197,12 +254,18 @@ fn number(text: &str) -> Option<u64> {
     text.trim().parse::<u64>().ok().filter(|n| *n < 1 << 50)
 }
 
-/// An Atom text construct as plain text. `xhtml` content is its text;
-/// `html` is reduced. A construct marked `text` (or not marked) is reduced
-/// too, since servers send markup there; markup-free text, even with a
-/// `<` in it, comes back unchanged.
+/// An Atom text construct as plain text, by its `type`. `xhtml` content is
+/// already its text nodes; `html` has every tag removed. A construct
+/// marked `text`, or not marked, has only the tags of known HTML elements
+/// removed, since servers send markup there too; other text between `<`
+/// and `>` (`x<y and y>z`, `C++ <templates>`) keeps its words.
 fn text_construct(node: Node<'_, '_>, context: &Context<'_>, max: usize) -> String {
-    context.limited(&strip_markup(&all_text(node)), max)
+    let kind = match attr(node, "type").map(|t| t.trim().to_ascii_lowercase()) {
+        Some(t) if t == "xhtml" => Markup::None,
+        Some(t) if t == "html" || t == "text/html" => Markup::Html,
+        _ => Markup::Text,
+    };
+    context.markup(&all_text(node), kind, max)
 }
 
 /// The feed's own parts and its entries.
@@ -218,7 +281,8 @@ fn read_feed(feed: Node<'_, '_>, context: &Context<'_>, page: &mut Page) {
     page.paging = Paging {
         total: child(feed, "totalResults").and_then(|n| number(&all_text(n))),
         per_page: child(feed, "itemsPerPage").and_then(|n| number(&all_text(n))),
-        current: child(feed, "startIndex").and_then(|n| number(&all_text(n))),
+        start_index: child(feed, "startIndex").and_then(|n| number(&all_text(n))),
+        current_page: None,
     };
     let own = context.page_link();
     let mut facet_count = 0usize;

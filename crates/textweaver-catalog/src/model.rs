@@ -229,28 +229,45 @@ pub fn parse_page(
 /// printed: `Debug` says "hidden".
 #[derive(Clone, PartialEq, Eq)]
 pub struct SecretPrefix {
-    /// The address, as the URL library writes it, with no trailing slash,
-    /// query or fragment.
+    /// The address, as the URL library writes it, with no trailing slash.
     prefix: String,
-    /// The last segment of its path: the key itself.
+    /// The last segment of its path: the key itself, as the URL library
+    /// writes it.
     key: String,
+    /// The key in the form [`SecretPrefix::holds`] compares: percent
+    /// escapes decoded, ASCII letters in lowercase.
+    key_normal: String,
 }
+
+/// The fewest characters a key may have. A shorter last segment is more
+/// likely a word (`opds`, `feed`) than a key, and would cut that word out
+/// of every title and link.
+pub const MIN_KEY_CHARS: usize = 8;
 
 impl SecretPrefix {
     /// The prefix of a secret `address`: an `http` or `https` address
-    /// whose path ends in the key. A query and a fragment are dropped, as
-    /// is a trailing slash. `None` for an address that is not a web
-    /// address or has no path to hold a key.
+    /// whose path ends in the key (R2), such as Kavita's
+    /// `https://books.example/api/opds/KEY`. A trailing slash is dropped.
+    ///
+    /// Only a key in the path is supported. `None`, so the app can say the
+    /// address cannot be kept safely, for an address that is not a web
+    /// address, has a query or a fragment (a key there would be neither
+    /// protected nor sent), carries a user name or password, or whose last
+    /// path segment is shorter than [`MIN_KEY_CHARS`].
     pub fn new(address: &str) -> Option<Self> {
         if !address_text_ok(address) {
             return None;
         }
-        let mut url = Url::parse(address.trim()).ok()?;
-        if !web_scheme(&url) || url.host_str().is_none() {
+        let url = Url::parse(address.trim()).ok()?;
+        if !web_scheme(&url)
+            || url.host_str().is_none()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
             return None;
         }
-        url.set_query(None);
-        url.set_fragment(None);
         let mut prefix = url.as_str().to_owned();
         while prefix.ends_with('/') {
             prefix.pop();
@@ -260,7 +277,15 @@ impl SecretPrefix {
             .rev()
             .find(|s| !s.is_empty())?
             .to_owned();
-        Some(Self { prefix, key })
+        let key_normal = normal_form(&key);
+        if key_normal.chars().count() < MIN_KEY_CHARS {
+            return None;
+        }
+        Some(Self {
+            prefix,
+            key,
+            key_normal,
+        })
     }
 
     /// The host name of the address, the only part ever shown (B2).
@@ -270,22 +295,61 @@ impl SecretPrefix {
             .and_then(|u| u.host_str().map(str::to_owned))
     }
 
-    /// Whether `text` holds the key anywhere.
-    fn holds_key(&self, text: &str) -> bool {
-        !self.key.is_empty() && text.contains(&self.key)
+    /// The one test of whether `text` holds the secret key: anywhere in
+    /// it, percent-encoded or not (escapes decoded up to three times), in
+    /// any letter case. Every string the model keeps from a page under a
+    /// secret prefix passes it ([`Page::keep_secret`]).
+    pub fn holds(&self, text: &str) -> bool {
+        normal_form(text).contains(&self.key_normal)
     }
 
-    /// `text` with every occurrence of the key replaced by `~`, for strings
-    /// from a server that is not an address (an entry's id may be an
-    /// address holding the key). Keys shorter than six characters are left
-    /// alone, so a common word is never cut out of a title.
-    fn scrub(&self, text: String) -> String {
-        if self.key.chars().count() >= 6 && text.contains(&self.key) {
-            text.replace(&self.key, "~")
+    /// `text` with the key replaced by `~` wherever it is written as it
+    /// is (in any case), for strings that are not addresses (an entry's id
+    /// may be an address holding the key). When the key is still there
+    /// after that, in an encoded form, the whole string becomes `~`.
+    pub(crate) fn scrub(&self, text: String) -> String {
+        if !self.holds(&text) {
+            return text;
+        }
+        // ASCII lowercasing keeps every byte offset, and the key as the
+        // URL library writes it is ASCII, so each match is a char boundary.
+        let lower = text.to_ascii_lowercase();
+        let key = self.key.to_ascii_lowercase();
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0;
+        for (at, _) in lower.match_indices(&key) {
+            out.push_str(&text[last..at]);
+            out.push('~');
+            last = at + key.len();
+        }
+        out.push_str(&text[last..]);
+        if self.holds(&out) {
+            "~".to_owned()
         } else {
-            text
+            out
         }
     }
+}
+
+/// `text` as [`SecretPrefix::holds`] compares it: percent escapes decoded
+/// (up to three rounds, for an escape that was itself escaped), then ASCII
+/// letters in lowercase.
+fn normal_form(text: &str) -> String {
+    let mut s = text.to_owned();
+    for _ in 0..3 {
+        if !s.contains('%') {
+            break;
+        }
+        let decoded = percent_encoding::percent_decode_str(&s)
+            .decode_utf8_lossy()
+            .into_owned();
+        if decoded == s {
+            break;
+        }
+        s = decoded;
+    }
+    s.make_ascii_lowercase();
+    s
 }
 
 impl fmt::Debug for SecretPrefix {
@@ -528,6 +592,9 @@ impl<'a> Context<'a> {
             }
             text = text.replace(&marker, var);
         }
+        if self.holds_secret(&text) {
+            return None;
+        }
         Some(SecretLink {
             under_secret: link.under_secret,
             text,
@@ -542,15 +609,17 @@ impl<'a> Context<'a> {
         }
         let whole = url.as_str();
         if let Some(secret) = self.secret {
+            // The part kept after the prefix must not hold the key again
+            // (`/series?apiKey=KEY`), and no other link may hold it.
             if let Some(rest) = whole.strip_prefix(secret.prefix.as_str())
                 && secret_rest_ok(rest)
             {
-                return Some(SecretLink {
+                return (!secret.holds(rest)).then(|| SecretLink {
                     under_secret: true,
                     text: rest.to_owned(),
                 });
             }
-            if secret.holds_key(whole) {
+            if secret.holds(whole) {
                 return None;
             }
         }
@@ -567,22 +636,46 @@ impl<'a> Context<'a> {
     }
 
     /// A string cleaned to at most `max` characters, with the key scrubbed.
+    /// Its input is cut to [`input_budget`] bytes first.
     pub(crate) fn limited(&self, s: &str, max: usize) -> String {
-        let clean = clean_text(s, max);
+        self.keep(clean_text(cap_bytes(s, input_budget(max)), max))
+    }
+
+    /// A page read in this context, after the last pass that keeps the
+    /// key out of it ([`Page::keep_secret`]).
+    pub(crate) fn finish(&self, mut page: Page) -> Page {
+        if let Some(secret) = self.secret {
+            page.keep_secret(secret);
+        }
+        page
+    }
+
+    /// Whether `text` holds the secret key of this context's server.
+    pub(crate) fn holds_secret(&self, text: &str) -> bool {
+        self.secret.is_some_and(|s| s.holds(text))
+    }
+
+    /// The key scrubbed from a string already cleaned.
+    fn keep(&self, clean: String) -> String {
         match self.secret {
             Some(secret) => secret.scrub(clean),
             None => clean,
         }
     }
 
-    /// A summary: markup reduced to plain text when `markup`, cleaned to at
-    /// most [`SUMMARY_MAX`] characters, the key scrubbed.
-    pub(crate) fn summary(&self, s: &str, markup: bool) -> String {
-        if markup {
-            self.limited(&strip_markup(s), SUMMARY_MAX)
-        } else {
-            self.limited(s, SUMMARY_MAX)
-        }
+    /// Text that may hold markup, cleaned to at most `max` characters, the
+    /// key scrubbed. The input is cut to [`input_budget`] bytes before
+    /// anything else. [`Markup::Html`] removes every tag; [`Markup::Text`]
+    /// removes only the tags of known HTML elements, so `x<y and y>z`
+    /// keeps its words; [`Markup::None`] reduces nothing.
+    pub(crate) fn markup(&self, s: &str, kind: Markup, max: usize) -> String {
+        let s = cap_bytes(s, input_budget(max));
+        let reduced = match kind {
+            Markup::Html => reduce_markup(s, false),
+            Markup::Text => reduce_markup(s, true),
+            Markup::None => s.to_owned(),
+        };
+        self.keep(clean_text(&reduced, max))
     }
 
     /// An optional cleaned string, `None` when nothing is left.
@@ -596,18 +689,39 @@ impl<'a> Context<'a> {
 // The cleaner (R7).
 // ---------------------------------------------------------------------------
 
-/// Whether `c` is an invisible character a server's text must not carry:
-/// direction marks, embeddings, overrides and isolates; zero-width
-/// characters and the word joiner; the soft hyphen; the byte order mark;
-/// variation selectors; interlinear annotation marks; Hangul fillers;
-/// Mongolian variation selectors; and the tag characters. The cleaner
-/// removes them, and an address holding one is refused.
+/// Whether `c` is a character a server's text must not carry, because it
+/// reaches a screen reader or a Braille display as noise or hides what
+/// text says. The cleaner removes them, and an address holding one is
+/// refused. They are:
+///
+/// - every format character (general category Cf): the soft hyphen, the
+///   Arabic number signs and end-of-ayah marks, the Syriac and Kaithi
+///   abbreviation marks, direction marks, embeddings, overrides and
+///   isolates, zero-width characters and the word joiner, the byte order
+///   mark, interlinear annotation marks, Egyptian hieroglyph format
+///   controls, shorthand format controls, musical symbol beams and the tag
+///   characters;
+/// - every private-use character (Co): U+E000 to U+F8FF and planes 15
+///   and 16;
+/// - the noncharacters (U+FDD0 to U+FDEF and the last two of each plane)
+///   and the object replacement character, U+FFFC;
+/// - other characters that show nothing: the combining grapheme joiner,
+///   the Hangul and Khmer fillers, and the variation selectors.
 pub fn is_invisible(c: char) -> bool {
+    let n = c as u32;
+    if n & 0xfffe == 0xfffe {
+        return true;
+    }
     matches!(
         c,
         '\u{00ad}'
             | '\u{034f}'
+            | '\u{0600}'..='\u{0605}'
             | '\u{061c}'
+            | '\u{06dd}'
+            | '\u{070f}'
+            | '\u{0890}'..='\u{0891}'
+            | '\u{08e2}'
             | '\u{115f}'
             | '\u{1160}'
             | '\u{17b4}'
@@ -617,29 +731,90 @@ pub fn is_invisible(c: char) -> bool {
             | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{206f}'
             | '\u{3164}'
+            | '\u{e000}'..='\u{f8ff}'
+            | '\u{fdd0}'..='\u{fdef}'
             | '\u{fe00}'..='\u{fe0f}'
             | '\u{feff}'
             | '\u{ffa0}'
-            | '\u{fff9}'..='\u{fffb}'
+            | '\u{fff9}'..='\u{fffc}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
             | '\u{1bca0}'..='\u{1bca3}'
             | '\u{1d173}'..='\u{1d17a}'
             | '\u{e0000}'..='\u{e0fff}'
+            | '\u{f0000}'..='\u{10ffff}'
     )
 }
 
-/// The one cleaner for every string a server supplies (R7): invisible
-/// characters ([`is_invisible`]) removed, control characters and runs of
-/// white space made one space, trimmed, and cut to at most `max`
-/// characters. Built on the live sources' cleaner (`clean_live_text` in
-/// `textweaver-store`) and extended with the soft hyphen, the word joiner,
-/// the tag characters and the other invisible characters.
+/// Whether `c` is a combining mark of the general-purpose combining
+/// blocks: the combining diacritical marks (U+0300 to U+036F) and their
+/// extended and supplement blocks, the Cyrillic combining marks, the
+/// combining marks for symbols, and the combining half marks. These are
+/// what stacked-mark noise is made of. The marks of particular scripts
+/// (Hebrew points, Arabic vowels, Indic signs) are not counted, so their
+/// text is never cut.
+fn is_stackable_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036f}'
+            | '\u{0483}'..='\u{0489}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
+}
+
+/// The most combining marks ([`is_stackable_mark`]) kept on one base
+/// character: 3. A letter with more is stacked-mark noise; the marks past
+/// the third are dropped.
+pub const MAX_STACKED_MARKS: usize = 3;
+
+/// The most bytes of a field's input read before cleaning or reducing,
+/// for a field kept to `max` characters: eight bytes a character, and a
+/// little more for short fields. Everything past it is dropped unread, so
+/// no field of any size costs more than this.
+pub fn input_budget(max: usize) -> usize {
+    max.saturating_mul(8).saturating_add(64)
+}
+
+/// `s` cut to at most `n` bytes, on a character boundary.
+pub fn cap_bytes(s: &str, n: usize) -> &str {
+    if s.len() <= n {
+        return s;
+    }
+    let mut end = n;
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+/// The one cleaner for every string a server supplies (R7): its input cut
+/// to [`input_budget`] bytes, characters [`is_invisible`] names removed,
+/// combining marks past [`MAX_STACKED_MARKS`] on one character dropped,
+/// control characters and runs of white space made one space, trimmed,
+/// and cut to at most `max` characters. Built on the live sources' cleaner
+/// (`clean_live_text` in `textweaver-store`) and extended with the format,
+/// private-use and other invisible characters.
 pub fn clean_text(s: &str, max: usize) -> String {
+    let s = cap_bytes(s, input_budget(max));
     let mut out = String::with_capacity(s.len().min(max.saturating_mul(4)));
     let mut space = false;
     let mut n = 0usize;
+    let mut marks = 0usize;
     for c in s.chars() {
         if is_invisible(c) {
             continue;
+        }
+        if is_stackable_mark(c) {
+            if marks >= MAX_STACKED_MARKS {
+                continue;
+            }
+            marks += 1;
+        } else {
+            marks = 0;
         }
         if c.is_whitespace() || c.is_control() {
             space = !out.is_empty();
@@ -699,34 +874,62 @@ pub fn isolate(s: &str) -> String {
     }
 }
 
-/// Markup reduced to plain text: tags removed (the content of `script` and
-/// `style` with them), block tags and line breaks made spaces, and the
-/// common character references decoded. The result still goes through
-/// [`clean_text`].
+/// How much markup a server's text may hold, for [`Context::markup`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Markup {
+    /// HTML: every tag removed.
+    Html,
+    /// Text that servers often fill with HTML anyway: only the tags of
+    /// known HTML elements removed.
+    Text,
+    /// Plain text, or XHTML already reduced to its text: nothing removed.
+    None,
+}
+
+/// The most bytes of markup reduced ([`strip_markup`]): 32 KiB, eight
+/// times what a summary keeps. The rest is dropped unread.
+pub const MARKUP_INPUT_MAX: usize = 32 * 1024;
+
+/// The most bytes one tag may span. A `<` with no `>` within it, or with
+/// another unquoted `<` first, starts no tag and stays as text.
+const TAG_MAX: usize = 1024;
+
+/// Markup reduced to plain text: its input cut to [`MARKUP_INPUT_MAX`]
+/// bytes, tags removed (the content of `script` and `style` with them),
+/// block tags and line breaks made spaces, and the common character
+/// references decoded. The result still goes through [`clean_text`].
+///
+/// The work is bounded by the input cap: each `<` looks ahead at most
+/// [`TAG_MAX`] bytes, and the end of a `script` or `style` is found in one
+/// pass.
 pub fn strip_markup(s: &str) -> String {
+    reduce_markup(s, false)
+}
+
+/// [`strip_markup`], removing only the tags of known HTML elements when
+/// `known_only`, so plain text such as `x<y and y>z` keeps its words.
+fn reduce_markup(s: &str, known_only: bool) -> String {
+    let s = cap_bytes(s, MARKUP_INPUT_MAX);
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(c) = rest.chars().next() {
-        if c == '<' {
-            if let Some(end) = tag_end(rest) {
-                let tag = &rest[1..end];
-                let name: String = tag
-                    .trim_start_matches('/')
-                    .chars()
-                    .take_while(|c| c.is_ascii_alphanumeric())
-                    .collect::<String>()
-                    .to_ascii_lowercase();
+        if c == '<'
+            && let Some(end) = tag_end(rest)
+        {
+            let tag = &rest[1..end];
+            let closing = tag.starts_with('/');
+            let body = tag.trim_start_matches('/');
+            let name_len = body.bytes().take_while(u8::is_ascii_alphanumeric).count();
+            let name = body[..name_len].to_ascii_lowercase();
+            let ends_name = body[name_len..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_ascii_whitespace() || c == '/');
+            let comment = tag.starts_with("!--");
+            if !known_only || comment || (ends_name && is_html_element(&name)) {
                 rest = &rest[end + 1..];
-                if !tag.starts_with('/') && (name == "script" || name == "style") {
-                    let close = format!("</{name}");
-                    let lower = rest.to_ascii_lowercase();
-                    rest = match lower.find(&close) {
-                        Some(p) => match tag_end(&rest[p..]) {
-                            Some(e) => &rest[p + e + 1..],
-                            None => "",
-                        },
-                        None => "",
-                    };
+                if !closing && (name == "script" || name == "style") {
+                    rest = after_close(rest, &name);
                 } else if BLOCK_TAGS.contains(&name.as_str()) {
                     out.push(' ');
                 }
@@ -743,6 +946,128 @@ pub fn strip_markup(s: &str) -> String {
         rest = &rest[c.len_utf8()..];
     }
     out
+}
+
+/// What follows the closing tag of `name` (`</script>`) in `rest`, found
+/// with one case-insensitive pass; nothing when there is none.
+fn after_close<'a>(rest: &'a str, name: &str) -> &'a str {
+    let b = rest.as_bytes();
+    let n = name.as_bytes();
+    let mut i = 0;
+    while let Some(p) = b[i..].iter().position(|&c| c == b'<') {
+        let at = i + p;
+        let after = &b[at + 1..];
+        if after.len() > n.len() && after[0] == b'/' && after[1..=n.len()].eq_ignore_ascii_case(n) {
+            return match tag_end(&rest[at..]) {
+                Some(e) => &rest[at + e + 1..],
+                None => "",
+            };
+        }
+        i = at + 1;
+    }
+    ""
+}
+
+/// Whether `name`, in lowercase, is an HTML element a catalog's text may
+/// carry.
+fn is_html_element(name: &str) -> bool {
+    const ELEMENTS: &[&str] = &[
+        "a",
+        "abbr",
+        "address",
+        "article",
+        "aside",
+        "audio",
+        "b",
+        "bdi",
+        "bdo",
+        "big",
+        "blockquote",
+        "body",
+        "br",
+        "button",
+        "caption",
+        "center",
+        "cite",
+        "code",
+        "col",
+        "colgroup",
+        "dd",
+        "del",
+        "details",
+        "dfn",
+        "dialog",
+        "div",
+        "dl",
+        "dt",
+        "em",
+        "embed",
+        "figcaption",
+        "figure",
+        "font",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "head",
+        "header",
+        "hr",
+        "html",
+        "i",
+        "iframe",
+        "img",
+        "input",
+        "ins",
+        "kbd",
+        "label",
+        "li",
+        "main",
+        "mark",
+        "math",
+        "nav",
+        "noscript",
+        "object",
+        "ol",
+        "p",
+        "picture",
+        "pre",
+        "q",
+        "s",
+        "samp",
+        "script",
+        "section",
+        "small",
+        "source",
+        "span",
+        "strike",
+        "strong",
+        "style",
+        "sub",
+        "summary",
+        "sup",
+        "svg",
+        "table",
+        "tbody",
+        "td",
+        "template",
+        "tfoot",
+        "th",
+        "thead",
+        "time",
+        "title",
+        "tr",
+        "tt",
+        "u",
+        "ul",
+        "var",
+        "video",
+        "wbr",
+    ];
+    ELEMENTS.contains(&name)
 }
 
 /// Tags that end a line of text when markup is reduced.
@@ -774,7 +1099,9 @@ const BLOCK_TAGS: [&str; 24] = [
 ];
 
 /// The byte index of the `>` closing a tag that starts at `s[0] == '<'`,
-/// skipping quoted attribute values. `None` when `<` starts no tag.
+/// skipping quoted attribute values. `None` when `<` starts no tag: the
+/// next character cannot start one, another unquoted `<` comes first, or
+/// no `>` comes within [`TAG_MAX`] bytes.
 fn tag_end(s: &str) -> Option<usize> {
     let b = s.as_bytes();
     let next = *b.get(1)?;
@@ -782,11 +1109,12 @@ fn tag_end(s: &str) -> Option<usize> {
         return None;
     }
     let mut quote = None;
-    for (i, &c) in b.iter().enumerate().skip(1) {
+    for (i, &c) in b.iter().enumerate().take(TAG_MAX).skip(1) {
         match (quote, c) {
             (None, b'"' | b'\'') => quote = Some(c),
             (Some(q), c) if c == q => quote = None,
             (None, b'>') => return Some(i),
+            (None, b'<') => return None,
             _ => {}
         }
     }
@@ -1935,7 +2263,7 @@ pub struct RowWords {
     /// "Untitled", for an entry with no title.
     pub untitled: String,
     /// A level's count with its unit: "105 entries".
-    pub count: Box<dyn Fn(u64) -> String>,
+    pub count: Box<dyn Fn(u64) -> String + Send + Sync>,
 }
 
 impl RowWords {
@@ -2001,8 +2329,12 @@ pub struct Paging {
     pub total: Option<u64>,
     /// How many a page holds.
     pub per_page: Option<u64>,
-    /// Which page this is, counted from 1, or the first item's index.
-    pub current: Option<u64>,
+    /// The index of the page's first item, as OpenSearch's `startIndex`
+    /// gives it (the XML kind); counted from where the server counts.
+    pub start_index: Option<u64>,
+    /// Which page this is, as OPDS 2's `currentPage` gives it (the JSON
+    /// kind), counted from 1.
+    pub current_page: Option<u64>,
 }
 
 /// One page of a catalog, of either kind.
@@ -2049,6 +2381,90 @@ impl Page {
             paging: Paging::default(),
             truncated: false,
             single: false,
+        }
+    }
+
+    /// The last pass over a page read under a secret prefix (R2): every
+    /// string the page keeps is put to [`SecretPrefix::holds`]. Text that
+    /// holds the key is scrubbed; a link, facet or search that holds it is
+    /// dropped. The readers run it on every page they give.
+    pub(crate) fn keep_secret(&mut self, secret: &SecretPrefix) {
+        let text = |s: &mut String| {
+            if secret.holds(s) {
+                *s = secret.scrub(std::mem::take(s));
+            }
+        };
+        let texts = |v: &mut Vec<String>| v.iter_mut().for_each(text);
+        let opt = |s: &mut Option<String>| {
+            if let Some(s) = s {
+                text(s);
+            }
+        };
+        let media = |m: &mut MediaType| {
+            text(&mut m.essence);
+            opt(&mut m.profile);
+            opt(&mut m.kind);
+        };
+        let links = |v: &mut Vec<Link>| {
+            v.retain(|l| !secret.holds(&l.href.text));
+            for l in v.iter_mut() {
+                if let Rel::Other(name) = &mut l.rel {
+                    text(name);
+                }
+                if let Some(m) = &mut l.media_type {
+                    media(m);
+                }
+                l.indirect.iter_mut().for_each(media);
+                opt(&mut l.title);
+                if let Some(p) = &mut l.price {
+                    text(&mut p.value);
+                    text(&mut p.currency);
+                }
+            }
+        };
+        text(&mut self.title);
+        opt(&mut self.id);
+        opt(&mut self.updated);
+        links(&mut self.links);
+        let search_holds = match &self.search {
+            Some(SearchTarget::Description(l)) => secret.holds(&l.text),
+            Some(SearchTarget::Template(t)) => secret.holds(t.link_text()),
+            None => false,
+        };
+        if search_holds {
+            self.search = None;
+        }
+        for group in &mut self.facets {
+            text(&mut group.name);
+            group.facets.retain(|f| !secret.holds(&f.href.text));
+            for f in &mut group.facets {
+                text(&mut f.title);
+            }
+        }
+        for e in &mut self.entries {
+            text(&mut e.id);
+            text(&mut e.title);
+            texts(&mut e.authors);
+            texts(&mut e.contributors);
+            opt(&mut e.language);
+            opt(&mut e.publisher);
+            opt(&mut e.published);
+            opt(&mut e.updated);
+            opt(&mut e.summary);
+            texts(&mut e.subjects);
+            if let Some(s) = &mut e.series {
+                text(&mut s.name);
+                opt(&mut s.position);
+            }
+            links(&mut e.links);
+            let a = &mut e.accessibility;
+            texts(&mut a.conforms_to);
+            opt(&mut a.certified_by);
+            opt(&mut a.summary);
+            texts(&mut a.access_modes);
+            a.access_modes_sufficient.iter_mut().for_each(texts);
+            texts(&mut a.features);
+            texts(&mut a.hazards);
         }
     }
 
@@ -2157,6 +2573,112 @@ mod tests {
         assert_eq!(strip_markup("<style>p{}</style>ok"), "ok");
         assert_eq!(strip_markup("<SCRIPT>x</SCRIPT>ok"), "ok");
         assert_eq!(strip_markup("<script>never closed"), "");
+        assert_eq!(strip_markup("<script>x</ScRiPt >ok"), "ok");
+        assert_eq!(strip_markup("a<b c<d>e"), "a<b ce");
+    }
+
+    #[test]
+    fn plain_text_keeps_words_between_angle_brackets() {
+        assert_eq!(reduce_markup("Why x<y and y>z", true), "Why x<y and y>z");
+        assert_eq!(
+            reduce_markup("C++ <templates> in <i>depth</i>", true),
+            "C++ <templates> in depth"
+        );
+        assert_eq!(reduce_markup("<p>One</p><br/>two", true), " One  two");
+    }
+
+    #[test]
+    fn the_cleaner_removes_private_use_format_and_noncharacters() {
+        let dirty = "Moby\u{e000}\u{f8ff}-Dick\u{f0000}\u{10fffd}";
+        assert_eq!(clean_text(dirty, 100), "Moby-Dick");
+        for c in [
+            '\u{600}',
+            '\u{605}',
+            '\u{6dd}',
+            '\u{70f}',
+            '\u{110bd}',
+            '\u{110cd}',
+            '\u{13430}',
+            '\u{fdd0}',
+            '\u{fffe}',
+            '\u{1ffff}',
+            '\u{fffc}',
+            '\u{e0001}',
+        ] {
+            assert_eq!(clean_text(&format!("a{c}b"), 10), "ab", "{:x}", c as u32);
+        }
+    }
+
+    #[test]
+    fn stacked_combining_marks_are_capped_at_three() {
+        // 300 marks fit the input budget of a 100-character field.
+        let zalgo = format!("Z{}oo", "\u{301}".repeat(300));
+        assert_eq!(clean_text(&zalgo, 100), "Z\u{301}\u{301}\u{301}oo");
+        // Past the budget, the rest of the field is dropped unread.
+        let longer = format!("Z{}oo", "\u{301}".repeat(500));
+        assert_eq!(clean_text(&longer, 100), "Z\u{301}\u{301}\u{301}");
+        // Marks of a script's own are never counted.
+        let hebrew = "\u{5e9}\u{5c1}\u{5b8}\u{5bc}\u{5b4}";
+        assert_eq!(clean_text(hebrew, 100), hebrew);
+        assert_eq!(clean_text("e\u{301} e\u{300}", 100), "e\u{301} e\u{300}");
+    }
+
+    /// A field built to make a reducer look ahead to the end of the input
+    /// at every step. Each is 4 MB; with the input caps every reduction
+    /// does a bounded amount of work, so a generous one-second bound holds
+    /// even unoptimized (the old reducer took hours).
+    fn hostile_fields() -> Vec<String> {
+        let n = 4 * 1024 * 1024;
+        vec![
+            "<a".repeat(n / 2),
+            "&".repeat(n),
+            "<script></script>".repeat(n / 17),
+            format!("<a '{}", "<b ".repeat(n / 3)),
+            "&#x1F40B".repeat(n / 8),
+        ]
+    }
+
+    #[test]
+    fn markup_reduction_is_bounded_on_hostile_fields() {
+        for field in hostile_fields() {
+            let start = std::time::Instant::now();
+            let reduced = strip_markup(&field);
+            let known = reduce_markup(&field, true);
+            let clean = clean_text(&field, SUMMARY_MAX);
+            assert!(reduced.len() <= MARKUP_INPUT_MAX);
+            assert!(known.len() <= MARKUP_INPUT_MAX);
+            assert!(clean.chars().count() <= SUMMARY_MAX);
+            let took = start.elapsed();
+            assert!(took.as_secs_f64() < 1.0, "took {took:?}");
+        }
+    }
+
+    #[test]
+    fn a_secret_prefix_needs_a_key_in_the_path_alone() {
+        assert!(SecretPrefix::new("https://books.example/api/opds/b7c1e0d2").is_some());
+        for refused in [
+            "https://books.example/opds?apikey=b7c1e0d2aa",
+            "https://books.example/api/opds/b7c1e0d2?",
+            "https://books.example/api/opds/b7c1e0d2#x",
+            "https://ada:pw@books.example/api/opds/b7c1e0d2",
+            "https://books.example/api/opds",
+            "https://books.example/",
+        ] {
+            assert!(SecretPrefix::new(refused).is_none(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn the_key_is_found_encoded_and_in_any_case() {
+        let s = SecretPrefix::new("https://books.example/api/opds/b7c1e0d2-55aa").unwrap();
+        assert!(s.holds("x b7c1e0d2-55aa y"));
+        assert!(s.holds("B7C1E0D2-55AA"));
+        assert!(s.holds("k=%62%37c1e0d2-55aa"));
+        assert!(s.holds("k=%2562%2537C1E0D2-55aa"));
+        assert!(!s.holds("b7c1e0d2-55ab"));
+        assert_eq!(s.scrub("id B7C1e0d2-55aa end".into()), "id ~ end");
+        assert_eq!(s.scrub("k=%62%37c1e0d2-55aa".into()), "~");
+        assert_eq!(s.scrub("plain".into()), "plain");
     }
 
     #[test]

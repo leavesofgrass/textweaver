@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 use crate::model::{
     Accessibility, CatalogError, CatalogKind, Context, DATE_MAX, Entry, Facet, FacetGroup, Link,
     MAX_DEPTH, MAX_ENTRY_LINKS, MAX_FACETS, MAX_INDIRECT, MAX_NAMES, MAX_PAGE_BYTES,
-    MAX_PAGE_LINKS, MAX_ROWS, MediaType, NotCatalog, Page, Paging, Price, Rel, SUMMARY_MAX, Series,
-    TEXT_MAX,
+    MAX_PAGE_LINKS, MAX_ROWS, Markup, MediaType, NotCatalog, Page, Paging, Price, Rel, SUMMARY_MAX,
+    Series, TEXT_MAX,
 };
 use crate::search::{SearchTarget, SearchTemplate, TemplateStyle};
 
@@ -51,13 +51,13 @@ pub fn parse(
         page.updated = entry.updated.clone();
         page.entries.push(entry);
         page.single = true;
-        return Ok(page);
+        return Ok(context.finish(page));
     }
     if !collections {
         return Err(CatalogError::NotACatalog(NotCatalog::OtherJson));
     }
     read_feed(&root, context, &mut page);
-    Ok(page)
+    Ok(context.finish(page))
 }
 
 /// One scan of the text: arrays and objects nested deeper than
@@ -256,7 +256,8 @@ fn read_feed(root: &Map<String, Value>, context: &Context<'_>, page: &mut Page) 
         page.paging = Paging {
             total: number(meta.get("numberOfItems")),
             per_page: number(meta.get("itemsPerPage")),
-            current: number(meta.get("currentPage")),
+            start_index: None,
+            current_page: number(meta.get("currentPage")),
         };
     }
     let own = context.page_link();
@@ -479,7 +480,7 @@ fn read_publication(object: &Map<String, Value>, context: &Context<'_>, index: u
     entry.summary = meta
         .get("description")
         .and_then(Value::as_str)
-        .map(|s| context.summary(s, true))
+        .map(|s| context.markup(s, Markup::Text, SUMMARY_MAX))
         .filter(|s| !s.is_empty());
     names(meta.get("subject"), context, &mut entry.subjects);
     entry.series = meta

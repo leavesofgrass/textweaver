@@ -10,6 +10,106 @@ use textweaver_catalog::{
 
 use crate::read;
 
+/// The 4 MB fields the review named: `<a<a<a...` and `&&&...`, and two
+/// more of the same family. Each once made the markup reducer look ahead
+/// to the end of the input at every step.
+fn hostile_fields() -> Vec<String> {
+    // Two such fields and the page around them fit in one 8 MiB page.
+    let n = 4_000_000;
+    vec![
+        "<a".repeat(n / 2),
+        "&".repeat(n),
+        "<script></script>".repeat(n / 17),
+        "&lt;a".repeat(n / 5),
+    ]
+}
+
+/// Parsing a 4 MB page in a test build takes a moment of its own, so the
+/// bound is generous: the quadratic reducer took hours on these fields.
+const BOUND_SECONDS: f64 = 5.0;
+
+#[test]
+fn a_huge_hostile_field_is_read_in_bounded_time_in_xml() {
+    for field in hostile_fields() {
+        // In CDATA, so each text node holds the field as it is.
+        for kind in ["", " type=\"html\""] {
+            let xml = format!(
+                "<feed><title{kind}><![CDATA[{field}]]></title><entry><title>t</title>\
+                 <summary{kind}><![CDATA[{field}]]></summary></entry></feed>"
+            );
+            assert!(xml.len() <= MAX_PAGE_BYTES);
+            let start = std::time::Instant::now();
+            let page = read(xml.as_bytes(), "https://books.example/x").unwrap();
+            let took = start.elapsed().as_secs_f64();
+            assert!(took < BOUND_SECONDS, "took {took} s");
+            assert!(page.title.chars().count() <= 1_024);
+            assert!(
+                page.entries[0]
+                    .summary
+                    .as_ref()
+                    .is_none_or(|s| s.chars().count() <= 4_000)
+            );
+        }
+    }
+}
+
+#[test]
+fn a_huge_hostile_field_is_read_in_bounded_time_in_json() {
+    for field in hostile_fields() {
+        let json = format!(
+            "{{\"metadata\":{{\"title\":\"x\"}},\"publications\":[{{\"metadata\":\
+             {{\"title\":\"{field}\",\"description\":\"{field}\"}},\"links\":[]}}]}}"
+        );
+        let start = std::time::Instant::now();
+        let page = read(json.as_bytes(), "https://books.example/x").unwrap();
+        let took = start.elapsed().as_secs_f64();
+        assert!(took < BOUND_SECONDS, "took {took} s");
+        assert!(page.entries[0].title.chars().count() <= 1_024);
+    }
+}
+
+#[test]
+fn too_many_attributes_or_namespaces_are_refused() {
+    let attributes: String = (0..300).map(|i| format!(" a{i}=\"\"")).collect();
+    let xml = format!("<feed{attributes}/>");
+    assert_eq!(
+        read(xml.as_bytes(), "https://books.example/x"),
+        Err(CatalogError::TooLarge)
+    );
+    let namespaces: String = (0..40)
+        .map(|i| format!(" xmlns:n{i}=\"urn:n{i}\""))
+        .collect();
+    let xml = format!("<feed{namespaces}/>");
+    assert_eq!(
+        read(xml.as_bytes(), "https://books.example/x"),
+        Err(CatalogError::TooLarge)
+    );
+    let entry =
+        "<entry a=\"1\" b=\"2\" c=\"3\" d=\"4\" e=\"5\" f=\"6\" g=\"7\" h=\"8\" i=\"9\" j=\"0\"/>";
+    let xml = format!("<feed>{}</feed>", entry.repeat(60_000));
+    assert_eq!(
+        read(xml.as_bytes(), "https://books.example/x"),
+        Err(CatalogError::TooLarge)
+    );
+    // A real page's handful, and `=` inside quoted values, pass.
+    let ok = "<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:dc=\"urn:dc\">\
+              <link rel=\"next\" href=\"/a?x=1&amp;y=2\" title=\"a=b\"/></feed>";
+    assert!(read(ok.as_bytes(), "https://books.example/x").is_ok());
+}
+
+#[test]
+fn plain_titles_keep_words_between_angle_brackets() {
+    let xml = "<feed><entry><title>Why x&lt;y and y&gt;z</title></entry>\
+               <entry><title type=\"text\">C++ &lt;templates&gt; in &lt;i&gt;depth&lt;/i&gt;</title></entry>\
+               <entry><title type=\"html\">A &lt;b&gt;bold&lt;/b&gt; x&lt;y</title></entry></feed>";
+    let page = read(xml.as_bytes(), "https://books.example/x").unwrap();
+    let titles: Vec<&str> = page.entries.iter().map(|e| e.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["Why x<y and y>z", "C++ <templates> in depth", "A bold x<y"]
+    );
+}
+
 #[test]
 fn entity_expansion_is_refused_by_the_document_type() {
     let bytes = include_bytes!("../data/hostile-entities.xml");

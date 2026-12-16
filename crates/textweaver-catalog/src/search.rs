@@ -39,6 +39,18 @@ pub enum SearchTarget {
     Template(SearchTemplate),
 }
 
+/// Why [`SearchTemplate::fill`] gave no address, so the app can say which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FillError {
+    /// Nothing is left of the words once cleaned: "Type some words".
+    NoWords,
+    /// The filled address is longer than a link may be: "Those words are
+    /// too long".
+    TooLong,
+    /// The filled address does not pass the checks every link must.
+    Refused,
+}
+
 /// Which template language a template is written in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TemplateStyle {
@@ -88,23 +100,35 @@ impl SearchTemplate {
         self.link.is_under_secret()
     }
 
+    /// The template's text, for the last check of a page (R2).
+    pub(crate) fn link_text(&self) -> &str {
+        self.link.text()
+    }
+
     /// The first page of results for `words`: the template filled, the
     /// words cleaned, cut to [`MAX_WORDS`] characters and percent-encoded.
-    /// Other OpenSearch terms get their defaults (`startPage` and
-    /// `startIndex` the description's offsets, `language` `*`, the
-    /// encodings `UTF-8`) or are left empty; other RFC 6570 variables are
-    /// left out. `None` when the words are empty once cleaned.
-    pub fn fill(&self, words: &str) -> Option<SecretLink> {
+    /// Words that are only `.` or `..` count as no words, so they are never
+    /// read as a step up the path. Other OpenSearch terms get
+    /// their defaults (`startPage` and `startIndex` the description's
+    /// offsets, `language` `*`, the encodings `UTF-8`) or are left empty;
+    /// other RFC 6570 variables are left out.
+    pub fn fill(&self, words: &str) -> Result<SecretLink, FillError> {
         let words = clean_text(words, MAX_WORDS);
         if words.is_empty() {
-            return None;
+            return Err(FillError::NoWords);
+        }
+        // In a path, `.` and `..` are steps of the path even when encoded
+        // (the URL standard reads `%2E` as a dot there), so they are no
+        // words to search for.
+        if words == "." || words == ".." {
+            return Err(FillError::NoWords);
         }
         let encoded = utf8_percent_encode(&words, WORDS).to_string();
         let text = self.link.text();
         let mut out = String::with_capacity(text.len() + encoded.len());
         let mut rest = text;
         for (var, _) in variables(text) {
-            let at = rest.find(&var)?;
+            let at = rest.find(&var).ok_or(FillError::Refused)?;
             out.push_str(&rest[..at]);
             rest = &rest[at + var.len()..];
             let body = &var[1..var.len() - 1];
@@ -114,7 +138,10 @@ impl SearchTemplate {
             });
         }
         out.push_str(rest);
-        SecretLink::from_parts(self.link.is_under_secret(), out)
+        if out.len() > crate::model::ADDRESS_MAX {
+            return Err(FillError::TooLong);
+        }
+        SecretLink::from_parts(self.link.is_under_secret(), out).ok_or(FillError::Refused)
     }
 
     /// An OpenSearch term's value.
@@ -337,7 +364,35 @@ mod tests {
             "s?q={searchTerms}",
             TemplateStyle::OpenSearch,
         );
-        assert!(t.fill("  \u{200b}\t").is_none());
+        assert_eq!(t.fill("  \u{200b}\t"), Err(FillError::NoWords));
+    }
+
+    #[test]
+    fn dot_words_are_no_words_and_long_ones_are_refused() {
+        let t = template(
+            "https://books.example/opds/",
+            "/search/{searchTerms}/x",
+            TemplateStyle::OpenSearch,
+        );
+        assert_eq!(t.fill(" .. "), Err(FillError::NoWords));
+        assert_eq!(t.fill("."), Err(FillError::NoWords));
+        assert_eq!(
+            t.fill("...").unwrap().stored(),
+            "https://books.example/search/.../x"
+        );
+        assert_eq!(
+            t.fill("a.b").unwrap().stored(),
+            "https://books.example/search/a.b/x"
+        );
+        // A long template, and 500 four-byte characters (twelve bytes each
+        // once encoded), pass the 8,192 bytes a link may have.
+        let long = template(
+            "https://books.example/",
+            &format!("/{}/{{searchTerms}}", "a".repeat(3000)),
+            TemplateStyle::OpenSearch,
+        );
+        assert!(long.fill(&"\u{e9}".repeat(500)).is_ok());
+        assert_eq!(long.fill(&"\u{1f40b}".repeat(500)), Err(FillError::TooLong));
     }
 
     #[test]
