@@ -81,6 +81,12 @@ Packages also carry the licence files themselves, under `licenses/`.
 - Licence: LAME's own source is under the GNU Library General Public License, version 2 or later (its `COPYING` file); the two Rust crates declare the GNU Lesser General Public License, version 3. Both are listed below with the Rust crates.
 - What that means for you: you may replace LAME with a modified version. Because it is linked statically, you can do this by rebuilding textweaver from its source (the GPL already gives you all of it), with your own copy of LAME in place of the one in mp3lame-sys, for example through a `[patch.crates-io]` entry for mp3lame-sys in `Cargo.toml`. LAME's source is in the mp3lame-sys crate (https://crates.io/crates/mp3lame-sys, version 0.1.11) and at https://lame.sourceforge.io/. A build without MP3 export (the `mp3` feature of textweaver-export turned off) contains no LAME code; MP3 export then uses ffmpeg when it is installed.
 
+### KOSync fingerprint test values (tests only; not in the packages)
+
+- The published test values of KOReader's partial MD5, the fingerprint position sync names a book by, used only by the tests of `crates/textweaver-catalog`. From the kosync-conformance project (https://github.com/pid1/kosync-conformance, file `vectors/vectors.json`), copied unchanged into `crates/textweaver-catalog/tests/data/kosync/vectors.json`.
+- Copyright (c) 2026, Jonathan Roemer.
+- Licence: BSD 3-Clause. The full licence is beside the file, in `crates/textweaver-catalog/tests/data/kosync/LICENSE`. No package carries the values, so none carries the licence.
+
 ### wxWidgets (the GUI only)
 
 - Licence: the wxWindows Library Licence, version 3.1 (the GNU LGPL, version 2 or later, with an exception that allows distributing binaries under the user's own terms). https://www.wxwidgets.org/about/licence/
