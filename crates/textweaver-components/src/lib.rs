@@ -73,6 +73,14 @@ pub use manifest::{Action, Listing, Platform};
 pub use pin::{Check, FilePin, git_blob_sha1, hash_file, is_plain_name, sha256_hex};
 pub use unpack::{ArchiveKind, unpack_in};
 
+/// The HTTP library itself, for the one other client that needs its own
+/// setup: book catalogs and position sync (`textweaver-app`'s
+/// `catalog_http`), which follows redirects by hand, reads a 401, and
+/// checks resolved addresses. Re-exported so the app reaches it without
+/// a dependency of its own, and the lean reader still links none.
+#[cfg(feature = "download")]
+pub use ureq;
+
 /// The User-Agent sent with every request: the project, nothing personal
 /// (the owner's rule).
 pub const USER_AGENT: &str = "textweaver-research (+https://github.com/leavesofgrass/textweaver)";

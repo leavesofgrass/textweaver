@@ -78,7 +78,13 @@ mqtt = ["dep:textweaver-mqtt", "dep:textweaver-broker", "dep:textweaver-qr", "te
 # through textweaver-components. On by default and in releases; the lean
 # reader leaves it out. Off, the catalog commands say in words that
 # catalogs are not in this version.
-catalogs = ["dep:textweaver-catalog", "textweaver-components/download", "textweaver-components/credentials"]
+catalogs = [
+    "dep:textweaver-catalog",
+    "textweaver-components/download",
+    "textweaver-components/credentials",
+    # Digest sign-in's SHA-256 and its client nonce (crate::catalog_http).
+    "dep:ring",
+]
 # Speech engines, passed through to textweaver-engines.
 espeak = ["textweaver-engines/espeak"]
 omnivox = ["textweaver-engines/omnivox"]
