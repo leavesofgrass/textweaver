@@ -39,11 +39,24 @@
 //! A settings export never holds `catalogs.device_id`, and an import never
 //! takes one (`crate::settings_io`).
 //!
-//! For later lanes: a server file (`.twcatalog`) is read and written with a
+//! A server file (`.twcatalog`, [`server_file`]) is read and written with a
 //! struct of its own holding only the fields it may carry; it never reuses
 //! [`CatalogServer`], whose consent answers must not travel, and never
 //! copies [`CatalogServer::extra`]. A format added to [`CATALOG_FORMATS`]
 //! is added here.
+//!
+//! Per server, beside the reader's choices, this file keeps what the
+//! catalog client's safety reviews ask a caller to keep (the reviews of
+//! lane 3a): the home network answer per address (`home`, `sync_home`),
+//! Digest learned per address (`digest_used`, `sync_digest_used`), the
+//! plain HTTP answer per address, the certificate file, and where a key
+//! sits in a secret address (`key_segment`, `sync_key_segment`), never the
+//! key. Each answer the reader gave is a consent: never taken from a file
+//! or an imported settings file ([`CatalogServer::without_consents`]), and
+//! cleared when its address changes
+//! ([`CatalogServer::catalog_address_changed`]).
+
+pub mod server_file;
 
 use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
@@ -394,6 +407,29 @@ pub struct CatalogServer {
     /// Also send the sync password as an HTTP Basic sign-in, which one
     /// server family needs. Off by default; never sent unless on.
     pub sync_basic: bool,
+    /// The reader said yes to "Is this server on your own network?" for
+    /// the catalog address: its own scheme, host and port may then be on
+    /// a private address (B4, R4). An address written as a private
+    /// address or `localhost` needs no yes and does not set it. A consent:
+    /// never from a file, cleared when the address changes.
+    pub home: bool,
+    /// The same answer for the position sync address, asked apart.
+    pub sync_home: bool,
+    /// The catalog signed in with Digest before, so over plain HTTP a
+    /// later request for Basic is refused, not answered (the client's
+    /// `digest_used`). Cleared by the reader in the server form, or when
+    /// the address changes.
+    pub digest_used: bool,
+    /// The same for the position sync address.
+    pub sync_digest_used: bool,
+    /// Where the key sits in a secret catalog address: the place of the
+    /// path segment that holds it, counted from 1 among the segments
+    /// that are not empty. 0: not known, and the client then treats every
+    /// long part of the address as a key, which fails closed. Never the
+    /// key itself; the key is in the credential store with the address.
+    pub key_segment: u32,
+    /// The same for a secret position sync address.
+    pub sync_key_segment: u32,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -423,10 +459,19 @@ impl Default for CatalogServer {
             sync_direction: SyncDirection::default(),
             sync_send_titles: false,
             sync_basic: false,
+            home: false,
+            sync_home: false,
+            digest_used: false,
+            sync_digest_used: false,
+            key_segment: 0,
+            sync_key_segment: 0,
             extra: toml::Table::new(),
         }
     }
 }
+
+/// The most path segments [`CatalogServer::key_segment`] may name.
+pub const CATALOG_KEY_SEGMENT_MAX: u32 = 64;
 
 impl CatalogServer {
     /// The name shown and said: `name`, or `id` when it is empty.
@@ -445,6 +490,68 @@ impl CatalogServer {
     /// secret one in the credential store.
     pub fn has_sync(&self) -> bool {
         self.sync_address_is_secret || !self.sync.trim().is_empty()
+    }
+
+    /// The server with every consent switched off (R3): what only the
+    /// reader sets in the app, never a file or another computer. That is
+    /// the quiet check, both plain HTTP answers, both home network
+    /// answers, sending the sync password as Basic, the certificate file
+    /// and sending titles. The rest, and `digest_used`, which only
+    /// protects, are kept.
+    pub fn without_consents(&self) -> CatalogServer {
+        let mut s = self.clone();
+        s.clear_consents();
+        s
+    }
+
+    /// Switches every consent off ([`CatalogServer::without_consents`]).
+    pub fn clear_consents(&mut self) {
+        self.check_new = false;
+        self.plain_http_allowed = false;
+        self.sync_plain_http_allowed = false;
+        self.home = false;
+        self.sync_home = false;
+        self.sync_basic = false;
+        self.ca_file.clear();
+        self.sync_send_titles = false;
+    }
+
+    /// Takes every consent from `kept` (this computer's own entry for the
+    /// same id), so an imported settings file changes none; a server
+    /// `kept` lacks gets none. `digest_used` is kept when either says so.
+    pub fn take_consents_from(&mut self, kept: Option<&CatalogServer>) {
+        let Some(k) = kept else {
+            self.clear_consents();
+            return;
+        };
+        self.check_new = k.check_new;
+        self.plain_http_allowed = k.plain_http_allowed;
+        self.sync_plain_http_allowed = k.sync_plain_http_allowed;
+        self.home = k.home;
+        self.sync_home = k.sync_home;
+        self.sync_basic = k.sync_basic;
+        self.ca_file.clone_from(&k.ca_file);
+        self.sync_send_titles = k.sync_send_titles;
+        self.digest_used |= k.digest_used;
+        self.sync_digest_used |= k.sync_digest_used;
+    }
+
+    /// Forgets what was learned about the catalog address, for a new one:
+    /// the plain HTTP answer, the home network answer, Digest, and where
+    /// the key sits.
+    pub fn catalog_address_changed(&mut self) {
+        self.plain_http_allowed = false;
+        self.home = false;
+        self.digest_used = false;
+        self.key_segment = 0;
+    }
+
+    /// The same for a new position sync address.
+    pub fn sync_address_changed(&mut self) {
+        self.sync_plain_http_allowed = false;
+        self.sync_home = false;
+        self.sync_digest_used = false;
+        self.sync_key_segment = 0;
     }
 
     /// Why the server `id` cannot be used, each reason a sentence in
@@ -515,6 +622,25 @@ impl CatalogsSettings {
         }
         self.device_id = new_device_id();
         true
+    }
+
+    /// The settings as an export or another computer may carry them: every
+    /// server without its consents ([`CatalogServer::without_consents`]).
+    pub fn without_consents(&self) -> CatalogsSettings {
+        let mut c = self.clone();
+        for s in c.servers.values_mut() {
+            s.clear_consents();
+        }
+        c
+    }
+
+    /// Every server's consents from `kept`, this computer's own settings,
+    /// by id ([`CatalogServer::take_consents_from`]): an import changes
+    /// none.
+    pub fn take_consents_from(&mut self, kept: &CatalogsSettings) {
+        for (id, s) in self.servers.iter_mut() {
+            s.take_consents_from(kept.servers.get(id));
+        }
     }
 
     /// Every server's problems ([`CatalogServer::problems`]), server by
@@ -622,6 +748,19 @@ impl CatalogsSettings {
                     "its subfolder of the catalogs folder".into(),
                 ));
                 server.folder.clear();
+            }
+            for (key, value) in [
+                ("key_segment", &mut server.key_segment),
+                ("sync_key_segment", &mut server.sync_key_segment),
+            ] {
+                if *value > CATALOG_KEY_SEGMENT_MAX {
+                    out.push((
+                        format!("catalogs.servers.{id}.{key}"),
+                        format!("{value} is outside 0 to {CATALOG_KEY_SEGMENT_MAX}"),
+                        "0, not known, so every long part counts as the key".into(),
+                    ));
+                    *value = 0;
+                }
             }
             if server.gap_ms > CATALOG_GAP_MS_MAX {
                 out.push((
@@ -764,6 +903,12 @@ const SERVER_KEYS: &[&str] = &[
     "sync_direction",
     "sync_send_titles",
     "sync_basic",
+    "home",
+    "sync_home",
+    "digest_used",
+    "sync_digest_used",
+    "key_segment",
+    "sync_key_segment",
 ];
 
 /// True when `key`, not one of [`SERVER_KEYS`], names something that could
@@ -1353,5 +1498,95 @@ sync_token = "tok-value"
         assert!(!all.contains("books.example"), "{all}");
         assert!(!all.contains("reader"), "{all}");
         assert!(!all.contains(&s.catalogs.device_id), "{all}");
+    }
+
+    #[test]
+    fn what_the_client_learned_is_kept_per_address() {
+        let (s, w) = load(
+            r#"
+[catalogs.servers.home]
+catalog = "https://books.example/api/opds/0123456789abcdef"
+address_is_secret = false
+home = true
+sync_home = true
+digest_used = true
+sync_digest_used = true
+key_segment = 3
+sync_key_segment = 99
+"#,
+        );
+        let h = &s.catalogs.servers["home"];
+        assert!(h.home && h.sync_home && h.digest_used && h.sync_digest_used);
+        assert_eq!(h.key_segment, 3);
+        assert_eq!(h.sync_key_segment, 0, "past the limit is not known");
+        assert!(
+            w.iter()
+                .any(|x| x.starts_with("catalogs.servers.home.sync_key_segment")),
+            "{w:#?}"
+        );
+        let d = CatalogServer::default();
+        assert!(!d.home && !d.sync_home && !d.digest_used && !d.sync_digest_used);
+        assert_eq!((d.key_segment, d.sync_key_segment), (0, 0));
+    }
+
+    #[test]
+    fn a_new_address_forgets_what_was_learned_about_the_old() {
+        let mut s = CatalogServer {
+            plain_http_allowed: true,
+            home: true,
+            digest_used: true,
+            key_segment: 2,
+            sync_plain_http_allowed: true,
+            sync_home: true,
+            sync_digest_used: true,
+            sync_key_segment: 4,
+            ..CatalogServer::default()
+        };
+        s.catalog_address_changed();
+        assert!(!s.plain_http_allowed && !s.home && !s.digest_used);
+        assert_eq!(s.key_segment, 0);
+        assert!(s.sync_plain_http_allowed && s.sync_home && s.sync_digest_used);
+        s.sync_address_changed();
+        assert!(!s.sync_plain_http_allowed && !s.sync_home && !s.sync_digest_used);
+        assert_eq!(s.sync_key_segment, 0);
+    }
+
+    #[test]
+    fn consents_never_travel_in_a_settings_export_or_import() {
+        use crate::settings_io::{ExportOptions, ImportMode, export_settings, plan_import};
+        let (mut s, _) = load(SAMPLE);
+        for server in s.catalogs.servers.values_mut() {
+            server.check_new = true;
+            server.plain_http_allowed = true;
+            server.sync_plain_http_allowed = true;
+            server.home = true;
+            server.sync_home = true;
+            server.sync_basic = true;
+            server.sync_send_titles = true;
+            server.ca_file = "D:/certs/own.pem".into();
+        }
+        let keymap = crate::KeymapOverrides::new();
+        let text = export_settings(&s, &keymap, ExportOptions::default(), 0).unwrap();
+        let tight: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        for word in [
+            "own.pem",
+            "\"home\":true",
+            "\"sync_basic\":true",
+            "\"check_new\":true",
+        ] {
+            assert!(!tight.contains(word), "{word} in {text}");
+        }
+        // Importing that file over a computer that said no to all keeps
+        // its no; over one that said yes, keeps its yes.
+        let (fresh, _) = load(SAMPLE);
+        let plan = plan_import(&fresh, &keymap, &text, ImportMode::Merge).unwrap();
+        for server in plan.settings.catalogs.servers.values() {
+            assert!(!server.home && !server.plain_http_allowed && !server.check_new);
+        }
+        let plan = plan_import(&s, &keymap, &text, ImportMode::Merge).unwrap();
+        for server in plan.settings.catalogs.servers.values() {
+            assert!(server.home && server.plain_http_allowed && server.check_new);
+            assert_eq!(server.ca_file, "D:/certs/own.pem");
+        }
     }
 }
