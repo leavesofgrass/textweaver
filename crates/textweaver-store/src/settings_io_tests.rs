@@ -477,6 +477,15 @@ fn export_then_import_changes_nothing() {
     let (s, k) = (everything_changed(), some_keys());
     saved(&a, &s, &k);
     let settings_text = read(&a, "settings.toml");
+    // What another computer ends with: all of it but this computer's
+    // position sync device id, which never leaves.
+    let mut moved = s.clone();
+    moved.catalogs.device_id.clear();
+    let moved_text = {
+        let (_d3, c) = store();
+        saved(&c, &moved, &k);
+        read(&c, "settings.toml")
+    };
     for changed_only in [false, true] {
         for format in [ExportFormat::Json, ExportFormat::Toml] {
             let opts = ExportOptions {
@@ -501,13 +510,9 @@ fn export_then_import_changes_nothing() {
                     plan.warnings
                 );
                 b.apply(&plan).unwrap();
-                assert_eq!(b.load_detailed().settings, s, "{opts:?} {mode:?}");
+                assert_eq!(b.load_detailed().settings, moved, "{opts:?} {mode:?}");
                 assert_eq!(b.load_keymap().unwrap(), k);
-                assert_eq!(
-                    read(&b, "settings.toml"),
-                    settings_text,
-                    "{opts:?} {mode:?}"
-                );
+                assert_eq!(read(&b, "settings.toml"), moved_text, "{opts:?} {mode:?}");
                 // And its export is the same document.
                 let strip = |t: &str| {
                     t.lines()
@@ -518,6 +523,33 @@ fn export_then_import_changes_nothing() {
                 assert_eq!(strip(&b.export(opts).unwrap()), strip(&text));
             }
         }
+    }
+}
+
+#[test]
+fn the_position_sync_device_id_never_leaves_or_arrives() {
+    let s = everything_changed();
+    let id = s.catalogs.device_id.clone();
+    assert!(!id.is_empty());
+    for changed_only in [false, true] {
+        for format in [ExportFormat::Json, ExportFormat::Toml] {
+            let opts = ExportOptions {
+                changed_only,
+                format,
+            };
+            let text = export_settings(&s, &some_keys(), opts, 0).unwrap();
+            assert!(!text.contains(&id), "{opts:?}: {text}");
+            assert!(!text.contains("device_id"), "{opts:?}: {text}");
+        }
+    }
+    // A file that holds one anyway: the importing computer keeps its own,
+    // or none.
+    let planted = "[catalogs]\ndevice_id = \"fedcba9876543210fedcba9876543210\"\n";
+    for mode in [ImportMode::Merge, ImportMode::Replace] {
+        let fresh = plan_import(&Settings::default(), &some_keys(), planted, mode).unwrap();
+        assert_eq!(fresh.settings.catalogs.device_id, "", "{mode:?}");
+        let own = plan_import(&s, &some_keys(), planted, mode).unwrap();
+        assert_eq!(own.settings.catalogs.device_id, id, "{mode:?}");
     }
 }
 

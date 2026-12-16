@@ -73,8 +73,8 @@ pub mod time;
 pub use atomic::atomic_write;
 pub use cards::{Card, CardDeck, CardKind, CardSource, CardStore, Grade, Imported, Review};
 pub use catalog_settings::{
-    CATALOG_BOOKS_DIR, CATALOG_FORMATS, CatalogServer, CatalogsSettings, SyncAhead, SyncBehind,
-    SyncDirection, SyncMatch, catalog_server_id_ok,
+    CATALOG_BOOKS_DIR, CATALOG_FORMATS, CATALOG_SERVER_ID_MAX, CatalogServer, CatalogServers,
+    CatalogsSettings, SyncAhead, SyncBehind, SyncDirection, SyncMatch, catalog_server_id_ok,
 };
 pub use cw_practice::{CwPractice, PracticeScore};
 pub use doc_state::{

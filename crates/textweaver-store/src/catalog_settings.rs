@@ -26,9 +26,28 @@
 //! Values that do not fit their type are dropped at load, one by one, with
 //! a warning in words, as the saved live sources' are; values out of range
 //! are clamped by `Settings::validate`, which says so.
+//!
+//! A server's id is checked at load ([`catalog_server_id_ok`]): 1 to 40
+//! lower-case letters, digits and hyphens, never a Windows device name. A
+//! table under a bad id is not used and not dropped: the rest loads, one
+//! warning names the table, and the table is written back unchanged
+//! ([`CatalogServers::skipped`]). It is left out of a settings export.
+//!
+//! A key in a server's table that could hold a secret typed by hand
+//! (`password`, `token`, `api_key` and the like) is never read: one warning
+//! says a password does not belong here, and the next save leaves it out.
+//! A settings export never holds `catalogs.device_id`, and an import never
+//! takes one (`crate::settings_io`).
+//!
+//! For later lanes: a server file (`.twcatalog`) is read and written with a
+//! struct of its own holding only the fields it may carry; it never reuses
+//! [`CatalogServer`], whose consent answers must not travel, and never
+//! copies [`CatalogServer::extra`]. A format added to [`CATALOG_FORMATS`]
+//! is added here.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::ops::{Deref, DerefMut};
+use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -109,8 +128,8 @@ pub struct CatalogsSettings {
     /// What happens when another device's place is newer and behind.
     pub sync_behind: SyncBehind,
     /// The saved servers, by id (`[catalogs.servers.<id>]`). The id is
-    /// plain: letters, digits, `-` and `_` ([`catalog_server_id_ok`]).
-    pub servers: BTreeMap<String, CatalogServer>,
+    /// plain: lower-case letters, digits and `-` ([`catalog_server_id_ok`]).
+    pub servers: CatalogServers,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -129,9 +148,82 @@ impl Default for CatalogsSettings {
             sync_minutes: 5,
             sync_ahead: SyncAhead::default(),
             sync_behind: SyncBehind::default(),
-            servers: BTreeMap::new(),
+            servers: CatalogServers::default(),
             extra: toml::Table::new(),
         }
+    }
+}
+
+/// `[catalogs.servers]`: the usable servers by id, as a map (through
+/// `Deref`), and the tables whose id is not usable, kept as they were so
+/// they are written back unchanged.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CatalogServers {
+    map: BTreeMap<String, CatalogServer>,
+    skipped: toml::Table,
+}
+
+impl CatalogServers {
+    /// The tables skipped at load for a bad id, as they were in the file.
+    /// Never used as servers; written back on save; left out of an export.
+    pub fn skipped(&self) -> &toml::Table {
+        &self.skipped
+    }
+
+    /// Forgets the skipped tables, so they are not written (an export).
+    pub(crate) fn clear_skipped(&mut self) {
+        self.skipped.clear();
+    }
+}
+
+impl Deref for CatalogServers {
+    type Target = BTreeMap<String, CatalogServer>;
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
+impl DerefMut for CatalogServers {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.map
+    }
+}
+
+impl From<BTreeMap<String, CatalogServer>> for CatalogServers {
+    fn from(map: BTreeMap<String, CatalogServer>) -> Self {
+        CatalogServers {
+            map,
+            skipped: toml::Table::new(),
+        }
+    }
+}
+
+impl Serialize for CatalogServers {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut m = serializer.serialize_map(Some(self.map.len() + self.skipped.len()))?;
+        for (id, server) in &self.map {
+            m.serialize_entry(id, server)?;
+        }
+        for (id, table) in &self.skipped {
+            if !self.map.contains_key(id) {
+                m.serialize_entry(id, table)?;
+            }
+        }
+        m.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for CatalogServers {
+    /// Through the same checks as a load, so no path skips them; the
+    /// warnings are said by the load that reads `settings.toml`.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let table = toml::Table::deserialize(deserializer)?;
+        let mut warnings = Vec::new();
+        Ok(catalog_servers_leniently(
+            Some(toml::Value::Table(table)),
+            &mut warnings,
+        ))
     }
 }
 
@@ -361,7 +453,8 @@ impl CatalogServer {
         let mut out = Vec::new();
         if !catalog_server_id_ok(id) {
             out.push(format!(
-                "The catalog server id \"{id}\" may hold only letters, digits, hyphens and underscores."
+                "Catalog server id {} is not usable: {ID_RULE}.",
+                shown_id(id)
             ));
         }
         let name = self.display_name(id);
@@ -395,11 +488,18 @@ impl CatalogsSettings {
 
     /// The folder the server `id` downloads to: its own folder, else its
     /// subfolder of [`CatalogsSettings::folder_in`], named by its id.
-    pub fn server_folder_in(&self, paths: &Paths, id: &str) -> PathBuf {
-        self.servers
-            .get(id)
-            .and_then(|s| in_data_folder(&s.folder, paths))
-            .unwrap_or_else(|| self.folder_in(paths).join(id))
+    /// `None` when `id` is not a usable id ([`catalog_server_id_ok`]): no
+    /// unchecked text is ever joined into a path.
+    pub fn server_folder_in(&self, paths: &Paths, id: &str) -> Option<PathBuf> {
+        if !catalog_server_id_ok(id) {
+            return None;
+        }
+        Some(
+            self.servers
+                .get(id)
+                .and_then(|s| in_data_folder(&s.folder, paths))
+                .unwrap_or_else(|| self.folder_in(paths).join(id)),
+        )
     }
 
     /// The largest download in bytes.
@@ -464,10 +564,7 @@ impl CatalogsSettings {
         if name != self.device_name {
             out.push((
                 "catalogs.device_name".into(),
-                format!(
-                    "\"{}\" is empty, too long or holds hidden characters",
-                    self.device_name
-                ),
+                "is empty, too long or holds hidden characters".into(),
                 format!("\"{name}\""),
             ));
             self.device_name = name;
@@ -483,10 +580,18 @@ impl CatalogsSettings {
         if !self.sync_other_books.is_empty() && !catalog_server_id_ok(&self.sync_other_books) {
             out.push((
                 "catalogs.sync_other_books".into(),
-                format!("\"{}\" is not a server id", self.sync_other_books),
+                format!("{} is not a server id", shown_id(&self.sync_other_books)),
                 "none".into(),
             ));
             self.sync_other_books.clear();
+        }
+        if leaves_folder(&self.folder) {
+            out.push((
+                "catalogs.folder".into(),
+                "holds \"..\", which could lead out of its folder".into(),
+                "the catalog-books folder".into(),
+            ));
+            self.folder.clear();
         }
         let mut formats: Vec<String> = Vec::new();
         for f in &self.formats {
@@ -509,7 +614,15 @@ impl CatalogsSettings {
             ));
             self.formats = formats;
         }
-        for (id, server) in &mut self.servers {
+        for (id, server) in self.servers.iter_mut() {
+            if leaves_folder(&server.folder) {
+                out.push((
+                    format!("catalogs.servers.{id}.folder"),
+                    "holds \"..\", which could lead out of its folder".into(),
+                    "its subfolder of the catalogs folder".into(),
+                ));
+                server.folder.clear();
+            }
             if server.gap_ms > CATALOG_GAP_MS_MAX {
                 out.push((
                     format!("catalogs.servers.{id}.gap_ms"),
@@ -526,11 +639,19 @@ impl CatalogsSettings {
     }
 }
 
+/// True when `folder` holds a `..` part, which could lead out of the
+/// folder it names.
+fn leaves_folder(folder: &str) -> bool {
+    Path::new(folder.trim())
+        .components()
+        .any(|c| c == Component::ParentDir)
+}
+
 /// `folder` as a path: absolute as it is, relative inside the data folder;
-/// `None` when it is empty.
+/// `None` when it is empty or holds `..` ([`leaves_folder`]).
 fn in_data_folder(folder: &str, paths: &Paths) -> Option<PathBuf> {
     let folder = folder.trim();
-    if folder.is_empty() {
+    if folder.is_empty() || leaves_folder(folder) {
         return None;
     }
     let folder = PathBuf::from(folder);
@@ -567,13 +688,108 @@ fn is_hidden(c: char) -> bool {
         | 0x2060..=0x2064 | 0x2066..=0x206F | 0xFEFF | 0xE0000..=0xE007F)
 }
 
-/// True when `id` can name a saved server: 1 to 64 letters, digits, `-`
-/// and `_` (it is also part of each credential store account).
+/// The longest server id, in characters.
+pub const CATALOG_SERVER_ID_MAX: usize = 40;
+
+/// The rule for a server id, in words, for warnings.
+const ID_RULE: &str =
+    "an id is 1 to 40 lower-case letters, digits and hyphens, not a device name such as con";
+
+/// Names Windows keeps for devices: no folder can be made with one.
+const DEVICE_NAMES: &[&str] = &[
+    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+];
+
+/// True when `id` can name a saved server: 1 to 40 lower-case letters,
+/// digits and hyphens, starting with a letter or digit, and not a Windows
+/// device name. It names the server's downloads folder and is part of each
+/// credential store account. Lower case only, so two ids never differ by
+/// case alone (one folder on Windows).
 pub fn catalog_server_id_ok(id: &str) -> bool {
-    (1..=64).contains(&id.len())
+    (1..=CATALOG_SERVER_ID_MAX).contains(&id.len())
         && id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !id.starts_with('-')
+        && !DEVICE_NAMES.contains(&id)
+}
+
+/// Text from the file as it may be shown in a warning: hidden and control
+/// characters removed, at most 40 characters, in quotation marks.
+fn shown_safely(text: &str) -> String {
+    let kept: String = text
+        .chars()
+        .filter(|c| !c.is_control() && !is_hidden(*c))
+        .take(40)
+        .collect();
+    format!("\"{kept}\"")
+}
+
+/// A server id as it may be shown in a warning: only its letters, digits,
+/// hyphens and underscores, so no path character is echoed.
+fn shown_id(id: &str) -> String {
+    let kept: String = id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .take(CATALOG_SERVER_ID_MAX)
+        .collect();
+    if kept.is_empty() {
+        "(empty or unreadable)".to_owned()
+    } else {
+        format!("\"{kept}\"")
+    }
+}
+
+/// The keys a server's table may hold, as [`CatalogServer`] names them.
+const SERVER_KEYS: &[&str] = &[
+    "name",
+    "catalog",
+    "username",
+    "remember_password",
+    "address_is_secret",
+    "plain_http_allowed",
+    "ca_file",
+    "folder",
+    "gap_ms",
+    "prefer_json",
+    "check_new",
+    "search_all",
+    "sync",
+    "sync_address_is_secret",
+    "sync_plain_http_allowed",
+    "sync_same_login",
+    "sync_username",
+    "sync_match",
+    "sync_direction",
+    "sync_send_titles",
+    "sync_basic",
+];
+
+/// True when `key`, not one of [`SERVER_KEYS`], names something that could
+/// hold a secret typed by hand: a password, passphrase, token, key,
+/// secret, credential or cookie.
+fn could_hold_secret(key: &str) -> bool {
+    if SERVER_KEYS.contains(&key) {
+        return false;
+    }
+    let k = key.to_ascii_lowercase().replace('-', "_");
+    matches!(k.as_str(), "key" | "pass" | "pwd" | "pin")
+        || [
+            "password",
+            "passwd",
+            "passphrase",
+            "secret",
+            "token",
+            "credential",
+            "cookie",
+            "bearer",
+            "apikey",
+            "api_key",
+            "_key",
+        ]
+        .iter()
+        .any(|w| k.contains(w))
 }
 
 /// The credential store accounts of the server `id`, in the service
@@ -622,8 +838,11 @@ pub fn new_device_id() -> String {
 /// words, when the key is one with a fixed set or range.
 fn describe(key: &str, value: &toml::Value) -> Option<String> {
     let shown = match value {
-        toml::Value::String(s) => format!("\"{s}\""),
-        other => other.to_string(),
+        toml::Value::String(s) => shown_safely(s),
+        toml::Value::Integer(_) | toml::Value::Float(_) | toml::Value::Boolean(_) => {
+            value.to_string()
+        }
+        _ => "a table or list".to_owned(),
     };
     Some(match key {
         "gap_ms" => format!(
@@ -657,22 +876,26 @@ where
         {
             good = candidate;
         } else {
+            let shown = shown_id(&key);
+            let shown = shown.trim_matches('"');
             warnings.push(match describe(&key, &v) {
-                Some(why) => format!("{name}.{key} {why}"),
-                None => format!("{name}.{key} has an invalid value"),
+                Some(why) => format!("{name}.{shown} {why}"),
+                None => format!("{name}.{shown} has an invalid value"),
             });
         }
     }
     toml::Value::Table(good).try_into().unwrap_or_default()
 }
 
-/// `[catalogs.servers]` server by server: a value that does not fit is
-/// dropped and reported, the rest of the server kept.
+/// `[catalogs.servers]` server by server: a table under a bad id is kept
+/// aside unchanged with one warning; a key that could hold a secret is
+/// never read, with one warning for them all; a value that does not fit
+/// is dropped and reported, the rest of the server kept.
 pub(crate) fn catalog_servers_leniently(
     value: Option<toml::Value>,
     warnings: &mut Vec<String>,
-) -> BTreeMap<String, CatalogServer> {
-    let mut out = BTreeMap::new();
+) -> CatalogServers {
+    let mut out = CatalogServers::default();
     let Some(value) = value else {
         return out;
     };
@@ -680,13 +903,37 @@ pub(crate) fn catalog_servers_leniently(
         warnings.push("[catalogs.servers] is not a table".to_owned());
         return out;
     };
+    let mut secrets = Vec::new();
     for (id, v) in table {
+        if !catalog_server_id_ok(&id) {
+            warnings.push(format!(
+                "A catalog server was skipped: its id {} is not usable; {ID_RULE}. Its table stays in the file unchanged.",
+                shown_id(&id)
+            ));
+            out.skipped.insert(id, v);
+            continue;
+        }
         let name = format!("catalogs.servers.{id}");
-        let toml::Value::Table(server) = v else {
+        let toml::Value::Table(mut server) = v else {
             warnings.push(format!("[{name}] is not a table"));
             continue;
         };
-        out.insert(id, lenient(&name, server, warnings));
+        let secret_keys: Vec<String> = server
+            .keys()
+            .filter(|k| could_hold_secret(k))
+            .cloned()
+            .collect();
+        for key in secret_keys {
+            server.remove(&key);
+            secrets.push(format!("{name}.{}", shown_id(&key).trim_matches('"')));
+        }
+        out.map.insert(id, lenient(&name, server, warnings));
+    }
+    if !secrets.is_empty() {
+        warnings.push(format!(
+            "A password does not belong in the settings file: {} not read, and left out at the next save. textweaver keeps passwords in the system credential store.",
+            secrets.join(", ")
+        ));
     }
     out
 }
@@ -752,7 +999,7 @@ search_all = false
         assert_eq!(c.folder_in(&paths), paths.data_dir.join("catalog-books"));
         assert_eq!(
             c.server_folder_in(&paths, "home"),
-            paths.data_dir.join("catalog-books").join("home")
+            Some(paths.data_dir.join("catalog-books").join("home"))
         );
     }
 
@@ -876,19 +1123,40 @@ gap_ms = 99999
         };
         assert!(secret_kept.problems("k").is_empty(), "the store holds it");
         assert_eq!(
-            secret_kept.problems("a b"),
+            secret_kept.problems("a/b"),
             [
-                r#"The catalog server id "a b" may hold only letters, digits, hyphens and underscores."#
+                r#"Catalog server id "ab" is not usable: an id is 1 to 40 lower-case letters, digits and hyphens, not a device name such as con."#
             ]
         );
     }
 
     #[test]
     fn ids_names_and_accounts() {
-        assert!(catalog_server_id_ok("home-shelf_2"));
-        let long = "x".repeat(65);
-        for bad in ["", "a b", "a.b", "catalog:x", long.as_str()] {
+        let longest = "x".repeat(40);
+        for good in ["home-shelf-2", "0", "a", "com10", "lpt", longest.as_str()] {
+            assert!(catalog_server_id_ok(good), "{good}");
+        }
+        let long = "x".repeat(41);
+        for bad in [
+            "",
+            "a b",
+            "a.b",
+            "a_b",
+            "catalog:x",
+            "a:b",
+            "a/b",
+            "a\\b",
+            "../x",
+            "..",
+            "-x",
+            "Home",
+            "HOME",
+            long.as_str(),
+        ] {
             assert!(!catalog_server_id_ok(bad), "{bad}");
+        }
+        for device in ["con", "prn", "aux", "nul", "com1", "com9", "lpt1", "lpt9"] {
+            assert!(!catalog_server_id_ok(device), "{device}");
         }
         assert_eq!(
             credential_accounts("home"),
@@ -903,6 +1171,149 @@ gap_ms = 99999
         assert_eq!(clean_device_name("a\u{202E}b\u{0007}c"), "abc");
         assert_eq!(clean_device_name(&"n".repeat(50)).chars().count(), 40);
         assert_eq!(clean_device_name("\u{200B}"), "textweaver");
+    }
+
+    #[test]
+    fn a_bad_id_is_skipped_kept_in_the_file_and_never_a_folder() {
+        let (s, w) = load(
+            r#"
+[catalogs.servers."../../Documents"]
+catalog = "https://books.example/opds"
+
+[catalogs.servers.home]
+catalog = "https://books.example/opds"
+
+[catalogs.servers.Home]
+catalog = "https://other.example/opds"
+
+[catalogs.servers.con]
+sync = "https://books.example/sync"
+
+[catalogs.servers."a:b"]
+catalog = "https://books.example/opds"
+
+[catalogs.servers.""]
+catalog = "https://books.example/opds"
+"#,
+        );
+        let c = &s.catalogs;
+        assert_eq!(c.servers.keys().collect::<Vec<_>>(), ["home"]);
+        assert_eq!(
+            c.servers["home"].catalog, "https://books.example/opds",
+            "the case twin is not used"
+        );
+        assert_eq!(c.servers.skipped().len(), 5);
+        let skipped: Vec<&String> = w
+            .iter()
+            .filter(|x| x.starts_with("A catalog server was skipped"))
+            .collect();
+        assert_eq!(skipped.len(), 5, "{w:#?}");
+        for x in &skipped {
+            let id = x
+                .split_once("its id ")
+                .and_then(|(_, rest)| rest.split_once(" is not usable"))
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| panic!("{x}"));
+            assert!(
+                !id.contains('/') && !id.contains(':') && !id.contains('.'),
+                "{x}"
+            );
+        }
+        assert!(
+            skipped
+                .iter()
+                .any(|x| x.contains("its id \"Documents\" is not usable")),
+            "{skipped:#?}"
+        );
+        assert!(
+            skipped.iter().any(|x| x.contains("(empty or unreadable)")),
+            "{skipped:#?}"
+        );
+
+        let paths = Paths::under(std::path::Path::new("root"));
+        let books = c.folder_in(&paths);
+        for bad in ["../../Documents", "a/b", "a\\b", "a:b", "", "Home", "con"] {
+            assert_eq!(c.server_folder_in(&paths, bad), None, "{bad}");
+        }
+        assert!(
+            c.server_folder_in(&paths, "home")
+                .unwrap()
+                .starts_with(&books)
+        );
+
+        let text = s.to_minimal_toml().unwrap();
+        let (back, _) = load(&text);
+        assert_eq!(
+            back.catalogs.servers.skipped(),
+            c.servers.skipped(),
+            "written back unchanged: {text}"
+        );
+        assert!(text.contains("other.example"), "{text}");
+    }
+
+    #[test]
+    fn a_folder_with_dot_dot_is_not_used() {
+        let (s, w) = load(
+            r#"
+[catalogs]
+folder = "../../Documents"
+
+[catalogs.servers.home]
+catalog = "https://books.example/opds"
+folder = "books/../../../Desktop"
+"#,
+        );
+        let c = &s.catalogs;
+        let paths = Paths::under(std::path::Path::new("root"));
+        assert_eq!(c.folder_in(&paths), paths.data_dir.join("catalog-books"));
+        assert_eq!(
+            c.server_folder_in(&paths, "home"),
+            Some(paths.data_dir.join("catalog-books").join("home"))
+        );
+        for path in ["catalogs.folder", "catalogs.servers.home.folder"] {
+            assert!(w.iter().any(|x| x.starts_with(path)), "{path} in {w:#?}");
+        }
+    }
+
+    #[test]
+    fn a_password_typed_into_the_file_is_never_read_or_kept() {
+        let (s, w) = load(
+            r#"
+[catalogs.servers.home]
+catalog = "https://books.example/opds"
+address_is_secret = false
+password = "hunter2-value"
+API-Key = "abc123-value"
+sync_token = "tok-value"
+"#,
+        );
+        let home = &s.catalogs.servers["home"];
+        assert!(home.extra.is_empty(), "{:?}", home.extra);
+        let said: Vec<&String> = w
+            .iter()
+            .filter(|x| x.starts_with("A password does not belong in the settings file"))
+            .collect();
+        assert_eq!(said.len(), 1, "one message: {w:#?}");
+        for key in ["home.password", "home.API-Key", "home.sync_token"] {
+            assert!(said[0].contains(key), "{key}: {}", said[0]);
+        }
+        let all = w.join(" ");
+        assert!(!all.contains("-value"), "no value echoed: {all}");
+        let text = s.to_minimal_toml().unwrap();
+        assert!(!text.contains("-value"), "{text}");
+        let json =
+            serde_json::to_string(&crate::settings_io::settings_to_json(&s).unwrap()).unwrap();
+        assert!(!json.contains("-value"), "{json}");
+    }
+
+    #[test]
+    fn warnings_never_echo_hidden_characters() {
+        let (_, w) = load(
+            "[catalogs]\ndevice_name = \"tab\\u001b[31mlet\"\n\n[catalogs.servers.net]\ncatalog = \"https://books.example/opds\"\nsync_match = \"x\\u001b[2Jy\"\n",
+        );
+        let all = w.join(" ");
+        assert!(!all.contains('\u{1b}'), "{all}");
+        assert!(all.contains("catalogs.device_name"), "{all}");
     }
 
     #[test]
