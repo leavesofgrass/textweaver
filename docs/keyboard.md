@@ -438,6 +438,8 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Download the dictation model chosen in the settings, after saying its size and license | palette | palette | palette | `download_dictation_model` |
 | Turn CW keying on or off: Morse code from a key or paddle is typed where the keyboard would type | `Alt+Shift+F11` | `Alt+Shift+F11` | `Option+Shift+F11` | `cw_keying` |
 | Turn Morse keying with the mouse buttons on or off | palette | palette | palette | `cw_mouse_keying` |
+| Make the keyer's dits and dahs one word per minute slower, and say the keying speed | palette | palette | palette | `cw_keying_slower` |
+| Make the keyer's dits and dahs one word per minute faster, and say the keying speed | palette | palette | palette | `cw_keying_faster` |
 | Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus | palette | palette | palette | `cw_setup_key` |
 | Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list | palette | palette | palette | `cw_choose_input` |
 
@@ -750,6 +752,8 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | Import references from a BibTeX, RIS, or CSL-JSON file into your library | `import_references` |
 | Download the dictation model chosen in the settings, after saying its size and license | `download_dictation_model` |
 | Turn Morse keying with the mouse buttons on or off | `cw_mouse_keying` |
+| Make the keyer's dits and dahs one word per minute slower, and say the keying speed | `cw_keying_slower` |
+| Make the keyer's dits and dahs one word per minute faster, and say the keying speed | `cw_keying_faster` |
 | Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus | `cw_setup_key` |
 | Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list | `cw_choose_input` |
 | Choose what the browser preview follows: nothing, each save, or your typing | `cycle_preview_follow` |
