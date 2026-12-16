@@ -238,7 +238,8 @@ expression: view(&doc)
     "language": "en",
     "path": null,
     "properties": {
-      "textweaver.accessibility": "{\"summary\":null,\"access_modes\":[],\"sufficient\":[],\"features\":[],\"hazards\":[],\"conformance\":[],\"certifier\":null}"
+      "textweaver.accessibility": "{\"summary\":null,\"access_modes\":[],\"sufficient\":[],\"features\":[],\"hazards\":[],\"conformance\":[],\"certifier\":null}",
+      "textweaver.spine": "{\"itemrefs\":4,\"chapters\":[{\"itemref\":0,\"start\":0},{\"itemref\":2,\"start\":51},{\"itemref\":3,\"start\":248}]}"
     },
     "title": "Sample EPUB Book"
   },

@@ -13,6 +13,7 @@ mod captions;
 mod documents;
 mod epub_access;
 mod epub_mathml;
+mod epub_spine;
 mod fixtures;
 mod hostile;
 mod hostile_w3d;

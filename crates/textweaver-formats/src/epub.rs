@@ -40,6 +40,11 @@
 //!   can say "No accessibility information given."; [`accessibility`]
 //!   reads it back. Values are cut at [`MAX_ACCESS_CHARS`], lists at
 //!   [`MAX_ACCESS_ITEMS`], and control characters are dropped.
+//! - The chapter table position sync needs is kept as a [`SpineTable`]
+//!   under [`SPINE_PROPERTY`]: where each file of the reading order that
+//!   is read begins in the text, with its place among every `itemref` of
+//!   the package file (entries not read, such as a cover page or the
+//!   navigation file, still count). [`spine_table`] reads it back.
 
 use std::collections::{HashMap, HashSet};
 
@@ -108,6 +113,11 @@ struct Book {
     language: Option<String>,
     /// Content documents in reading order (member paths).
     spine: Vec<String>,
+    /// For each entry of `spine`, its place among every `itemref` of the
+    /// package file, counted from 0, the entries not read included.
+    spine_itemrefs: Vec<usize>,
+    /// How many `itemref`s the package file lists.
+    itemrefs: usize,
     toc: Vec<TocEntry>,
     /// The page list: each entry's title is a printed page number.
     pages: Vec<TocEntry>,
@@ -118,6 +128,40 @@ struct Book {
 /// The `DocumentMeta::properties` key holding an EPUB's accessibility
 /// metadata, as JSON (see [`accessibility`]).
 pub const ACCESSIBILITY_PROPERTY: &str = "textweaver.accessibility";
+
+/// The `DocumentMeta::properties` key holding an EPUB's chapter table, as
+/// JSON (see [`spine_table`]).
+pub const SPINE_PROPERTY: &str = "textweaver.spine";
+
+/// Where one entry of the book's reading order begins in the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpineChapter {
+    /// Its place among every `itemref` of the package file, counted from
+    /// 0, including entries textweaver does not read (a cover image's
+    /// page, the navigation file). Position sync turns it into KOReader's
+    /// `DocFragment[N]` in one function of its own.
+    pub itemref: usize,
+    /// The character where its text begins.
+    pub start: usize,
+}
+
+/// An EPUB's chapter table, kept with the document under
+/// [`SPINE_PROPERTY`]: one [`SpineChapter`] for each file of the reading
+/// order that textweaver reads, in reading order, and how many `itemref`s
+/// the package file lists in all.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpineTable {
+    /// How many `itemref`s the package file lists, read or not.
+    pub itemrefs: usize,
+    /// The files read, in reading order.
+    pub chapters: Vec<SpineChapter>,
+}
+
+/// Reads back an EPUB's chapter table; `None` for a document that has
+/// none (not an EPUB).
+pub fn spine_table(meta: &DocumentMeta) -> Option<SpineTable> {
+    serde_json::from_str(meta.properties.get(SPINE_PROPERTY)?).ok()
+}
 
 /// Most characters kept from one accessibility value (the summary, a
 /// conformance claim, a certifier); the rest is cut, ending "...".
@@ -387,10 +431,12 @@ fn read_book(pkg: &mut Package) -> Result<Book, LoadError> {
         ncx_path = Some(path.clone());
     }
     let mut seen = HashSet::new();
-    for itemref in opf
+    for (place, itemref) in opf
         .descendants()
         .filter(|n| n.tag_name().name() == "itemref")
+        .enumerate()
     {
+        book.itemrefs = place + 1;
         let Some((path, media, props)) = itemref.attribute("idref").and_then(|i| manifest.get(i))
         else {
             continue;
@@ -404,6 +450,7 @@ fn read_book(pkg: &mut Package) -> Result<Book, LoadError> {
         }
         if seen.insert(path.clone()) {
             book.spine.push(path.clone());
+            book.spine_itemrefs.push(place);
         }
     }
     refuse_drm(pkg, &book.spine)?;
@@ -635,7 +682,8 @@ fn convert(
     let mut b = Builder::new();
     let mut sections = Sections { open: Vec::new() };
     let mut pages = crate::html::Pages::default();
-    for file in &book.spine {
+    let mut chapters = Vec::with_capacity(book.spine.len());
+    for (file, &itemref) in book.spine.iter().zip(&book.spine_itemrefs) {
         let Some(text) = pkg.read_text(file)? else {
             continue;
         };
@@ -655,6 +703,10 @@ fn convert(
             .filter_map(|p| Some((p.fragment.clone()?, p.title.clone())))
             .collect();
         b.paragraph_break();
+        chapters.push(SpineChapter {
+            itemref,
+            start: b.next_start(),
+        });
         for e in at_start {
             sections.open(&mut b, e);
         }
@@ -679,8 +731,21 @@ fn convert(
         }
     }
     pages.close(&mut b);
+    // A break asked for after the last text is never written, so a start
+    // can lie past the end; it is cut to the end.
+    let len = b.len_chars();
     let (text, mut markers) = b.finish();
     label_sections_by_heading(&text, &mut markers);
+    for c in &mut chapters {
+        c.start = c.start.min(len);
+    }
+    let spine = SpineTable {
+        itemrefs: book.itemrefs,
+        chapters,
+    };
+    if let Ok(json) = serde_json::to_string(&spine) {
+        meta.properties.insert(SPINE_PROPERTY.to_owned(), json);
+    }
     Ok((text, markers))
 }
 

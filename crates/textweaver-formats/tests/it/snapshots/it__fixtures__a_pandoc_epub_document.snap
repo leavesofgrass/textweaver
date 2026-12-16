@@ -421,7 +421,8 @@ expression: view(&doc)
     "language": "en-US",
     "path": null,
     "properties": {
-      "textweaver.accessibility": "{\"summary\":null,\"access_modes\":[\"textual\"],\"sufficient\":[[\"textual\"]],\"features\":[\"alternativeText\",\"readingOrder\",\"structuralNavigation\",\"tableOfContents\"],\"hazards\":[\"none\"],\"conformance\":[],\"certifier\":null}"
+      "textweaver.accessibility": "{\"summary\":null,\"access_modes\":[\"textual\"],\"sufficient\":[[\"textual\"]],\"features\":[\"alternativeText\",\"readingOrder\",\"structuralNavigation\",\"tableOfContents\"],\"hazards\":[\"none\"],\"conformance\":[],\"certifier\":null}",
+      "textweaver.spine": "{\"itemrefs\":2,\"chapters\":[{\"itemref\":0,\"start\":0},{\"itemref\":1,\"start\":39}]}"
     },
     "title": "Sample Markdown Document"
   },

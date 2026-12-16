@@ -360,6 +360,30 @@ test = false
 doc = false
 bench = false
 
+# Beta 7: reading position sync. A sync server's answers to a fetch and a
+# send, and position strings from other devices.
+
+[[bin]]
+name = "kosync_fetch"
+path = "fuzz_targets/kosync_fetch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kosync_send"
+path = "fuzz_targets/kosync_send.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "position"
+path = "fuzz_targets/position.rs"
+test = false
+doc = false
+bench = false
+
 # Beta 6 (security QW9): join links and pasted join codes, the update
 # check's network answers, clipboard bitmaps, and Obsidian canvases.
 
