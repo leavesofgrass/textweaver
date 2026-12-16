@@ -239,7 +239,7 @@ pub enum MenuId {
     /// Tools, Live documents, Publish: publishing this document live and
     /// check-ins.
     LivePublish,
-    /// File, Catalogs: book catalogs and reading position sync (beta 7).
+    /// Tools, Catalogs: book catalogs and reading position sync (beta 7).
     Catalogs,
 }
 
@@ -375,7 +375,6 @@ impl MenuId {
                 Do(A::QueueDocument),
                 Do(A::EditDocumentDetails),
                 Sub(MenuId::Recent),
-                Sub(MenuId::Catalogs),
                 Sep,
                 Do(A::NewDocument),
                 Do(A::NewFromTemplate),
@@ -780,6 +779,7 @@ impl MenuId {
                 Sub(MenuId::Morse),
                 Sep,
                 Sub(MenuId::Sync),
+                Sub(MenuId::Catalogs),
                 Sub(MenuId::Live),
                 Sep,
                 Do(A::ManageComponents),
@@ -2145,14 +2145,11 @@ mod tests {
     }
 
     /// Each menu stays short enough to hear through (about 20 items).
-    /// File has 22 since beta 7's Catalogs submenu (the catalogs spec,
-    /// J1), pending the owner's word; three of them (Browse files,
-    /// Export audio, Batch convert) are hidden in a version without them.
     #[test]
     fn menus_stay_short() {
         for m in MenuId::ALL {
             let n = m.entries().iter().filter(|e| **e != Sep).count();
-            assert!(n <= 22, "{m:?} has {n} items");
+            assert!(n <= 21, "{m:?} has {n} items");
         }
     }
 

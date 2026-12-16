@@ -21,10 +21,10 @@ position-sync-not-in-build = Position sync is not in this version. Use a release
 
 ## The servers list: empty, it says what it is and what to do next, in
 ## two lines.
-catalog-no-server = No server is saved. Add one in File, Catalogs.
+catalog-no-server = No server is saved. Add one in Tools, Catalogs.
 catalog-servers-empty-hint = Add a server or a known catalog here.
 catalog-signed-in = Signed in as { $user }.
-catalog-server-unknown = No saved server named { $server }. Check the list in File, Catalogs.
+catalog-server-unknown = No saved server named { $server }. Check the list in Tools, Catalogs.
 catalog-switched = Switched to { $server }.
 
 ## The server form, its file, and forgetting.
