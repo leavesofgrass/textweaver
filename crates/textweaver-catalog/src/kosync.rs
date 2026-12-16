@@ -112,9 +112,13 @@ impl Route {
 
     /// The route's address under the server's sync address: the trailing
     /// slashes of `base` dropped, then `/` and the path. Some servers want
-    /// no trailing slash, and none needs one.
+    /// no trailing slash, and none needs one. A query or fragment in
+    /// `base` stays after the path, where it belongs.
     pub fn address(&self, base: &str) -> String {
-        format!("{}/{}", base.trim_end_matches('/'), self.path())
+        // '?' and '#' are ASCII, so the split is on a char boundary.
+        let cut = base.find(['?', '#']).unwrap_or(base.len());
+        let (path, tail) = base.split_at(cut);
+        format!("{}/{}{tail}", path.trim_end_matches('/'), self.path())
     }
 
     /// KOReader's timeouts: 2 and 5 seconds for a place, 5 and 10 for the
@@ -225,8 +229,10 @@ impl fmt::Debug for SignIn {
     }
 }
 
-/// The book's details, sent only with the server's titles switch on.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+/// The book's details, sent only with the server's titles switch on. Its
+/// debug form names no title or file name, so a stray log line cannot
+/// write one.
+#[derive(Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Metadata {
     /// The file's name with its extension.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -239,8 +245,19 @@ pub struct Metadata {
     pub authors: Option<String>,
 }
 
-/// The body of `PUT /syncs/progress`.
-#[derive(Clone, Debug, PartialEq, Serialize)]
+impl fmt::Debug for Metadata {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Metadata")
+            .field("filename", &self.filename.is_some())
+            .field("title", &self.title.is_some())
+            .field("authors", &self.authors.is_some())
+            .finish()
+    }
+}
+
+/// The body of `PUT /syncs/progress`. Its debug form names no book, place
+/// or device, only what is there.
+#[derive(Clone, PartialEq, Serialize)]
 pub struct PlaceSent {
     /// The book's fingerprint.
     pub document: String,
@@ -258,10 +275,24 @@ pub struct PlaceSent {
     pub metadata: Option<Metadata>,
 }
 
+impl fmt::Debug for PlaceSent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PlaceSent")
+            .field("progress_bytes", &self.progress.len())
+            .field("percentage", &self.percentage)
+            .field("metadata", &self.metadata)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The device name sent when the reader's cleans to nothing.
+pub const DEFAULT_DEVICE_NAME: &str = "textweaver";
+
 impl PlaceSent {
-    /// The body for a place. `device` is the reader's device name, already
-    /// cleaned by the settings; `metadata` is given only when the server's
-    /// titles switch is on.
+    /// The body for a place. `device` is the reader's device name; it is
+    /// cleaned again here ([`clean_device_name`]), and [`DEFAULT_DEVICE_NAME`]
+    /// is sent when nothing is left. `metadata` is given only when the
+    /// server's titles switch is on.
     pub fn new(
         document: Fingerprint,
         progress: String,
@@ -270,11 +301,15 @@ impl PlaceSent {
         device_id: &str,
         metadata: Option<Metadata>,
     ) -> PlaceSent {
+        let mut device = clean_device_name(device);
+        if device.is_empty() {
+            DEFAULT_DEVICE_NAME.clone_into(&mut device);
+        }
         PlaceSent {
             document: document.to_hex(),
             progress,
             percentage: fraction.as_f64(),
-            device: device.to_owned(),
+            device,
             device_id: device_id.to_owned(),
             metadata,
         }
@@ -367,10 +402,11 @@ pub enum Fetched {
     /// A 401: the sign-in was refused. Stop, and say it once.
     SignInRefused,
     /// Will not work for this book until something changes (a 400 or
-    /// 403, another 4xx, or a reply that could not be read).
+    /// 403, another 4xx, or a place string over its limit).
     Refused(Reason),
-    /// The server is away for now (a 5xx other than 502, a 408 or 429, or
-    /// a status no server should send). A timeout or no route, which the
+    /// The server is away for now (a 5xx other than 502, a 408 or 429, a
+    /// status no server should send, or a 200 whose body is not the
+    /// protocol's JSON or is too large). A timeout or no route, which the
     /// client sees before any status, is this too.
     Away(Reason),
 }
@@ -421,9 +457,15 @@ pub fn read_fetch(status: u16, body: &[u8], now: i64) -> Fetched {
         400..=499 => return Fetched::Refused(Reason::Other),
         _ => return Fetched::Away(Reason::Other),
     }
+    // An empty answer means nothing stored (H7). A body that is not the
+    // protocol's JSON (a captive portal's page, a proxy's error) says
+    // nothing about the book: a passing fault, not a refusal.
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Fetched::NothingStored;
+    }
     let object = match json_object(body) {
         Ok(o) => o,
-        Err(reason) => return Fetched::Refused(reason),
+        Err(reason) => return Fetched::Away(reason),
     };
     // The protocol's sign of nothing stored: no percentage.
     if object.get("percentage").is_none_or(Value::is_null) {
@@ -460,13 +502,18 @@ pub fn read_fetch(status: u16, body: &[u8], now: i64) -> Fetched {
     })
 }
 
-/// Reads the answer to `PUT /syncs/progress`. Success is 200 only (R6).
+/// Reads the answer to `PUT /syncs/progress`. Success is 200 only (R6),
+/// with the protocol's JSON object or an empty body; a 200 with anything
+/// else (a captive portal's page over plain HTTP) is kept, not taken as
+/// stored.
 pub fn read_send(status: u16, body: &[u8], now: i64) -> Sent {
     match status {
-        200 => Sent::Stored {
-            time: json_object(body)
-                .ok()
-                .and_then(|o| o.get("timestamp").and_then(|t| server_time(t, now))),
+        200 if body.iter().all(u8::is_ascii_whitespace) => Sent::Stored { time: None },
+        200 => match json_object(body) {
+            Ok(o) => Sent::Stored {
+                time: o.get("timestamp").and_then(|t| server_time(t, now)),
+            },
+            Err(reason) => Sent::Kept(reason),
         },
         401 => Sent::SignInRefused,
         400 | 403 => Sent::Final(Reason::BookRefused),
@@ -572,17 +619,19 @@ fn iso_seconds(s: &str) -> Option<i64> {
     let offset = match rest {
         [] | [b'Z' | b'z'] => 0,
         [sign @ (b'+' | b'-'), tail @ ..] => {
-            let tail = std::str::from_utf8(tail).ok()?;
-            let (h, m) = match tail.len() {
-                5 if tail.as_bytes()[2] == b':' => (&tail[..2], &tail[3..]),
-                4 => (&tail[..2], &tail[2..]),
-                2 => (tail, "00"),
+            // Bytes only, matched whole: a character of several bytes is
+            // simply not a digit, and nothing is sliced inside it.
+            let (h, m) = match *tail {
+                [h1, h2, b':', m1, m2] | [h1, h2, m1, m2] => ([h1, h2], [m1, m2]),
+                [h1, h2] => ([h1, h2], [b'0', b'0']),
                 _ => return None,
             };
-            if !h.bytes().chain(m.bytes()).all(|c| c.is_ascii_digit()) {
-                return None;
-            }
-            let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+            let two = |d: [u8; 2]| -> Option<i64> {
+                d.iter()
+                    .all(u8::is_ascii_digit)
+                    .then(|| i64::from(d[0] - b'0') * 10 + i64::from(d[1] - b'0'))
+            };
+            let (h, m) = (two(h)?, two(m)?);
             if h > 23 || m > 59 {
                 return None;
             }
@@ -684,6 +733,15 @@ mod tests {
         assert_eq!(
             Route::Fetch(d).address("https://books.example"),
             format!("https://books.example/syncs/progress/{}", d.to_hex())
+        );
+        // A query or fragment stays after the path.
+        assert_eq!(
+            Route::Check.address("https://books.example/sync/?shelf=1#top"),
+            "https://books.example/sync/users/auth?shelf=1#top"
+        );
+        assert_eq!(
+            Route::Check.address("https://books.example/s\u{e9}/#x?y"),
+            "https://books.example/s\u{e9}/users/auth#x?y"
         );
         assert_eq!(
             Route::Fetch(d).timeouts(),
@@ -807,6 +865,8 @@ mod tests {
             (200, &b"{}"[..]),
             (200, br#"{"document":"x"}"#),
             (200, br#"{"percentage":null,"progress":"3"}"#),
+            (200, b""),
+            (200, b"  \n"),
             (404, b""),
             (404, b"<html>not found</html>"),
             (502, b""),
@@ -842,19 +902,21 @@ mod tests {
         );
         assert_eq!(read_fetch(302, b"", NOW), Fetched::Away(Reason::Other));
         assert_eq!(read_fetch(202, b"", NOW), Fetched::Away(Reason::Other));
-        assert_eq!(
-            read_fetch(200, b"not json", NOW),
-            Fetched::Refused(Reason::Unreadable)
-        );
-        assert_eq!(
-            read_fetch(200, b"[1,2]", NOW),
-            Fetched::Refused(Reason::Unreadable)
-        );
-        let huge = vec![b' '; MAX_REPLY_BYTES + 1];
-        assert_eq!(
-            read_fetch(200, &huge, NOW),
-            Fetched::Refused(Reason::TooLarge)
-        );
+        // A 200 that is not the protocol's JSON says nothing about the
+        // book: a passing fault.
+        for body in [
+            &b"not json"[..],
+            b"[1,2]",
+            b"<html>Sign in to Wi-Fi</html>",
+            b"\"text\"",
+        ] {
+            assert_eq!(
+                read_fetch(200, body, NOW),
+                Fetched::Away(Reason::Unreadable)
+            );
+        }
+        let huge = vec![b'x'; MAX_REPLY_BYTES + 1];
+        assert_eq!(read_fetch(200, &huge, NOW), Fetched::Away(Reason::TooLarge));
     }
 
     #[test]
@@ -904,6 +966,16 @@ mod tests {
             }
         );
         assert_eq!(read_send(200, b"", NOW), Sent::Stored { time: None });
+        assert_eq!(read_send(200, b"{}", NOW), Sent::Stored { time: None });
+        // A captive portal's page is not a place stored.
+        assert_eq!(
+            read_send(200, b"<html>Sign in to Wi-Fi</html>", NOW),
+            Sent::Kept(Reason::Unreadable)
+        );
+        assert_eq!(
+            read_send(200, &vec![b'x'; MAX_REPLY_BYTES + 1], NOW),
+            Sent::Kept(Reason::TooLarge)
+        );
         assert_eq!(read_send(401, b"", NOW), Sent::SignInRefused);
         assert_eq!(read_send(400, b"", NOW), Sent::Final(Reason::BookRefused));
         assert_eq!(read_send(403, b"", NOW), Sent::Final(Reason::BookRefused));
@@ -941,7 +1013,227 @@ mod tests {
             Reason::Other,
         ] {
             assert!(r.message_id().starts_with("catalog-reason-"), "{r:?}");
+            // The id is defined in the English catalog.
+            let defined = CATALOG_FTL.lines().any(|l| {
+                l.split_once(" = ")
+                    .is_some_and(|(id, _)| id == r.message_id())
+            });
+            assert!(defined, "{} is not in catalogs.ftl", r.message_id());
         }
+    }
+
+    /// The English catalog of these messages, read at build time.
+    const CATALOG_FTL: &str = include_str!("../../textweaver-lexicon/locales/en/catalogs.ftl");
+
+    /// A small fixed generator (xorshift), so the inputs below are the
+    /// same on every run and need no new dependency.
+    struct Gen(u64);
+
+    impl Gen {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        fn bytes(&mut self) -> Vec<u8> {
+            (0..self.below(200)).map(|_| self.next() as u8).collect()
+        }
+
+        fn text(&mut self) -> String {
+            const CHARS: &[char] = &[
+                'a',
+                '0',
+                '9',
+                ':',
+                '-',
+                '+',
+                'T',
+                'Z',
+                '.',
+                ' ',
+                '/',
+                '[',
+                ']',
+                '\u{e9}',
+                '\u{20ac}',
+                '\u{1f600}',
+                '\u{202e}',
+                '\u{ad}',
+                '\u{0}',
+                '\n',
+                '"',
+                '\\',
+            ];
+            (0..self.below(40))
+                .map(|_| CHARS[self.below(CHARS.len())])
+                .collect()
+        }
+
+        fn json(&mut self, depth: u32) -> Value {
+            match self.below(if depth > 3 { 5 } else { 7 }) {
+                0 => Value::Null,
+                1 => Value::Bool(self.next().is_multiple_of(2)),
+                2 => Value::from(self.next() as i64),
+                3 => Value::from(f64::from_bits(self.next())),
+                4 => Value::from(self.text()),
+                5 => Value::Array((0..self.below(4)).map(|_| self.json(depth + 1)).collect()),
+                _ => self.object(depth + 1),
+            }
+        }
+
+        /// An object with the protocol's keys, and others, holding any
+        /// shape.
+        fn object(&mut self, depth: u32) -> Value {
+            const KEYS: &[&str] = &[
+                "percentage",
+                "progress",
+                "device",
+                "device_id",
+                "timestamp",
+                "document",
+                "x",
+            ];
+            let mut m = Map::new();
+            for _ in 0..self.below(8) {
+                let key = KEYS[self.below(KEYS.len())].to_owned();
+                m.insert(key, self.json(depth));
+            }
+            Value::Object(m)
+        }
+    }
+
+    /// Checks one reply through every reader, with every status worth
+    /// trying; nothing may panic, and a place is within its limits.
+    fn every_reader(body: &[u8]) {
+        for status in [200, 201, 400, 401, 403, 404, 429, 500, 502] {
+            if let Fetched::Place(p) = read_fetch(status, body, NOW) {
+                assert!(p.progress.len() <= MAX_PROGRESS_BYTES);
+                assert!(p.device.chars().count() <= MAX_DEVICE_CHARS);
+                assert!(p.device_id.len() <= MAX_DEVICE_ID_BYTES);
+                assert!(p.time.is_none_or(|t| t > 0 && t <= NOW + 86_400));
+                let _ = crate::position::parse_progress(&p.progress);
+            }
+            let _ = read_send(status, body, NOW);
+        }
+    }
+
+    #[test]
+    fn no_reply_makes_the_readers_panic() {
+        let valid = [
+            serde_json::json!({
+                "document": "x",
+                "percentage": 0.42,
+                "progress": "/body/DocFragment[9]/body/p[2]/text().0",
+                "device": "Kobo",
+                "device_id": "kobo-1",
+                "timestamp": 1_796_999_000,
+            })
+            .to_string(),
+            r#"{"document":"x","timestamp":"2026-12-11T10:22:00+01:00"}"#.to_owned(),
+        ];
+        for seed in [1_u64, 7, 42, 2_026, 0x9e37_79b9_7f4a_7c15] {
+            let mut g = Gen(seed);
+            for _ in 0..1_000 {
+                every_reader(&g.bytes());
+                every_reader(g.object(0).to_string().as_bytes());
+                every_reader(g.json(0).to_string().as_bytes());
+                let _ = server_time(&Value::from(g.text()), NOW);
+                let _ = clean_device_name(&g.text());
+            }
+        }
+        // Every truncation of a valid reply, and each with a byte changed.
+        for reply in &valid {
+            let b = reply.as_bytes();
+            for cut in 0..=b.len() {
+                every_reader(&b[..cut]);
+            }
+            let mut g = Gen(99);
+            for _ in 0..500 {
+                let mut changed = b.to_vec();
+                let at = g.below(changed.len());
+                changed[at] = g.next() as u8;
+                every_reader(&changed);
+            }
+        }
+    }
+
+    #[test]
+    fn non_ascii_anywhere_in_a_time_is_no_time_and_no_panic() {
+        let valid = "2026-12-11T10:22:00.250+01:00";
+        assert!(iso_seconds(valid).is_some());
+        for extra in ['\u{e9}', '\u{20ac}', '\u{1f600}'] {
+            let chars: Vec<char> = valid.chars().collect();
+            for at in 0..=chars.len() {
+                // Put in, and put in place of, the character at `at`.
+                let mut put_in = chars.clone();
+                put_in.insert(at, extra);
+                let put_in: String = put_in.into_iter().collect();
+                assert_eq!(iso_seconds(&put_in), None, "{put_in}");
+                if at < chars.len() {
+                    let mut replaced = chars.clone();
+                    replaced[at] = extra;
+                    let replaced: String = replaced.into_iter().collect();
+                    assert_eq!(iso_seconds(&replaced), None, "{replaced}");
+                }
+            }
+        }
+        // The reviewer's cases, through a whole fetch.
+        for stamp in [
+            "2026-12-11T10:22:00+1\u{e9}1",
+            "2026-12-11T10:22:00+1\u{20ac}",
+        ] {
+            let body = serde_json::json!({
+                "percentage": 0.5,
+                "progress": "x",
+                "timestamp": stamp,
+            })
+            .to_string();
+            let Fetched::Place(p) = read_fetch(200, body.as_bytes(), NOW) else {
+                panic!("a place");
+            };
+            assert_eq!(p.time, None);
+            assert_eq!(
+                read_send(200, body.as_bytes(), NOW),
+                Sent::Stored { time: None }
+            );
+        }
+    }
+
+    #[test]
+    fn a_place_sent_names_nothing_in_its_debug_form() {
+        let meta = Metadata {
+            filename: Some("moby-dick.epub".into()),
+            title: Some("Moby-Dick".into()),
+            authors: Some("Herman Melville".into()),
+        };
+        let sent = PlaceSent::new(
+            doc(),
+            "/body/DocFragment[9]/body".into(),
+            Fraction::default(),
+            " \u{202e}Kobo\u{7}  Libra ",
+            "kobo-1",
+            Some(meta),
+        );
+        let shown = format!("{sent:?}");
+        for secret in ["Moby", "moby", "Melville", "Kobo", "kobo-1", "DocFragment"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert_eq!(sent.device, "Kobo Libra", "cleaned again");
+        let blank = PlaceSent::new(
+            doc(),
+            "1".into(),
+            Fraction::default(),
+            "\u{200b}",
+            "i",
+            None,
+        );
+        assert_eq!(blank.device, DEFAULT_DEVICE_NAME);
     }
 
     #[test]
