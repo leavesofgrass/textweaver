@@ -260,5 +260,6 @@ setting-speech-cw-tree-view
 setting-speech-cw-tree-view-help
 setting-speech-cw-tree-zoom
 setting-speech-cw-tree-zoom-help
+settings-type-a-number-or-empty
 settings-unit-dits
 settings-unit-hours

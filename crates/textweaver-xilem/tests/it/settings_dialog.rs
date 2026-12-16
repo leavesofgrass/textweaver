@@ -305,8 +305,17 @@ fn the_dialog_names_its_sections_and_settings_with_their_roles() {
             SettingKind::Table => Role::Label,
         };
         assert_eq!(node.role(), want, "{}", s.path);
-        if let SettingKind::Number { min, max, .. } = s.kind {
-            assert_eq!(node.min_numeric_value(), Some(min), "{}", s.path);
+        if let SettingKind::Number {
+            min,
+            max,
+            step,
+            ref first,
+            ..
+        } = s.kind
+        {
+            // A named first step sits one step below the smallest number.
+            let low = if first.is_some() { min - step } else { min };
+            assert_eq!(node.min_numeric_value(), Some(low), "{}", s.path);
             assert_eq!(node.max_numeric_value(), Some(max), "{}", s.path);
             assert!(node.numeric_value().is_some(), "{}", s.path);
         }

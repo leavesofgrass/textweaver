@@ -96,6 +96,8 @@ settings-entries =
     }
 settings-type-on-or-off = Type on or off.
 settings-type-a-number = Type a number from { $min } to { $max }.
+# A number with a named first step: an empty entry chooses the name.
+settings-type-a-number-or-empty = Type a number from { $min } to { $max }. Leave it empty for { $name }.
 settings-outside = { $n } is outside { $min } to { $max }.
 # $names are the choices, joined with commas.
 settings-choose-one-of = Choose one of: { $names }.

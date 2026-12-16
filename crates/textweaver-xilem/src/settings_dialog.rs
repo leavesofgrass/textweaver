@@ -60,6 +60,10 @@ pub enum RowKind {
         max: f64,
         /// How much Left and Right change it.
         step: f64,
+        /// The setting has a named first step before `min` ("same as
+        /// character speed"); `value` is one step below `min` while it is
+        /// chosen, and the value text names it.
+        first: bool,
     },
     /// A combo box: Left and Right take the previous or next choice.
     Choice,
@@ -161,11 +165,22 @@ impl FormRow {
     pub fn new(setting: &Setting, value: &Value, c: &Catalog) -> Self {
         let kind = match &setting.kind {
             SettingKind::Toggle => RowKind::Toggle(value.as_bool().unwrap_or(false)),
-            SettingKind::Number { min, max, step, .. } => RowKind::Number {
-                value: value.as_f64().unwrap_or(*min),
+            SettingKind::Number {
+                min,
+                max,
+                step,
+                first,
+                ..
+            } => RowKind::Number {
+                value: if setting.is_first_step(value) {
+                    min - step
+                } else {
+                    value.as_f64().unwrap_or(*min)
+                },
                 min: *min,
                 max: *max,
                 step: *step,
+                first: first.is_some(),
             },
             SettingKind::Choice { .. } => RowKind::Choice,
             SettingKind::Text { .. } | SettingKind::List => RowKind::Text,
@@ -621,7 +636,16 @@ pub fn apply(app: &mut App, setting: &Setting, change: FormChange) -> Result<Str
         })?,
         FormChange::Reset => Value::Null,
         FormChange::Text(t) => setting.parse_in(&c, &t)?,
-        FormChange::Number(n) => setting.parse_in(&c, &n.to_string())?,
+        // A slider set below its smallest number, where a named first step
+        // sits, takes that step.
+        FormChange::Number(n) => match &setting.kind {
+            SettingKind::Number {
+                min,
+                first: Some(f),
+                ..
+            } if n < *min => f.value.clone(),
+            _ => setting.parse_in(&c, &n.to_string())?,
+        },
     };
     app.set_setting(&setting.path, value)
 }
@@ -860,9 +884,15 @@ impl SettingsGrid {
                 row,
                 change: FormChange::Step(true),
             },
-            RowKind::Number { value, step, .. } => FormAction::Edit {
+            RowKind::Number {
+                value,
+                step,
+                min,
+                first,
+                ..
+            } => FormAction::Edit {
                 row,
-                text: number_text(value, step),
+                text: number_edit_text(value, step, min, first),
             },
             RowKind::Text | RowKind::Table => FormAction::Edit {
                 row,
@@ -920,6 +950,16 @@ fn number_text(value: f64, step: f64) -> String {
     } else {
         let s = format!("{value:.3}");
         s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// What a number row's prompt starts with: the number, or nothing at the
+/// named first step (an empty entry keeps it).
+fn number_edit_text(value: f64, step: f64, min: f64, first: bool) -> String {
+    if first && value < min {
+        String::new()
+    } else {
+        number_text(value, step)
     }
 }
 
@@ -1028,9 +1068,15 @@ impl Widget for SettingsGrid {
             }),
             Key::Named(NamedKey::Enter) => self.activate(row),
             Key::Named(NamedKey::F2) => match kind {
-                RowKind::Number { value, step, .. } => Some(FormAction::Edit {
+                RowKind::Number {
+                    value,
+                    step,
+                    min,
+                    first,
+                    ..
+                } => Some(FormAction::Edit {
                     row,
-                    text: number_text(value, step),
+                    text: number_edit_text(value, step, min, first),
                 }),
                 _ => Some(FormAction::Edit {
                     row,
@@ -1449,10 +1495,14 @@ impl Widget for SettingsGrid {
                     min,
                     max,
                     step,
+                    first,
                 } => {
                     let mut o = Node::new(Role::Slider);
                     o.set_numeric_value(*value);
-                    o.set_min_numeric_value(*min);
+                    // A named first step is one step below the smallest
+                    // number, inside the slider's range; the value text
+                    // below names it ("same as character speed").
+                    o.set_min_numeric_value(if *first { min - step } else { *min });
                     o.set_max_numeric_value(*max);
                     o.set_numeric_value_step(*step);
                     o.set_value(r.value_text.as_str());

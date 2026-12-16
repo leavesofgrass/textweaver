@@ -70,6 +70,11 @@ pub enum SettingKind {
         step: f64,
         /// The unit, spoken after the value; may be empty.
         unit: &'static str,
+        /// A named step before `min`, with a name instead of a number
+        /// ("same as character speed"): its stored value and label. Left
+        /// from `min` takes it, Right from it takes `min`, and an empty
+        /// entry or its name types it. `None` for a plain number.
+        first: Option<Choice>,
     },
     /// One of a list of values. With `open`, other values are allowed too
     /// (a theme of your own, an installed font, a folder).
@@ -219,6 +224,8 @@ pub struct Info {
 enum InfoKind {
     Toggle,
     Number(f64, f64, f64, &'static str),
+    /// A number with a named first step: its stored value and label.
+    NumberOr(f64, f64, f64, &'static str, &'static str, &'static str),
     Choice(&'static [(&'static str, &'static str)], bool),
     Text(bool),
     List,
@@ -247,6 +254,26 @@ const fn number(
         label,
         help,
         kind: InfoKind::Number(range.0, range.1, range.2, unit),
+    }
+}
+
+/// A [`number`] with a named first step before its smallest value:
+/// `first` is the stored value and its English label.
+// The keying rows use it in the next commit of beta 7's wave 4.
+#[allow(dead_code)]
+const fn number_or(
+    path: &'static str,
+    label: &'static str,
+    help: &'static str,
+    range: (f64, f64, f64),
+    unit: &'static str,
+    first: (&'static str, &'static str),
+) -> Info {
+    Info {
+        path,
+        label,
+        help,
+        kind: InfoKind::NumberOr(range.0, range.1, range.2, unit, first.0, first.1),
     }
 }
 
@@ -2586,6 +2613,17 @@ fn kind_of(kind: InfoKind, default: &Value) -> SettingKind {
             max,
             step,
             unit,
+            first: None,
+        },
+        InfoKind::NumberOr(min, max, step, unit, value, label) => SettingKind::Number {
+            min,
+            max,
+            step,
+            unit,
+            first: Some(Choice {
+                value: Value::String(value.to_owned()),
+                label: label.to_owned(),
+            }),
         },
         InfoKind::Choice(choices, open) => SettingKind::Choice {
             choices: choices
@@ -2764,6 +2802,15 @@ impl Setting {
                 && value.as_str() == Some("self-voicing"))
     }
 
+    /// True when `value` is a number's named first step ("same as
+    /// character speed"); false for every other kind and value.
+    pub fn is_first_step(&self, value: &Value) -> bool {
+        matches!(
+            &self.kind,
+            SettingKind::Number { first: Some(f), .. } if self.shows_as(&f.value, value)
+        )
+    }
+
     /// The help's first sentence in the catalog's language: what is shown
     /// under the row and said as its description. F1 says the whole help.
     pub fn short_help_in(&self, c: &Catalog) -> String {
@@ -2859,6 +2906,13 @@ impl Setting {
                     .unwrap_or_default()
             }
             (_, Value::Null) => c.tr("settings-not-set"),
+            // A number's named first step reads as its name.
+            (
+                SettingKind::Number {
+                    first: Some(first), ..
+                },
+                v,
+            ) if self.shows_as(&first.value, v) => self.choice_label_in(c, first),
             (SettingKind::Toggle, Value::Bool(b)) => crate::words::on_off(c, *b),
             (SettingKind::Number { unit, .. }, Value::Number(n)) => {
                 let value = n.as_f64().unwrap_or_default();
@@ -2912,6 +2966,11 @@ impl Setting {
     /// The value as text for a prompt: a number, the text, or the list's
     /// items joined by [`list_separator`](Self::list_separator).
     pub fn edit_text(&self, value: &Value) -> String {
+        // A number at its named first step starts empty: an empty entry
+        // keeps it, and a number leaves it.
+        if self.is_first_step(value) {
+            return String::new();
+        }
         match value {
             Value::Array(items) => items
                 .iter()
@@ -2949,12 +3008,38 @@ impl Setting {
                     Err(c.tr("settings-type-on-or-off"))
                 }
             }
-            SettingKind::Number { min, max, step, .. } => {
-                let n: f64 = t.replace(',', ".").parse().map_err(|_| {
-                    c.fmt(
+            SettingKind::Number {
+                min,
+                max,
+                step,
+                first,
+                ..
+            } => {
+                // The named first step: an empty entry, its value, or its
+                // name in English or the catalog's language.
+                if let Some(f) = first {
+                    let lower = t.to_lowercase();
+                    if t.is_empty()
+                        || plain(&f.value).to_lowercase() == lower
+                        || f.label.to_lowercase() == lower
+                        || self.choice_label_in(c, f).to_lowercase() == lower
+                    {
+                        return Ok(f.value.clone());
+                    }
+                }
+                let n: f64 = t.replace(',', ".").parse().map_err(|_| match first {
+                    Some(f) => c.fmt(
+                        "settings-type-a-number-or-empty",
+                        &args![
+                            "min" => number_text(*min),
+                            "max" => number_text(*max),
+                            "name" => self.choice_label_in(c, f)
+                        ],
+                    ),
+                    None => c.fmt(
                         "settings-type-a-number",
                         &args!["min" => number_text(*min), "max" => number_text(*max)],
-                    )
+                    ),
                 })?;
                 if n < *min || n > *max {
                     return Err(c.fmt(
@@ -3012,7 +3097,28 @@ impl Setting {
     pub fn stepped(&self, value: &Value, forward: bool) -> Option<Value> {
         match &self.kind {
             SettingKind::Toggle => Some(Value::Bool(!value.as_bool().unwrap_or(false))),
-            SettingKind::Number { min, max, step, .. } => {
+            SettingKind::Number {
+                min,
+                max,
+                step,
+                first,
+                ..
+            } => {
+                // The named first step sits just before the smallest value:
+                // Right from it takes the smallest, Left stays on it, and
+                // Left from the smallest takes it. Nothing wraps.
+                if let Some(f) = first {
+                    if self.shows_as(&f.value, value) {
+                        return Some(if forward {
+                            number_value(*min, *step, &self.default)
+                        } else {
+                            f.value.clone()
+                        });
+                    }
+                    if !forward && value.as_f64().is_some_and(|n| n <= *min) {
+                        return Some(f.value.clone());
+                    }
+                }
                 let n = value.as_f64().unwrap_or(*min);
                 let next = if forward { n + step } else { n - step };
                 // Rounded, so 0.30000000000000004 reads 0.3.
@@ -3057,11 +3163,20 @@ impl Setting {
                 max,
                 step,
                 unit,
+                first,
             } => {
                 m.insert("min".into(), serde_json::json!(min));
                 m.insert("max".into(), serde_json::json!(max));
                 m.insert("step".into(), serde_json::json!(step));
                 m.insert("unit".into(), Value::String((*unit).into()));
+                // Only a number with a named first step has `first`: the
+                // value written for it, and its label.
+                if let Some(f) = first {
+                    m.insert(
+                        "first".into(),
+                        serde_json::json!({ "value": f.value, "label": f.label }),
+                    );
+                }
                 "number"
             }
             SettingKind::Choice { choices, open } => {
@@ -3088,7 +3203,10 @@ impl Setting {
 /// A number stored as the key's own type: whole for whole steps and whole
 /// defaults.
 fn number_value(n: f64, step: f64, default: &Value) -> Value {
-    let whole = step.fract() == 0.0 && (default.is_i64() || default.is_u64());
+    // A default that is text is a named first step ("same"): its numbers
+    // are whole when its steps are. No other number has a text default.
+    let whole =
+        step.fract() == 0.0 && (default.is_i64() || default.is_u64() || default.is_string());
     if whole {
         serde_json::json!(n.round() as i64)
     } else {
@@ -4465,6 +4583,7 @@ mod tests {
             max,
             step,
             unit,
+            ..
         } = s.kind
         else {
             panic!("not a number: {:?}", s.kind);
@@ -4865,6 +4984,87 @@ mod tests {
                 assert_eq!(get(&again, &s.path), Some(&c.value), "{}", s.path);
             }
         }
+    }
+
+    /// Every number without a named first step behaves as before the
+    /// named step existed: no `first` in its JSON, no text default, an
+    /// empty entry refused, Left at the smallest value stays there, and
+    /// its edit text is the number.
+    #[test]
+    fn plain_numbers_are_unchanged_by_the_named_step() {
+        let schema = SettingsSchema::generate();
+        let mut seen = 0;
+        for s in &schema.settings {
+            let SettingKind::Number {
+                min, first: None, ..
+            } = &s.kind
+            else {
+                continue;
+            };
+            seen += 1;
+            let json = s.to_json();
+            assert!(json.get("first").is_none(), "{}", s.path);
+            assert!(!s.default.is_string(), "{}", s.path);
+            assert!(s.parse("").is_err(), "{}", s.path);
+            assert!(!s.is_first_step(&s.default), "{}", s.path);
+            if *min > f64::MIN {
+                let low = serde_json::json!(*min);
+                let stepped = s.stepped(&low, false).and_then(|v| v.as_f64());
+                assert_eq!(stepped, Some(*min), "{}", s.path);
+                assert_eq!(s.edit_text(&low), plain(&low), "{}", s.path);
+            }
+        }
+        assert!(seen > 50, "{seen}");
+    }
+
+    /// A number with a named first step: its name read, typed and
+    /// stepped to, with nothing wrapping, and its JSON naming it.
+    #[test]
+    fn a_named_first_step_reads_types_and_steps() {
+        let s = Setting {
+            path: "speech.cw.keying_wpm".into(),
+            section: "Morse code",
+            section_id: "morse",
+            label: "Test",
+            help: "",
+            kind: kind_of(
+                InfoKind::NumberOr(
+                    5.0,
+                    60.0,
+                    1.0,
+                    "words per minute",
+                    "same",
+                    "same as character speed",
+                ),
+                &serde_json::json!(12),
+            ),
+            default: serde_json::json!(12),
+            internal: false,
+            frontend: Frontend::Both,
+        };
+        let same = serde_json::json!("same");
+        assert_eq!(s.describe(&same), "same as character speed");
+        assert_eq!(s.describe(&serde_json::json!(12)), "12 words per minute");
+        assert!(s.is_first_step(&same));
+        // Typed: empty, the value or the name; a number in range.
+        for t in ["", "same", "Same as character speed"] {
+            assert_eq!(s.parse(t), Ok(same.clone()), "{t:?}");
+        }
+        assert_eq!(s.parse("14"), Ok(serde_json::json!(14)));
+        assert!(s.parse("4").is_err());
+        assert!(s.parse("fast").unwrap_err().contains("Leave it empty for"));
+        assert_eq!(s.edit_text(&same), "");
+        // Stepped: never wraps.
+        assert_eq!(s.stepped(&same, false), Some(same.clone()));
+        assert_eq!(s.stepped(&same, true), Some(serde_json::json!(5)));
+        assert_eq!(s.stepped(&serde_json::json!(5), false), Some(same.clone()));
+        assert_eq!(
+            s.stepped(&serde_json::json!(60), true),
+            Some(serde_json::json!(60))
+        );
+        let json = s.to_json();
+        assert_eq!(json["first"]["value"], same);
+        assert_eq!(json["kind"], "number");
     }
 
     #[test]
