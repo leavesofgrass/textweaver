@@ -129,6 +129,10 @@ choice-catalogs-sync-behind-ignore
 choice-speech-cw-decoder-patience-loose
 choice-speech-cw-decoder-patience-normal
 choice-speech-cw-decoder-patience-steady
+choice-speech-cw-keyer-memory-both
+choice-speech-cw-keyer-memory-dah
+choice-speech-cw-keyer-memory-dit
+choice-speech-cw-keyer-memory-off
 choice-speech-cw-tree-direction-across
 choice-speech-cw-tree-direction-auto
 choice-speech-cw-tree-direction-down
@@ -234,10 +238,8 @@ setting-speech-cw-decoder-patience
 setting-speech-cw-decoder-patience-help
 setting-speech-cw-keyer-dah
 setting-speech-cw-keyer-dah-help
-setting-speech-cw-keyer-dah-memory
-setting-speech-cw-keyer-dah-memory-help
-setting-speech-cw-keyer-dit-memory
-setting-speech-cw-keyer-dit-memory-help
+setting-speech-cw-keyer-memory
+setting-speech-cw-keyer-memory-help
 setting-speech-cw-keying-speed-from-hand
 setting-speech-cw-keying-speed-from-hand-help
 setting-speech-cw-letter-gap

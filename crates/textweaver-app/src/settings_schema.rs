@@ -718,15 +718,16 @@ pub const INFO: &[Info] = &[
         ),
         "milliseconds",
     ),
-    toggle(
-        "speech.cw.keyer_dit_memory",
-        "CW dit memory",
-        "Remembers a dit tapped while a dah is sounding, and sends it next. Off, a dit paddle still held when the dah ends is still sent. A bug uses dit memory only.",
-    ),
-    toggle(
-        "speech.cw.keyer_dah_memory",
-        "CW dah memory",
-        "Remembers a dah tapped while a dit is sounding, and sends it next. Off, a dah paddle still held when the dit ends is still sent. It does nothing on a bug.",
+    choice(
+        "speech.cw.keyer_memory",
+        "CW dot and dash memory",
+        "Which paddle tapped during the other's sound is remembered and sent next. Without memory, a paddle still held at the end is still sent. A bug uses dit memory only.",
+        &[
+            ("both", "both"),
+            ("dit", "dit only"),
+            ("dah", "dah only"),
+            ("off", "off"),
+        ],
     ),
     number(
         "speech.cw.keyer_weight",

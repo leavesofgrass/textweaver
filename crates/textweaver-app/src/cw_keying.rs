@@ -538,8 +538,8 @@ pub(crate) fn keyer_options(settings: &Settings) -> KeyerOptions {
     KeyerOptions {
         mode: keyer_mode(cw.keyer),
         unit_ms: 1200.0 / f64::from(wpm),
-        dit_memory: cw.keyer_dit_memory,
-        dah_memory: cw.keyer_dah_memory,
+        dit_memory: cw.keyer_memory.dit(),
+        dah_memory: cw.keyer_memory.dah(),
         weight: cw.keyer_weight,
         dah_units: cw.keyer_dah,
         repeat_pause_ms: f64::from(cw.repeat_pause_ms),
@@ -1670,19 +1670,18 @@ mod tests {
         // The keying speed of its own, the memory and the weight.
         s.speech.cw.keying_follows = false;
         s.speech.cw.keying_wpm = 60;
-        s.speech.cw.keyer_dit_memory = false;
-        s.speech.cw.keyer_dah_memory = false;
+        use textweaver_store::CwMemory;
+        s.speech.cw.keyer_memory = CwMemory::Off;
         s.speech.cw.keyer_weight = 60;
         let o = keyer_options(&s);
         assert!((o.unit_ms - 20.0).abs() < 1e-9);
         assert!(!o.dit_memory && !o.dah_memory);
         assert_eq!(o.weight, 60);
-        // Each memory switch alone.
-        s.speech.cw.keyer_dit_memory = true;
+        // Each memory alone.
+        s.speech.cw.keyer_memory = CwMemory::Dit;
         let o = keyer_options(&s);
         assert!(o.dit_memory && !o.dah_memory);
-        s.speech.cw.keyer_dit_memory = false;
-        s.speech.cw.keyer_dah_memory = true;
+        s.speech.cw.keyer_memory = CwMemory::Dah;
         let o = keyer_options(&s);
         assert!(!o.dit_memory && o.dah_memory);
         // A speed of 0 cannot reach the keyer as an endless unit.

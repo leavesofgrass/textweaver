@@ -239,8 +239,7 @@ pub const SECTIONS: &[Section] = &[
         paths: &[
             "speech.cw.keyer_dah",
             "speech.cw.repeat_pause_ms",
-            "speech.cw.keyer_dit_memory",
-            "speech.cw.keyer_dah_memory",
+            "speech.cw.keyer_memory",
             "speech.cw.keyer_weight",
             "speech.cw.contact_filter_ms",
             "speech.cw.letter_gap",

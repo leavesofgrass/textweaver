@@ -415,12 +415,10 @@ pub struct CwSettings {
     /// from a straight key, for a station with a straight key and a
     /// paddle.
     pub keying_speed_from_hand: bool,
-    /// Keying: dit memory, a dit paddle tapped while a dah sounds is sent
-    /// next. Replaces `keyer_memory` ([`migrate_keyer_memory`]).
-    pub keyer_dit_memory: bool,
-    /// Keying: dah memory, a dah paddle tapped while a dit sounds is sent
-    /// next.
-    pub keyer_dah_memory: bool,
+    /// Keying: which paddle the keyer remembers: a dit paddle tapped while
+    /// a dah sounds is sent next, and the other way around. Was a switch
+    /// before beta 7 ([`migrate_keyer_memory`]).
+    pub keyer_memory: CwMemory,
     /// Keying: how long a keyer's dah is, in dits, 2.5 to 4.0 in steps of
     /// 0.1; 3 is standard ([`CW_DAH_RANGE`]).
     pub keyer_dah: f64,
@@ -621,8 +619,7 @@ impl CwSettings {
             keying_follows: self.keying_follows,
             keying_wpm: self.keying_wpm,
             swap_paddles: self.swap_paddles,
-            keyer_dit_memory: self.keyer_dit_memory,
-            keyer_dah_memory: self.keyer_dah_memory,
+            keyer_memory: self.keyer_memory,
             keyer_weight: self.keyer_weight,
             keyer_dah: self.keyer_dah,
             contact_filter_ms: self.contact_filter_ms,
@@ -636,8 +633,7 @@ impl CwSettings {
         self.keying_follows = p.keying_follows;
         self.keying_wpm = p.keying_wpm;
         self.swap_paddles = p.swap_paddles;
-        self.keyer_dit_memory = p.keyer_dit_memory;
-        self.keyer_dah_memory = p.keyer_dah_memory;
+        self.keyer_memory = p.keyer_memory;
         self.keyer_weight = p.keyer_weight;
         self.keyer_dah = p.keyer_dah;
         self.contact_filter_ms = p.contact_filter_ms;
@@ -717,10 +713,8 @@ pub struct CwKeyProfile {
     pub keying_wpm: u16,
     /// `swap_paddles`.
     pub swap_paddles: bool,
-    /// `keyer_dit_memory`.
-    pub keyer_dit_memory: bool,
-    /// `keyer_dah_memory`.
-    pub keyer_dah_memory: bool,
+    /// `keyer_memory`.
+    pub keyer_memory: CwMemory,
     /// `keyer_weight`.
     pub keyer_weight: u8,
     /// `keyer_dah`.
@@ -747,8 +741,10 @@ impl CwKeyProfile {
             ("keying_follows", self.keying_follows.into()),
             ("keying_wpm", self.keying_wpm.into()),
             ("swap_paddles", self.swap_paddles.into()),
-            ("keyer_dit_memory", self.keyer_dit_memory.into()),
-            ("keyer_dah_memory", self.keyer_dah_memory.into()),
+            (
+                "keyer_memory",
+                serde_json::to_value(self.keyer_memory).unwrap_or_default(),
+            ),
             ("keyer_weight", self.keyer_weight.into()),
             ("keyer_dah", self.keyer_dah.into()),
             ("contact_filter_ms", self.contact_filter_ms.into()),
@@ -757,12 +753,37 @@ impl CwKeyProfile {
     }
 }
 
-/// Turns the old `[speech.cw] keyer_memory` into `keyer_dit_memory` and
-/// `keyer_dah_memory`, in a parsed `settings.toml` or an import:
-/// `keyer_memory = false` turns both off; true leaves both at their
-/// default, on. The old key is removed, so the next save writes only the
-/// new ones; a new key already set wins. Returns whether the old key was
-/// found.
+/// `[speech.cw] keyer_memory`: which paddle the keyer remembers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwMemory {
+    /// Dit and dah memory. The default.
+    #[default]
+    Both,
+    /// Dit memory only.
+    Dit,
+    /// Dah memory only.
+    Dah,
+    /// No memory.
+    Off,
+}
+
+impl CwMemory {
+    /// True when the keyer remembers a dit.
+    pub fn dit(self) -> bool {
+        matches!(self, CwMemory::Both | CwMemory::Dit)
+    }
+
+    /// True when the keyer remembers a dah.
+    pub fn dah(self) -> bool {
+        matches!(self, CwMemory::Both | CwMemory::Dah)
+    }
+}
+
+/// Turns the switch `[speech.cw] keyer_memory` of textweaver before beta 7
+/// into its choice, in a parsed `settings.toml` or an import: `false`
+/// becomes `off` and `true` becomes `both`, so a file keeps its meaning.
+/// Returns whether a switch was found.
 pub fn migrate_keyer_memory(table: &mut toml::Table) -> bool {
     let Some(cw) = table
         .get_mut("speech")
@@ -772,14 +793,11 @@ pub fn migrate_keyer_memory(table: &mut toml::Table) -> bool {
     else {
         return false;
     };
-    let Some(old) = cw.remove("keyer_memory") else {
+    let Some(on) = cw.get("keyer_memory").and_then(toml::Value::as_bool) else {
         return false;
     };
-    if old.as_bool() == Some(false) {
-        for key in ["keyer_dit_memory", "keyer_dah_memory"] {
-            cw.entry(key).or_insert(toml::Value::Boolean(false));
-        }
-    }
+    let choice = if on { "both" } else { "off" };
+    cw.insert("keyer_memory".into(), toml::Value::String(choice.into()));
     true
 }
 
@@ -826,8 +844,7 @@ impl Default for CwSettings {
             keying_follows: false,
             keying_wpm: CW_KEYING_START_WPM,
             keying_speed_from_hand: false,
-            keyer_dit_memory: true,
-            keyer_dah_memory: true,
+            keyer_memory: CwMemory::Both,
             keyer_dah: CW_DAH_RANGE.2,
             repeat_pause_ms: 0,
             keyer_weight: 50,
@@ -1132,16 +1149,10 @@ pub const RESERVED_SETTINGS: &[(&str, &str)] = &[];
 /// Settings that were removed, as `(section.key, reason)`. Loading drops
 /// them from `settings.toml` (they are never kept as unknown keys), and the
 /// next save leaves them out.
-pub const REMOVED_SETTINGS: &[(&str, &str)] = &[
-    (
-        "reading_aids.font.fetch_missing",
-        "textweaver downloads a reading font (Lexend) only when you choose it and agree; a missing font is named, and the reading guide says where to get it",
-    ),
-    (
-        "speech.cw.keyer_memory",
-        "dit memory and dah memory are two settings now, keyer_dit_memory and keyer_dah_memory; a file with keyer_memory off turns both off when it loads",
-    ),
-];
+pub const REMOVED_SETTINGS: &[(&str, &str)] = &[(
+    "reading_aids.font.fetch_missing",
+    "textweaver downloads a reading font (Lexend) only when you choose it and agree; a missing font is named, and the reading guide says where to get it",
+)];
 
 /// Settings whose key was renamed, as dotted paths: the old key, then the
 /// new one. A `settings.toml` or an import with the old key keeps its
@@ -3121,11 +3132,8 @@ impl Settings {
         for (old, new) in rename_legacy_settings(&mut table) {
             log::info!("settings: {old} is now {new}; its value is kept");
         }
-        // Before the removed settings are dropped: it reads one of them.
         if migrate_keyer_memory(&mut table) {
-            log::info!(
-                "settings: speech.cw.keyer_memory is now keyer_dit_memory and keyer_dah_memory"
-            );
+            log::info!("settings: speech.cw.keyer_memory is now a choice; its meaning is kept");
         }
         for key in drop_removed_settings(&mut table) {
             log::info!("settings: {key} was removed and is dropped");
@@ -5404,28 +5412,41 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.keyer, CwKeyer::SingleLever);
     }
 
-    /// The old `[speech.cw] keyer_memory` (beta 7, wave 4, K6): false
-    /// turns both new memories off; true or absent leaves both on; a new
-    /// switch already set wins; the old key is never written again.
+    /// `[speech.cw] keyer_memory` was a switch before beta 7 and is a
+    /// choice now (wave 4, K6): false becomes off, true or absent both,
+    /// and every choice is kept as written; the engine gets its two
+    /// memories from it.
     #[test]
-    fn keyer_memory_becomes_two_switches() {
+    fn keyer_memory_switch_becomes_a_choice() {
         let load = |text: &str| Settings::from_table(text.parse().unwrap());
         let (s, w) = load("[speech.cw]\nkeyer_memory = false\n");
         assert!(w.is_empty(), "{w:?}");
-        assert!(!s.speech.cw.keyer_dit_memory && !s.speech.cw.keyer_dah_memory);
+        assert_eq!(s.speech.cw.keyer_memory, CwMemory::Off);
         assert!(!s.speech.cw.extra.contains_key("keyer_memory"));
         let (s, _) = load("[speech.cw]\nkeyer_memory = true\n");
-        assert!(s.speech.cw.keyer_dit_memory && s.speech.cw.keyer_dah_memory);
+        assert_eq!(s.speech.cw.keyer_memory, CwMemory::Both);
         let (s, _) = load("[speech.cw]\nwpm = 20\n");
-        assert!(s.speech.cw.keyer_dit_memory && s.speech.cw.keyer_dah_memory);
-        let (s, _) = load("[speech.cw]\nkeyer_memory = false\nkeyer_dah_memory = true\n");
-        assert!(!s.speech.cw.keyer_dit_memory && s.speech.cw.keyer_dah_memory);
-        let text = toml::to_string(&s).unwrap();
-        assert!(!text.contains("keyer_memory "), "{text}");
+        assert_eq!(s.speech.cw.keyer_memory, CwMemory::Both);
+        for (written, memory, dit, dah) in [
+            ("both", CwMemory::Both, true, true),
+            ("dit", CwMemory::Dit, true, false),
+            ("dah", CwMemory::Dah, false, true),
+            ("off", CwMemory::Off, false, false),
+        ] {
+            let (s, w) = load(&format!("[speech.cw]\nkeyer_memory = \"{written}\"\n"));
+            assert!(w.is_empty(), "{w:?}");
+            assert_eq!(s.speech.cw.keyer_memory, memory);
+            assert_eq!((memory.dit(), memory.dah()), (dit, dah), "{written}");
+            let text = toml::to_string(&s).unwrap();
+            assert!(
+                text.contains(&format!("keyer_memory = \"{written}\"")),
+                "{text}"
+            );
+        }
         let mut table: toml::Table = "[speech]\nrate = 300\n".parse().unwrap();
         assert!(!migrate_keyer_memory(&mut table));
         assert!(
-            REMOVED_SETTINGS
+            !REMOVED_SETTINGS
                 .iter()
                 .any(|(p, _)| *p == "speech.cw.keyer_memory")
         );
@@ -5493,7 +5514,7 @@ shape = \"brackets\"
         let p = s.speech.cw.profiles["mouse"];
         assert_eq!(p.keying_wpm, 9);
         assert_eq!(p.keyer, CwKeyer::IambicB);
-        assert_eq!(p.settings().len(), 10);
+        assert_eq!(p.settings().len(), 9);
     }
 
     /// `[speech.cw] code_*` and the Shift pairs (beta 7, the typing
@@ -5568,7 +5589,7 @@ shape = \"brackets\"
             ("BracketLeft", "BracketRight")
         );
         assert!(!cw.mouse_keying && cw.extended_codes && cw.auto_space);
-        assert!(cw.keyer_dit_memory && cw.keyer_dah_memory);
+        assert_eq!(cw.keyer_memory, CwMemory::Both);
         assert_eq!(cw.typing_in, CwTypingIn::Everywhere);
         assert_eq!(cw.practice_mode, CwPracticeModeChoice::Copy);
         assert_eq!(cw.practice_send_pause_ms, 3000);
