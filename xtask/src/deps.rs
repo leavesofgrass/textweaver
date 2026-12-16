@@ -187,6 +187,9 @@ const CATALOG: &str = "textweaver-catalog";
 
 /// Outside crates the catalog crate may use: the two catalog readers'
 /// parsers, KOSync's MD5, links and search templates, errors, and logging.
+/// The check walks only the workspace's own crates, so this list is the
+/// real guard: none of these crates has a network feature, and a new one
+/// must be checked for that before it is added here.
 const CATALOG_EXTERNAL: [&str; 8] = [
     "roxmltree",
     "serde",

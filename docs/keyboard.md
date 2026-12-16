@@ -355,7 +355,7 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Stop syncing on this computer; the sync folder is left as it is | palette | palette | palette | `sync_stop` |
 | Book catalogs: the list of saved servers; Enter opens one and lists its books | palette | palette | palette | `catalogs` |
 | Add a book catalog or position sync server in one form: its name, address, user name and password | palette | palette | palette | `catalog_add` |
-| Add a known catalog from a short list of free public libraries, with its address filled in | palette | palette | palette | `catalog_add_known` |
+| Add a known catalog from a short list of free book sites, with its address filled in | palette | palette | palette | `catalog_add_known` |
 | Edit a saved server in the same form, filled in: the open one, or one chosen from a list | palette | palette | palette | `catalog_edit` |
 | Forget a saved server and its password, after a question; the books downloaded from it stay | palette | palette | palette | `catalog_forget` |
 | Switch to another saved catalog, chosen from a list, at its first page | palette | palette | palette | `catalog_switch` |
@@ -709,7 +709,7 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | Stop syncing on this computer; the sync folder is left as it is | `sync_stop` |
 | Book catalogs: the list of saved servers; Enter opens one and lists its books | `catalogs` |
 | Add a book catalog or position sync server in one form: its name, address, user name and password | `catalog_add` |
-| Add a known catalog from a short list of free public libraries, with its address filled in | `catalog_add_known` |
+| Add a known catalog from a short list of free book sites, with its address filled in | `catalog_add_known` |
 | Edit a saved server in the same form, filled in: the open one, or one chosen from a list | `catalog_edit` |
 | Forget a saved server and its password, after a question; the books downloaded from it stay | `catalog_forget` |
 | Switch to another saved catalog, chosen from a list, at its first page | `catalog_switch` |

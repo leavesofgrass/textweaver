@@ -367,14 +367,14 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
 ## Catalogs
 
-- `catalogs.servers`: default none. Catalog servers. Saved catalogs and position sync servers. Add them with Add a server; passwords stay in the credential store. A table of names and values, edited in the file. Stays on this computer.
+- `catalogs.servers`: default none. Catalog servers. Saved catalogs and position sync servers. Add them with Add a server; passwords stay in the credential store. A table of servers, made and changed with Add a server and Edit a server, not by hand. Stays on this computer.
 - `catalogs.formats`: default epub, daisy, pdf, html, text, docx, odt, rtf, markdown (`["epub", "daisy", "pdf", "html", "text", "docx", "odt", "rtf", "markdown"]`). Catalog formats. The formats Download and read takes, first one first. EPUB, DAISY, PDF, HTML and plain text lead by default. A list of texts, such as `["a", "b"]`. Syncs between computers.
 - `catalogs.largest_download`: default 1024 megabytes. Largest catalog download. Books larger than this are not downloaded. 1024 megabytes is 1 GiB. From 1 to 8192 megabytes, in steps of 64. Syncs between computers.
 - `catalogs.folder`: default empty (`""`). Catalog downloads folder. Where books from catalogs are saved, a folder per server. Empty uses catalog-books in the data folder. Text; empty means not set. Stays on this computer.
 - `catalogs.check_hours`: default 24 hours. Hours between new book checks. The fewest hours between two quiet checks of one catalog for new books. From 1 to 168 hours, in steps of 1. Syncs between computers.
 - `catalogs.sync_other_books`: default empty (`""`). Position sync for other books. The server, by id, that books not from a catalog sync their place with. Empty is none. Text; empty means not set. Stays on this computer.
-- `catalogs.sync_ahead`: default `"ask"`. When another place is further on. What happens when another device read further more recently. Ask, always go there, or never go. Choices: `"ask"`, `"always"` (always go there), `"never"` (never go there). Syncs between computers.
-- `catalogs.sync_behind`: default stay quietly (`"ignore"`). When another place is behind. What happens when another device's newer place is behind yours. Stay quietly, or ask. Choices: `"ignore"` (stay quietly), `"ask"`. Syncs between computers.
+- `catalogs.sync_ahead`: default `"ask"`. When another device is further on. What happens when another device's newer place is further on than yours. Ask, always go there, or never go. Choices: `"ask"`, `"always"` (always go there), `"never"` (never go there). Syncs between computers.
+- `catalogs.sync_behind`: default stay quietly (`"ignore"`). When another device is behind. What happens when another device's newer place is behind yours. Stay quietly, or ask. Choices: `"ignore"` (stay quietly), `"ask"`. Syncs between computers.
 - `catalogs.sync_minutes`: default 5 minutes. Minutes between place sends. While reading, the fewest minutes between two sends of your place. From 1 to 60 minutes, in steps of 1. Syncs between computers.
 - `catalogs.device_name`: default `"textweaver"`. Position sync device name. The name position sync gives this device, at most 40 characters. Never the computer's own name. Text. Stays on this computer.
 
