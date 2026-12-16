@@ -171,7 +171,7 @@ fn quoted(s: &str) -> String {
 
 /// One node as one line: role, name, value, description, then states.
 /// A password field's value is never written.
-fn describe(n: &accesskit_consumer::NodeRef<'_>, focus: Option<FullNodeId>) -> String {
+pub(crate) fn describe(n: &accesskit_consumer::NodeRef<'_>, focus: Option<FullNodeId>) -> String {
     let mut line = format!("{:?}", n.role());
     if let Some(name) = n.label().filter(|s: &String| !s.is_empty()) {
         let _ = write!(line, " {}", quoted(&name));

@@ -38,12 +38,12 @@
 //!   item, goes to it.
 
 use masonry::accesskit::{Action, Node, NodeId, Role};
-use masonry::core::keyboard::{Key, KeyState, NamedKey};
+use masonry::core::keyboard::{Key, KeyState, KeyboardEvent, NamedKey};
 use masonry::core::{
     AccessCtx, AccessEvent, BrushIndex, ChildrenIds, EventCtx, LayoutCtx, MeasureCtx, NewWidget,
-    NoAction, PaintCtx, PointerButtonEvent, PointerEvent, PointerScrollEvent, PropertiesMut,
-    PropertiesRef, RegisterCtx, StyleProperty, TextEvent, Update, UpdateCtx, Widget, WidgetId,
-    WidgetMut, WidgetPod, WidgetTag, render_text,
+    PaintCtx, PointerButtonEvent, PointerEvent, PointerScrollEvent, PropertiesMut, PropertiesRef,
+    RegisterCtx, StyleProperty, TextEvent, Update, UpdateCtx, Widget, WidgetId, WidgetMut,
+    WidgetPod, WidgetTag, render_text,
 };
 use masonry::dpi::{LogicalPosition, PhysicalPosition};
 use masonry::imaging::Painter;
@@ -524,6 +524,15 @@ pub fn fit_of(host: &mut impl crate::gui::Host) -> CwTreeFit {
     host.edit(CODE_TREE, |w| w.widget.fit())
 }
 
+/// True once after the open drawing's whole tree, in view, stopped fitting
+/// ([`CodeTree::take_scroll_news`]); false when no drawing is open.
+pub fn scroll_news(host: &mut impl crate::gui::Host) -> bool {
+    if host.id_of(CODE_TREE).is_none() {
+        return false;
+    }
+    host.edit(CODE_TREE, |mut w| CodeTree::take_scroll_news(&mut w))
+}
+
 /// The drawing of the code tree.
 pub struct CodeTree {
     snap: Snapshot,
@@ -547,6 +556,12 @@ pub struct CodeTree {
     left: f64,
     /// The whole-tree size in the room as last laid out.
     fit: CwTreeFit,
+    /// Whether the whole tree fit at the last layout; `None` before the
+    /// first.
+    last_fits: Option<bool>,
+    /// The whole tree, in view, has just stopped fitting (on opening or
+    /// after a resize): the driver says so once ([`take_scroll_news`]).
+    scroll_news: bool,
     focused: bool,
 }
 
@@ -581,8 +596,17 @@ impl CodeTree {
                 percent: 100,
                 fits: true,
             },
+            last_fits: None,
+            scroll_news: false,
             focused: false,
         }
+    }
+
+    /// True once after the whole tree in view stopped fitting at a
+    /// layout (the first one, or a resize); a change of view does not
+    /// count, since the app says its own.
+    pub fn take_scroll_news(this: &mut WidgetMut<'_, Self>) -> bool {
+        std::mem::take(&mut this.widget.scroll_news)
     }
 
     /// What the drawing has in view at the whole-tree size, as last laid
@@ -621,6 +645,14 @@ impl CodeTree {
             percent: cell_percent(whole, scale),
             fits,
         };
+        // Said once for each change to not fitting, never per frame. An
+        // empty room (a dialog not yet given its size) is no change.
+        if !size.is_zero_area() {
+            if !fits && self.last_fits != Some(false) && self.snap.view == CwTreeViewMode::Whole {
+                self.scroll_news = true;
+            }
+            self.last_fits = Some(fits);
+        }
         let cell = match self.snap.view {
             CwTreeViewMode::Whole => whole,
             CwTreeViewMode::Follow => zoom_cell(self.snap.zoom, scale),
@@ -1272,6 +1304,11 @@ pub fn side_by_side(width: f64, scale: f64) -> bool {
 /// the other, the drawing taking the height left; from it, the title, the
 /// rows and the legend in a column at the left, the drawing at the right,
 /// the full height above the footer.
+///
+/// Nothing crosses the footer in a short window ([`column_fit`]): the
+/// drawing gives way first (in the stacked shape, down to one smallest
+/// cell), then the rows, which scroll, down to one row; only then is the
+/// legend hidden.
 pub struct TreeCard {
     title: WidgetPod<dyn Widget>,
     list: WidgetPod<dyn Widget>,
@@ -1280,6 +1317,61 @@ pub struct TreeCard {
     footer: WidgetPod<dyn Widget>,
     /// The shape as last laid out.
     wide: bool,
+    /// The legend's height when last shown.
+    legend_h: f64,
+    /// The legend is hidden for want of room.
+    legend_hidden: bool,
+}
+
+/// The heights of a column of the tree's dialog: the rows, whether the
+/// legend is shown, and the drawing below them (zero beside them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnFit {
+    /// The rows' height.
+    pub list: f64,
+    /// The legend is shown.
+    pub legend: bool,
+    /// The drawing's height, in the stacked shape.
+    pub drawing: f64,
+}
+
+/// How the title (`title` high), the rows (`list` high when all are
+/// shown, `row` for one), the legend (`legend` high) and, when stacked,
+/// the drawing (at least `floor` high, else none) share `room` pixels
+/// above the footer, with `gap` between the rows and the legend. The
+/// drawing gives way first, down to `floor`; then the rows, down to one
+/// row; then the legend is hidden; last, the drawing goes below `floor`.
+pub fn column_fit(
+    room: f64,
+    title: f64,
+    list: f64,
+    row: f64,
+    legend: f64,
+    gap: f64,
+    floor: Option<f64>,
+) -> ColumnFit {
+    let one = row.min(list);
+    let need = floor.unwrap_or(0.0);
+    let stacked = floor.is_some();
+    let drawing = |used: f64| if stacked { (room - used).max(0.0) } else { 0.0 };
+    // With the legend: the rows as tall as there is room, all at most.
+    let rest = room - title - gap - legend - need;
+    if rest >= one {
+        let list = rest.min(list);
+        return ColumnFit {
+            list,
+            legend: true,
+            drawing: drawing(title + list + gap + legend),
+        };
+    }
+    // Without the legend.
+    let rest = room - title - need;
+    let list = rest.clamp(one, list.max(one));
+    ColumnFit {
+        list,
+        legend: false,
+        drawing: drawing(title + list),
+    }
 }
 
 impl TreeCard {
@@ -1298,7 +1390,14 @@ impl TreeCard {
             drawing: drawing.erased().to_pod(),
             footer: footer.erased().to_pod(),
             wide: false,
+            legend_h: 0.0,
+            legend_hidden: false,
         }
+    }
+
+    /// True when the legend is hidden for want of room, as last laid out.
+    pub fn legend_hidden(&self) -> bool {
+        self.legend_hidden
     }
 
     /// True when the rows sit beside the drawing, as last laid out.
@@ -1350,8 +1449,50 @@ impl TreeCard {
     }
 }
 
+/// A key that reached the tree's dialog unhandled (from a button, Close
+/// or the legend), as the rows and the drawing take it: Page Up, Page
+/// Down and End size the drawing, and a command or function chord goes to
+/// the driver. `None` for every other key.
+pub fn card_key(k: &KeyboardEvent, platform: Platform) -> Option<CodeTreeAction> {
+    if k.state != KeyState::Down || k.is_composing {
+        return None;
+    }
+    let command = crate::keys::is_command(k.modifiers, platform);
+    let function = matches!(&k.key, Key::Named(n) if crate::keys::is_function_key(n));
+    if command || function {
+        return crate::keys::chord(k, platform).map(CodeTreeAction::Chord);
+    }
+    if k.modifiers.ctrl() || k.modifiers.alt() || k.modifiers.meta() || k.modifiers.shift() {
+        return None;
+    }
+    match &k.key {
+        Key::Named(NamedKey::PageUp) => Some(CodeTreeAction::Size(CwTreeSize::Larger)),
+        Key::Named(NamedKey::PageDown) => Some(CodeTreeAction::Size(CwTreeSize::Smaller)),
+        Key::Named(NamedKey::End) => Some(CodeTreeAction::Size(CwTreeSize::Switch)),
+        _ => None,
+    }
+}
+
 impl Widget for TreeCard {
-    type Action = NoAction;
+    type Action = CodeTreeAction;
+
+    fn on_text_event(
+        &mut self,
+        ctx: &mut EventCtx<'_>,
+        _props: &mut PropertiesMut<'_>,
+        event: &TextEvent,
+    ) {
+        // Keys the rows and the drawing handle never reach here; from
+        // the buttons they work as there, so the keys the buttons show
+        // work while a button has the focus.
+        let TextEvent::Keyboard(k) = event else {
+            return;
+        };
+        if let Some(action) = card_key(k, Platform::current()) {
+            ctx.submit_action::<CodeTreeAction>(action);
+            ctx.set_handled();
+        }
+    }
 
     fn register_children(&mut self, ctx: &mut RegisterCtx<'_>) {
         ctx.register_child(&mut self.title);
@@ -1386,19 +1527,52 @@ impl Widget for TreeCard {
         ctx.run_layout(&mut self.footer, Size::new(w, fh));
         ctx.place_child(&mut self.footer, Point::new(0.0, (h - fh).max(0.0)));
         let above = (h - fh - gap).max(0.0);
+        let col = if self.wide {
+            rows_column(w, Self::forty_chars(ctx), scale)
+        } else {
+            w
+        };
+        // The heights first, then the room each part gets.
+        let title_h = Self::put(ctx, &mut self.title, 0.0, 0.0, col);
+        let list_h = Self::height_at(ctx, &mut self.list, col);
+        if !self.legend_hidden {
+            self.legend_h = Self::height_at(ctx, &mut self.legend, col);
+        }
+        let floor = (!self.wide).then_some(FLOOR_CELL * scale);
+        let fit = column_fit(
+            above,
+            title_h,
+            list_h,
+            dialog::LIST_ROW_H,
+            self.legend_h,
+            gap,
+            floor,
+        );
+        ctx.run_layout(&mut self.list, Size::new(col, fit.list));
+        ctx.place_child(&mut self.list, Point::new(0.0, title_h));
+        let mut y = title_h + fit.list;
+        if fit.legend == self.legend_hidden {
+            self.legend_hidden = !fit.legend;
+            ctx.set_stashed(&mut self.legend, self.legend_hidden);
+            if fit.legend {
+                // Shown again: its height at this width, measured now. A
+                // stale height is only off by its wrapping, for one frame,
+                // and the next layout measures it again.
+                self.legend_h = Self::height_at(ctx, &mut self.legend, col);
+            }
+        }
+        if fit.legend {
+            y += gap;
+            ctx.run_layout(&mut self.legend, Size::new(col, self.legend_h));
+            ctx.place_child(&mut self.legend, Point::new(0.0, y));
+            y += self.legend_h;
+        }
         if self.wide {
-            let col = rows_column(w, Self::forty_chars(ctx), scale);
-            let mut y = Self::put(ctx, &mut self.title, 0.0, 0.0, col);
-            y += Self::put(ctx, &mut self.list, 0.0, y, col) + gap;
-            Self::put(ctx, &mut self.legend, 0.0, y, col);
             let x = col + gap * 2.0;
             ctx.run_layout(&mut self.drawing, Size::new((w - x).max(0.0), above));
             ctx.place_child(&mut self.drawing, Point::new(x, 0.0));
         } else {
-            let mut y = Self::put(ctx, &mut self.title, 0.0, 0.0, w);
-            y += Self::put(ctx, &mut self.list, 0.0, y, w) + gap;
-            y += Self::put(ctx, &mut self.legend, 0.0, y, w);
-            ctx.run_layout(&mut self.drawing, Size::new(w, (above - y).max(0.0)));
+            ctx.run_layout(&mut self.drawing, Size::new(w, fit.drawing));
             ctx.place_child(&mut self.drawing, Point::new(0.0, y));
         }
     }

@@ -87,6 +87,9 @@ pub const TITLE_SIZE: f32 = 20.0;
 /// The gap above a dialog's footer (its hint and buttons).
 pub const FOOTER_GAP: f64 = 8.0;
 
+/// The height of one row of a [`ChoiceList`], in pixels.
+pub const LIST_ROW_H: f64 = 36.0;
+
 /// The widest a dialog of text is: a prompt, a list, a question.
 pub const WIDTH_TEXT: f64 = 600.0;
 
@@ -579,7 +582,7 @@ impl ChoiceList {
             palette,
             focused: false,
             top: 0,
-            row_h: 36.0,
+            row_h: LIST_ROW_H,
             visible_rows: 10,
             layouts: (0..n).map(|_| None).collect(),
             option_ids: Vec::new(),

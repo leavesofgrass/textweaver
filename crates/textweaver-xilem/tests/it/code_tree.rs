@@ -572,6 +572,14 @@ fn the_smallest_cell_is_kept_and_the_place_stays_in_view() {
                 .unwrap()
                 .bounding_box()
                 .expect("bounds");
+            // At 600 pixels the drawing has a cell of room at least, and
+            // the place is wholly in view there.
+            if height == 600 {
+                assert!(
+                    room >= cell,
+                    "600: the drawing has {room} pixels, under a cell of {cell}"
+                );
+            }
             if room >= cell {
                 assert!(
                     b.y0 >= top - 1.0 && b.y1 <= bottom + 1.0,
@@ -599,6 +607,50 @@ fn the_smallest_cell_is_kept_and_the_place_stays_in_view() {
 }
 
 // ---- The dialog's size and shape (beta 7, wave 4, lane T) ----
+
+/// The open dialog's accessibility tree, one line per node with the
+/// printer `tree_snapshots.rs` uses, and each node's keyboard shortcut.
+/// The drawing is one line with its count of items: its items are in
+/// `every_node_is_a_tree_item_with_name_level_and_expanded_state`.
+fn whole_dialog(h: &TestHarness<Root>) -> String {
+    fn walk(
+        n: accesskit_consumer::NodeRef<'_>,
+        focus: Option<accesskit_consumer::FullNodeId>,
+        depth: usize,
+        out: &mut String,
+    ) {
+        if n.role() == Role::TextRun {
+            return;
+        }
+        let mut line = crate::tree_snapshots::describe(&n, focus);
+        if let Some(k) = n.data().keyboard_shortcut() {
+            let _ = write!(line, " key {k:?}");
+        }
+        if n.role() == Role::Tree {
+            let _ = write!(line, " with {} items", n.children().count());
+            let _ = writeln!(out, "{}- {line}", "  ".repeat(depth));
+            return;
+        }
+        let _ = writeln!(out, "{}- {line}", "  ".repeat(depth));
+        for c in n.children() {
+            walk(c, focus, depth + 1, out);
+        }
+    }
+    let focus = h
+        .focused_widget_id()
+        .and_then(|w| h.access_node(w))
+        .map(|n| n.id());
+    let mut stack = vec![h.access_tree().state().root()];
+    while let Some(n) = stack.pop() {
+        if n.role() == Role::Dialog || n.role() == Role::AlertDialog {
+            let mut out = String::new();
+            walk(n, focus, 0, &mut out);
+            return out;
+        }
+        stack.extend(n.children().rev());
+    }
+    panic!("no dialog is open");
+}
 
 /// The tab order from the rows: every control the focus reaches, by id.
 fn tab_order(h: &mut TestHarness<Root>) -> Vec<masonry::core::WidgetId> {
@@ -647,10 +699,15 @@ fn the_tree_fills_the_window_and_other_dialogs_do_not() {
 fn wide_the_rows_sit_beside_the_drawing_and_narrow_above_it() {
     let mut orders = Vec::new();
     let mut rows_text = Vec::new();
+    let mut trees = Vec::new();
     for (w, ht, wide) in [(1400, 900, true), (800, 900, false)] {
         let dir = tempfile::tempdir().unwrap();
         let mut app = app(dir.path());
         let mut h = opened(&mut app, (w, ht));
+        let rows_id = h.get_widget(LIST).id();
+        h.focus_on(Some(rows_id));
+        let _ = h.redraw();
+        trees.push(whole_dialog(&h));
         let card = h.get_widget(code_tree::TREE_CARD);
         assert_eq!(card.inner().is_side_by_side(), wide, "{w}");
         let list = h.access_node(h.get_widget(LIST).id()).unwrap();
@@ -712,21 +769,18 @@ fn wide_the_rows_sit_beside_the_drawing_and_narrow_above_it() {
         rows_text[0], rows_text[1],
         "the six rows alike in both shapes"
     );
+    assert_eq!(trees[0], trees[1], "one accessibility tree in both shapes");
     let mut text = String::from(
-        "The Morse code tree's six rows, as a screen reader finds them, in both\n\
-         shapes of the dialog (rows beside the drawing, and above it), and the\n\
-         focus order from the rows. Written by tests/it/code_tree.rs; update\n\
-         with TEXTWEAVER_UPDATE_SNAPSHOTS=1.\n\n",
+        "The Morse code tree's dialog as a screen reader finds it, in both\n\
+         shapes (rows beside the drawing, and above it), with the focus on\n\
+         the rows, and the focus order from the rows. Written by\n\
+         tests/it/code_tree.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.\n\n",
     );
-    for (shape, (rows, order)) in ["beside", "above"]
-        .iter()
-        .zip(rows_text.iter().zip(&orders))
-    {
+    for (shape, (tree, order)) in ["beside", "above"].iter().zip(trees.iter().zip(&orders)) {
         let _ = writeln!(text, "Rows {shape} the drawing:");
-        for r in rows {
-            let _ = writeln!(text, "  - {r}");
-        }
-        let _ = writeln!(text, "  Focus order: {}", order.join(", "));
+        text.push_str(tree);
+        let _ = writeln!(text, "Focus order: {}", order.join(", "));
+        text.push('\n');
     }
     compare("code_tree_shapes", &text);
 }
@@ -880,4 +934,204 @@ fn the_whole_tree_and_following_draw_at_their_sizes() {
             && b.y1 <= frame.y1 + 1.0,
         "the place {b:?} in {frame:?}"
     );
+}
+
+/// The card's five parts' bounds in the window: title, rows, legend (or
+/// `None` when hidden), drawing, footer.
+fn parts(h: &TestHarness<Root>) -> Vec<Option<masonry::kurbo::Rect>> {
+    let card = h.get_widget(code_tree::TREE_CARD);
+    card.children()
+        .iter()
+        .map(|c| (!c.ctx().is_stashed()).then(|| c.ctx().bounding_box()))
+        .collect()
+}
+
+#[test]
+fn in_a_short_window_nothing_crosses_the_footer() {
+    // Wide and short, stacked and short, and the smallest window
+    // textweaver allows: the drawing gives way, then the rows scroll; no
+    // part reaches into the footer.
+    for (w, ht) in [(1000, 500), (1000, 400), (700, 400), (420, 320)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let h = opened(&mut app, (w, ht));
+        let p = parts(&h);
+        let footer = p[4].expect("the footer is shown");
+        for (name, part) in ["title", "rows", "legend", "drawing"].iter().zip(&p) {
+            if let Some(b) = part {
+                assert!(
+                    b.y1 <= footer.y0 + 0.5,
+                    "{w} by {ht}: the {name} {b:?} crosses the footer {footer:?}"
+                );
+            }
+        }
+        // The rows keep one row at least.
+        let rows = p[1].expect("the rows are shown");
+        assert!(
+            rows.height() >= textweaver_xilem::dialog::LIST_ROW_H - 0.5,
+            "{w} by {ht}: rows {rows:?}"
+        );
+        let wide = h.get_widget(code_tree::TREE_CARD).inner().is_side_by_side();
+        let hidden = h.get_widget(code_tree::TREE_CARD).inner().legend_hidden();
+        eprintln!("{w} by {ht}: wide {wide}, legend hidden {hidden}, parts {p:?}");
+    }
+    // A short window that is tall enough keeps the legend, and the
+    // stacked drawing has one smallest cell of height at least.
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let h = opened(&mut app, (700, 500));
+    let p = parts(&h);
+    assert!(p[2].is_some(), "the legend is shown at 700 by 500");
+    let drawing_h = p[3].expect("the drawing").height();
+    assert!(
+        drawing_h >= code_tree::FLOOR_CELL - 0.5,
+        "700 by 500: the drawing is {drawing_h} high"
+    );
+}
+
+#[test]
+fn the_column_gives_way_in_order() {
+    use code_tree::{ColumnFit, column_fit};
+    // Room for everything: the rows at their full height.
+    let f = column_fit(600.0, 40.0, 216.0, 36.0, 50.0, 8.0, Some(24.0));
+    assert_eq!(
+        f,
+        ColumnFit {
+            list: 216.0,
+            legend: true,
+            drawing: 600.0 - 40.0 - 216.0 - 8.0 - 50.0
+        }
+    );
+    // Short: the drawing keeps one smallest cell, the rows give way.
+    let f = column_fit(250.0, 40.0, 216.0, 36.0, 50.0, 8.0, Some(24.0));
+    assert!(f.legend);
+    assert_eq!(f.drawing, 24.0);
+    assert_eq!(f.list, 250.0 - 40.0 - 8.0 - 50.0 - 24.0);
+    // Shorter: one row is left, and then the legend goes.
+    let f = column_fit(140.0, 40.0, 216.0, 36.0, 50.0, 8.0, Some(24.0));
+    assert!(!f.legend);
+    assert_eq!(f.list, 140.0 - 40.0 - 24.0);
+    assert_eq!(f.drawing, 24.0);
+    // Beside the drawing: no drawing in the column.
+    let f = column_fit(300.0, 40.0, 216.0, 36.0, 50.0, 8.0, None);
+    assert_eq!(f.drawing, 0.0);
+    assert!(f.legend);
+    assert_eq!(f.list, 300.0 - 40.0 - 8.0 - 50.0);
+}
+
+#[test]
+fn the_keys_the_buttons_show_work_while_they_have_the_focus() {
+    use textweaver_app::CwTreeSize;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let mut h = opened(&mut app, (1400, 900));
+    for tag in [
+        code_tree::TREE_ZOOM_IN,
+        code_tree::TREE_ZOOM_OUT,
+        code_tree::TREE_VIEW,
+    ] {
+        let id = h.get_widget(tag).id();
+        h.focus_on(Some(id));
+        for (key, want) in [
+            (NamedKey::PageUp, CwTreeSize::Larger),
+            (NamedKey::PageDown, CwTreeSize::Smaller),
+            (NamedKey::End, CwTreeSize::Switch),
+        ] {
+            h.process_text_event(key_event(Key::Named(key)));
+            let (got, _) = h
+                .pop_action::<CodeTreeAction>()
+                .expect("the card takes the key");
+            assert_eq!(got, CodeTreeAction::Size(want), "{key:?}");
+        }
+        // The app's larger text key goes to the driver from here too.
+        let platform = textweaver_app::keymap::Platform::current();
+        let larger = app.keymap().chords_for(ActionId::TextLarger);
+        let chord = larger.first().expect("a key for larger text");
+        h.process_text_event(TextEvent::Keyboard(textweaver_xilem::keys::press(
+            chord, platform,
+        )));
+        let (got, _) = h.pop_action::<CodeTreeAction>().expect("a chord");
+        assert_eq!(got, CodeTreeAction::Chord(*chord));
+    }
+    // Close takes them as well; Tab still moves on.
+    let close = h.get_widget(DIALOG_CLOSE).id();
+    h.focus_on(Some(close));
+    h.process_text_event(key_event(Key::Named(NamedKey::PageUp)));
+    let (got, _) = h.pop_action::<CodeTreeAction>().expect("from Close");
+    assert_eq!(got, CodeTreeAction::Size(CwTreeSize::Larger));
+}
+
+#[test]
+fn a_whole_tree_that_scrolls_is_said_once_per_change() {
+    use masonry::core::WindowEvent;
+    use masonry::dpi::PhysicalSize;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    // Too small for the whole tree: said once on opening.
+    let mut h = opened(&mut app, (420, 480));
+    assert!(!code_tree::fit_of(&mut h).fits);
+    assert!(code_tree::scroll_news(&mut h), "said on opening");
+    let _ = h.redraw();
+    assert!(!code_tree::scroll_news(&mut h), "not again on a frame");
+    // Large enough: nothing; small again: said again, once.
+    let _ = h.process_window_event(WindowEvent::Resize(PhysicalSize::new(1600, 1000)));
+    let _ = h.redraw();
+    assert!(code_tree::fit_of(&mut h).fits);
+    assert!(!code_tree::scroll_news(&mut h));
+    let _ = h.process_window_event(WindowEvent::Resize(PhysicalSize::new(420, 480)));
+    let _ = h.redraw();
+    assert!(code_tree::scroll_news(&mut h), "said after the resize");
+    assert!(!code_tree::scroll_news(&mut h));
+    // What the driver then says.
+    let said = app.cw_tree_whole_scrolls();
+    assert!(!said.is_empty());
+    assert_eq!(app.status_text(), "Whole tree, smallest size. It scrolls.");
+}
+
+#[test]
+fn following_the_place_says_nothing_of_scrolling() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let _ = app.update_settings(|s| {
+        s.speech.cw.tree_view = textweaver_app::store::CwTreeViewMode::Follow;
+    });
+    let mut h = opened(&mut app, (420, 480));
+    assert!(!code_tree::scroll_news(&mut h));
+    assert!(app.cw_tree_whole_scrolls().is_empty());
+}
+
+/// The drawing's real cell and direction for the extended set, with the
+/// rows and the legend shown, and what the whole card's room would give.
+#[test]
+fn the_drawings_real_cells_at_two_screen_sizes() {
+    use code_tree::{Direction, fitting_cell};
+    use masonry::kurbo::Size;
+    for (w, ht) in [(1366, 768), (1920, 1080)] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path());
+        let mut h = opened(&mut app, (w, ht));
+        assert!(h.get_widget(code_tree::TREE_CARD).inner().is_side_by_side());
+        let tree = h.get_widget(CODE_TREE);
+        let room = tree.ctx().border_box().size();
+        let extent = tree.inner().snapshot().extent();
+        let cell = tree.inner().cell();
+        let chosen = tree.inner().direction();
+        let across = fitting_cell(room, extent, Direction::Across);
+        let down = fitting_cell(room, extent, Direction::Down);
+        // Without the column of rows and legend: the drawing as wide as
+        // the card, as high as now.
+        let p = parts(&h);
+        let left = p[0].expect("title").x0;
+        let full = Size::new(p[3].expect("drawing").x1 - left, room.height);
+        let full_across = fitting_cell(full, extent, Direction::Across);
+        let full_down = fitting_cell(full, extent, Direction::Down);
+        eprintln!(
+            "{w} by {ht}: {} leaves, {} levels; drawing {room:?}; cell {cell:.2} {chosen:?}; \
+             across {across:?}, down {down:?}; without the column {full:?}: \
+             across {full_across:?}, down {full_down:?}",
+            extent.leaves, extent.levels
+        );
+        assert!(code_tree::fit_of(&mut h).fits, "{w} by {ht}: fits");
+        assert!(cell >= code_tree::FLOOR_CELL, "{w} by {ht}: {cell}");
+    }
 }

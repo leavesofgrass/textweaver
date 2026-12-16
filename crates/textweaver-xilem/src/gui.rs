@@ -6278,6 +6278,11 @@ impl AppDriver for Gui {
         let now = Instant::now();
         let mut effects = self.app.poll_speech();
         effects.extend(self.app.tick(now));
+        // The code tree's whole tree stopped fitting its room, on opening
+        // or after a resize: said once.
+        if crate::code_tree::scroll_news(ctx.render_root(self.window_id)) {
+            effects.extend(self.app.cw_tree_whole_scrolls());
+        }
         // A tick that changed nothing the window shows skips the refresh
         // (performance report G8), with one at least every second.
         let quiet = effects.is_empty()
