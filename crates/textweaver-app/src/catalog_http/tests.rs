@@ -43,6 +43,8 @@ enum Answer {
     Drip { length: u64, every: Duration },
     /// These bytes exactly, head and body, then the connection closes.
     Raw(Vec<u8>),
+    /// A head sent one byte each `every`, and never finished.
+    SlowHead { every: Duration },
 }
 
 fn reply(status: u16, headers: &[(&'static str, &str)], body: &[u8]) -> Answer {
@@ -215,6 +217,18 @@ fn serve(mut stream: impl Read + Write, handler: &Handler, log: &Arc<Mutex<Vec<S
         }
         Answer::Raw(bytes) => {
             let _ = stream.write_all(&bytes);
+        }
+        Answer::SlowHead { every } => {
+            for b in b"HTTP/1.1 200 OK\r\nX-Slow: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".iter() {
+                if stream
+                    .write_all(&[*b])
+                    .and_then(|()| stream.flush())
+                    .is_err()
+                {
+                    return;
+                }
+                std::thread::sleep(every);
+            }
         }
     }
     let _ = stream.flush();
@@ -697,12 +711,67 @@ fn a_public_catalog_never_leads_into_the_home_network_unasked() {
 }
 
 #[test]
-fn a_home_server_may_lead_to_another_port_of_its_own_address() {
+fn a_home_server_asks_before_another_port_of_its_own_address() {
     let second = StandIn::start(|_, _| ok("second"));
     let url = second.url("/b");
     let first = StandIn::start(move |_, _| reply(302, &[("Location", &url)], b""));
     let c = client_of(&first, "/opds");
+    assert_eq!(
+        c.get(&page(&c, "/opds")).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "127.0.0.1".into()
+        }
+    );
+    assert!(second.seen().is_empty());
+    c.allow_private_links();
     assert_eq!(c.get(&page(&c, "/opds")).unwrap().body, b"second");
+}
+
+#[test]
+fn a_chain_that_leaves_the_origin_does_not_regain_sign_in_or_home() {
+    // Home server, then a public host, then back to the home server.
+    let home = StandIn::start(|req, _| {
+        if req.path == "/start" {
+            reply(302, &[("Location", "http://cdn.example/hop")], b"")
+        } else {
+            ok("back")
+        }
+    });
+    let back = home.url("/back");
+    let cdn = StandIn::start(move |_, _| reply(302, &[("Location", &back)], b""));
+    let c = client_with(&home, "/opds", |cfg| {
+        cfg.credentials = creds("ada", "right-pw");
+        cfg.plain_http_allowed = true;
+        cfg.basic_first = true;
+    })
+    .with_hooks(
+        vec![("cdn.example".into(), cdn.addr)],
+        &["cdn.example"],
+        None,
+    );
+    let r = page(&c, "/start").secret_header("x-auth-key", Secret::new("made-up-sync-key"));
+    // The hop back is not the home server's own request any more.
+    assert_eq!(
+        c.get(&r).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "127.0.0.1".into()
+        }
+    );
+    assert_eq!(home.seen().len(), 1);
+    // After the reader's yes it is followed, with no sign-in and no
+    // secret header.
+    c.allow_private_links();
+    assert_eq!(c.get(&r).unwrap().body, b"back");
+    let seen = home.seen();
+    assert_eq!(seen.len(), 3);
+    assert!(seen[1].header("authorization").is_some());
+    assert!(seen[1].header("x-auth-key").is_some());
+    assert_eq!(seen[2].path, "/back");
+    assert!(seen[2].header("authorization").is_none());
+    assert!(seen[2].header("x-auth-key").is_none());
+    for s in cdn.seen() {
+        assert!(s.header("authorization").is_none() && s.header("x-auth-key").is_none());
+    }
 }
 
 #[test]
@@ -1168,8 +1237,21 @@ fn a_download_can_move_to_another_thread() {
 /// A client of `server` (a name and the stand-in it maps to) with more
 /// names mapped, and the names counted as public.
 fn named_client(server: &str, s: &StandIn, more: &[(&str, &StandIn)], public: &[&str]) -> Client {
+    named_client_home(server, s, more, public, false)
+}
+
+/// As [`named_client`], with the server's home flag set as given.
+fn named_client_home(
+    server: &str,
+    s: &StandIn,
+    more: &[(&str, &StandIn)],
+    public: &[&str],
+    home: bool,
+) -> Client {
     let address = Address::parse(&format!("http://{server}:{}/opds", s.port())).unwrap();
     let mut cfg = ServerConfig::new("books", address);
+    assert!(!cfg.home, "a name is never home as written");
+    cfg.home = home;
     cfg.gap = Duration::from_millis(1);
     let mut hosts = vec![(server.to_string(), s.addr)];
     hosts.extend(more.iter().map(|(n, x)| (n.to_string(), x.addr)));
@@ -1184,19 +1266,48 @@ fn page_at(host: &str, s: &StandIn, path: &str) -> Request {
 }
 
 #[test]
-fn a_public_name_that_resolves_home_allows_its_own_requests_only() {
+fn a_saved_name_that_resolves_home_is_refused_unless_the_server_is_home() {
     // The catalog's own name answers with a home address (as a hostile
-    // catalog's DNS can). Its own pages load; nothing else at home does.
+    // catalog's DNS can, pointing at the router). Not a home server:
+    // even its own pages are the B4 question.
     let shelf = StandIn::start(|_, _| ok("<feed/>"));
     let router = StandIn::start(|_, _| ok("router page"));
     let c = named_client("shelf.example", &shelf, &[("router.example", &router)], &[]);
+    for (host, at) in [
+        ("shelf.example", &shelf),
+        ("shelf.example", &router),
+        ("router.example", &router),
+        ("127.0.0.1", &router),
+    ] {
+        assert_eq!(
+            c.get(&page_at(host, at, "/cgi-bin/config")).unwrap_err(),
+            Failure::PrivateAddress { host: host.into() },
+            "{host}"
+        );
+    }
+    assert!(shelf.seen().is_empty() && router.seen().is_empty());
+}
+
+#[test]
+fn a_home_server_reaches_only_its_own_origin_unasked() {
+    // The reader said yes for this server: its own origin loads; another
+    // port of the same name, or another home host, still asks.
+    let shelf = StandIn::start(|_, _| ok("<feed/>"));
+    let router = StandIn::start(|_, _| ok("router page"));
+    let c = named_client_home(
+        "shelf.example",
+        &shelf,
+        &[("router.example", &router)],
+        &[],
+        true,
+    );
     assert_eq!(
         c.get(&page_at("shelf.example", &shelf, "/opds"))
             .unwrap()
             .status,
         200
     );
-    for host in ["router.example", "127.0.0.1"] {
+    for host in ["shelf.example", "router.example", "127.0.0.1"] {
         assert_eq!(
             c.get(&page_at(host, &router, "/cgi-bin/config"))
                 .unwrap_err(),
@@ -1205,6 +1316,38 @@ fn a_public_name_that_resolves_home_allows_its_own_requests_only() {
         );
     }
     assert!(router.seen().is_empty(), "the router was reached");
+}
+
+#[test]
+fn the_saved_names_answer_is_checked_again_on_every_call() {
+    // Public at first, then the same name answers with a home address.
+    let shelf = StandIn::start(|_, _| ok("<feed/>"));
+    let c = named_client("shelf.example", &shelf, &[], &["shelf.example"]);
+    let own = page_at("shelf.example", &shelf, "/opds");
+    assert_eq!(c.get(&own).unwrap().status, 200);
+    c.public_hosts().lock().unwrap().clear();
+    assert_eq!(
+        c.get(&own).unwrap_err(),
+        Failure::PrivateAddress {
+            host: "shelf.example".into()
+        }
+    );
+    assert_eq!(shelf.seen().len(), 1);
+}
+
+#[test]
+fn a_book_whose_answer_head_never_ends_stops() {
+    let s = StandIn::start(|_, _| Answer::SlowHead {
+        every: Duration::from_millis(200),
+    });
+    let c = client_of(&s, "/opds").with_head_limit(Duration::from_secs(1));
+    let started = Instant::now();
+    let r = Request::book(Address::parse(&s.url("/b.epub")).unwrap(), 1000);
+    assert_eq!(
+        c.open(&r, None).unwrap_err(),
+        Failure::Failed(Reason::Timeout)
+    );
+    assert!(started.elapsed() < Duration::from_secs(4));
 }
 
 #[test]
@@ -1417,6 +1560,84 @@ fn a_redirect_never_carries_the_key_to_another_host() {
     assert!(elsewhere.seen().is_empty());
 }
 
+/// A client of a secret server address mapped to `s`, with
+/// `cdn.example` mapped to `cdn`; both public.
+fn keyed_client(text: String, s: &StandIn, cdn: &StandIn, key: Option<&str>) -> Client {
+    let mut cfg = ServerConfig::new("kavita", Address::parse_secret(&Secret::new(text)).unwrap());
+    cfg.gap = Duration::from_millis(1);
+    cfg.key = key.map(Secret::new);
+    Client::new(cfg).unwrap().with_hooks(
+        vec![
+            ("kavita.example".into(), s.addr),
+            ("cdn.example".into(), cdn.addr),
+        ],
+        &["kavita.example", "cdn.example"],
+        None,
+    )
+}
+
+#[test]
+fn a_key_in_the_middle_of_the_path_or_in_a_query_is_found() {
+    let s = StandIn::start(|_, _| ok("book"));
+    let p = s.port();
+    let cdn = StandIn::start(|_, _| ok("cover"));
+    let q = cdn.port();
+    for server in [
+        format!("https://kavita.example:{p}/api/{KEY}/opds"),
+        format!("https://kavita.example:{p}/opds?page=1&apiKey={KEY}"),
+    ] {
+        let c = keyed_client(server.clone(), &s, &cdn, None);
+        for text in [
+            format!("https://cdn.example:{q}/x/{KEY}/b.epub"),
+            format!("https://cdn.example:{q}/b.epub?k={KEY}"),
+        ] {
+            let link = Request::book(Address::parse(&text).unwrap(), 1000);
+            assert_eq!(
+                c.open(&link, None).unwrap_err(),
+                Failure::KeyElsewhere,
+                "{server} {text}"
+            );
+        }
+        // The key over plain http to its own host asks first (B3).
+        let plain = Request::book(
+            Address::parse(&format!("http://kavita.example:{p}/api/{KEY}/b")).unwrap(),
+            1000,
+        );
+        assert_eq!(
+            c.open(&plain, None).unwrap_err(),
+            Failure::PlainHttpNotAllowed
+        );
+    }
+    assert!(cdn.seen().is_empty() && s.seen().is_empty());
+}
+
+#[test]
+fn a_marked_key_is_the_only_one_looked_for() {
+    let s = StandIn::start(|_, _| ok("book"));
+    let p = s.port();
+    let cdn = StandIn::start(|_, _| ok("cover"));
+    let q = cdn.port();
+    let server = format!("https://kavita.example:{p}/api/{KEY}/catalogs");
+    // Unmarked, every long part counts, so a link holding "catalogs"
+    // to another host is refused too (fail closed).
+    let c = keyed_client(server.clone(), &s, &cdn, None);
+    let other = Request::book(
+        Address::parse(&format!("http://cdn.example:{q}/catalogs/1.jpg")).unwrap(),
+        1000,
+    );
+    assert_eq!(c.open(&other, None).unwrap_err(), Failure::KeyElsewhere);
+    // Marked, only the key itself.
+    let c = keyed_client(server, &s, &cdn, Some(KEY));
+    c.allow_plain_links();
+    assert!(c.open(&other, None).is_ok());
+    let keyed = Request::book(
+        Address::parse(&format!("https://cdn.example:{q}/{KEY}")).unwrap(),
+        1000,
+    );
+    assert_eq!(c.open(&keyed, None).unwrap_err(), Failure::KeyElsewhere);
+    assert_eq!(cdn.seen().len(), 1);
+}
+
 /// A server over plain HTTP that asks for Basic only.
 #[test]
 fn basic_after_digest_over_plain_http_is_refused() {
@@ -1621,7 +1842,8 @@ impl TestCa {
 }
 
 /// A client of `https://books.example:PORT/opds` mapped to `s`, with the
-/// certificate file given, and `cdn.example` mapped to `cdn` as public.
+/// certificate file given, and `cdn.example` mapped to `cdn`; both names
+/// count as public.
 fn tls_client(s: &StandIn, ca_file: Option<std::path::PathBuf>, cdn: Option<&StandIn>) -> Client {
     let address = Address::parse(&format!("https://books.example:{}/opds", s.port())).unwrap();
     let mut cfg = ServerConfig::new("tls", address);
@@ -1635,7 +1857,7 @@ fn tls_client(s: &StandIn, ca_file: Option<std::path::PathBuf>, cdn: Option<&Sta
     }
     Client::new(cfg)
         .unwrap()
-        .with_hooks(hosts, &["cdn.example"], None)
+        .with_hooks(hosts, &["books.example", "cdn.example"], None)
 }
 
 #[test]

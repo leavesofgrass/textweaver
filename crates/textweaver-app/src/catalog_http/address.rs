@@ -140,13 +140,22 @@ impl Address {
         self.uri.path_and_query().map_or("/", |p| p.as_str())
     }
 
-    /// The path's segments, for finding a key in it.
-    pub(super) fn last_segment(&self) -> Option<String> {
-        self.url
-            .path_segments()?
-            .rev()
-            .find(|s| !s.is_empty())
-            .map(str::to_owned)
+    /// Every part of the address that may hold a key: each path segment
+    /// after the host (as written, percent escapes kept) and each query
+    /// value (decoded). Empty parts are left out.
+    pub(super) fn key_candidates(&self) -> Vec<String> {
+        let mut parts: Vec<String> = self
+            .url
+            .path_segments()
+            .map(|s| s.filter(|p| !p.is_empty()).map(str::to_owned).collect())
+            .unwrap_or_default();
+        parts.extend(
+            self.url
+                .query_pairs()
+                .map(|(_, v)| v.into_owned())
+                .filter(|v| !v.is_empty()),
+        );
+        parts
     }
 
     /// The full address, for the moment of a request, or for the catalog
@@ -268,6 +277,16 @@ pub fn is_private_host(host: &str) -> bool {
     host.parse::<IpAddr>().is_ok_and(is_private_ip)
 }
 
+/// True when a saved server is on the home network by the address the
+/// reader wrote (B4): its host is a private address written out,
+/// `localhost`, or a name under `.localhost`. A name is never home by
+/// what its lookup answers; the app sets
+/// [`ServerConfig::home`](super::ServerConfig::home) for it only after
+/// the reader's yes to the home-network question for this server.
+pub fn home_as_written(address: &Address) -> bool {
+    is_private_host(&address.host())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,7 +347,7 @@ mod tests {
         assert!(a.is_secret());
         assert_eq!(a.host(), "books.example");
         assert_eq!(a.port(), 8443);
-        assert_eq!(a.last_segment().as_deref(), Some("0123-secret-key"));
+        assert_eq!(a.key_candidates(), ["api", "opds", "0123-secret-key"]);
         let shown = format!("{a:?}");
         assert!(!shown.contains("secret-key"), "{shown}");
         assert!(a.expose().contains("secret-key"));
@@ -479,6 +498,41 @@ mod tests {
         assert_eq!(
             a.join("http://other.example/b").unwrap().origin().host,
             "other.example"
+        );
+    }
+
+    #[test]
+    fn home_is_decided_by_the_address_as_written_only() {
+        for home in [
+            "http://192.168.1.20:8080/opds",
+            "http://10.1/opds",
+            "http://localhost:2283/opds",
+            "http://shelf.localhost/opds",
+            "http://[fd00::5]/opds",
+            "https://127.0.0.1/opds",
+        ] {
+            assert!(home_as_written(&Address::parse(home).unwrap()), "{home}");
+        }
+        for public in [
+            "https://books.example/opds",
+            "http://nas.example:8080/opds",
+            "http://192.0.2.10/opds",
+            "http://[2001:db8::1]/opds",
+        ] {
+            assert!(
+                !home_as_written(&Address::parse(public).unwrap()),
+                "{public}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_path_segment_and_query_value_is_a_key_candidate() {
+        let a = Address::parse("https://books.example/api/abc%20def/opds/?k=v1&apiKey=z%2Fy&e=")
+            .unwrap();
+        assert_eq!(
+            a.key_candidates(),
+            ["api", "abc%20def", "opds", "v1", "z/y"]
         );
     }
 }

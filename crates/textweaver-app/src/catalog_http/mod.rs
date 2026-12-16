@@ -14,23 +14,25 @@
 //! - **Redirects** are followed by the client, not the library: at most
 //!   five, never from `https` to `http`. On a hop to another origin only
 //!   `Accept`, `Range` and `If-Range` go with it: no sign-in, no secret
-//!   header, nothing else. A PUT (a place sent) follows a 307 or 308
-//!   only within the server's own origin, and is never turned into a
-//!   GET.
+//!   header, nothing else; once a chain has left the server's origin, a
+//!   hop back to it does not regain them. A PUT (a place sent) follows a
+//!   307 or 308 only within the server's own origin, and is never turned
+//!   into a GET.
 //! - **The home network (B4, R4)** is decided for each request, by the
 //!   host it goes to and the addresses that host resolves to, before any
 //!   socket opens. A request may reach a private address with no
-//!   question only when its host is the saved server's own host, as the
-//!   reader entered it (a home address written out, `localhost`, or a
-//!   name the reader's own network answers for). Any other host that is
-//!   on a private network, or resolves to one, is
-//!   [`Failure::PrivateAddress`]: a link or redirect from a public
-//!   catalog, from a public hop of a redirect, or from a home catalog to
+//!   question only when the saved server is a home server
+//!   ([`ServerConfig::home`]: its address as written is a home address or
+//!   `localhost`, or the reader said yes for it) and the request goes to
+//!   its own origin (scheme, host and port) without having left it. Any
+//!   other request that reaches a private network, by its host or by
+//!   what the host resolves to, is [`Failure::PrivateAddress`]: the
+//!   server's own name when it is not a home server, another port, a
+//!   link or redirect from a public catalog, or from a home catalog to
 //!   another home address, until the reader says yes for this catalog
-//!   ([`Client::allow_private_links`]). Nothing is learned from a lookup:
-//!   a public name that resolves into the home network allows nothing
-//!   but its own requests, and an answer that changes between two
-//!   requests is checked again each time.
+//!   ([`Client::allow_private_links`]). Nothing is learned from a lookup,
+//!   and an answer that changes between two requests is checked again
+//!   each time.
 //! - **Sign-in** (B2, R4): nothing is sent until the server asks (or,
 //!   for the position sync server's `sync_basic`, when the entry says
 //!   so), and only to the server's own origin. Over HTTPS Basic is
@@ -45,16 +47,21 @@
 //!   goes only to the server's own origin, and an address that holds the
 //!   key goes only to the server's own host and port (or the same host
 //!   on the other scheme's own port): anything else is
-//!   [`Failure::KeyElsewhere`], and nothing is sent.
+//!   [`Failure::KeyElsewhere`], and nothing is sent. The key is the part
+//!   the app marks ([`ServerConfig::key`]); unmarked, every path segment
+//!   and query value of 8 characters or more in a secret address counts.
 //! - **Limits:** 8 MiB for a page, 64 KiB for a sync answer, the size the
 //!   caller gives for a book; 15 seconds to connect and 30 for a page;
 //!   2 and 5, or 5 and 10, for position sync; for a book an idle timer
 //!   of 120 seconds and at least 16 KiB in each 120 seconds, with no
-//!   total limit; at most one request at a time to one server and at
-//!   least its `gap_ms` between two ([`Gate`]). The cancel flag is looked
-//!   at at least once a second during every wait, the TLS handshake's
-//!   included; only the TCP connect itself (15 seconds at most) is not
-//!   cut short.
+//!   total limit, and 30 seconds for any answer's head; at most one
+//!   request at a time to one server and at least its `gap_ms` between
+//!   two ([`Gate`]). The cancel flag is looked at at least once a second
+//!   during every wait for input, the TLS handshake's included. Three
+//!   waits are not cut short by it: the name lookup and the TCP connect
+//!   (each at most the connect time, 15 seconds for a page or a book),
+//!   and a write that cannot go out (at most the idle time); the
+//!   requests' writes are small, so this last is rare.
 //! - **Secrets** ([`Secret`], [`Credentials`]) live in memory for the
 //!   call, have no readable debug form, and are never put into an error
 //!   or a log line; no debug form shows a user name or a header value.
@@ -81,7 +88,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-pub use address::{Address, AddressError, Origin, is_private_host, is_private_ip};
+pub use address::{Address, AddressError, Origin, home_as_written, is_private_host, is_private_ip};
 pub use auth::{Credentials, Secret, SignInKind};
 pub use failure::{Failure, Reason};
 
@@ -106,9 +113,9 @@ const BOOK_LEAST_BYTES: u64 = 16 * 1024;
 /// The window of a book's least rate.
 const BOOK_RATE_WINDOW: Duration = Duration::from_secs(120);
 
-/// The shortest key looked for in an address's text; a shorter last
-/// segment is not taken for a key, and the address's own secret mark is
-/// used instead.
+/// The shortest part of a secret address taken for a possible key when
+/// the caller has not marked the key ([`ServerConfig::key`]); when no
+/// part is this long, the address's own secret mark is used instead.
 const MIN_KEY_CHARS: usize = 8;
 
 /// Header names that carry a sign-in or a user: they go in only with
@@ -549,18 +556,36 @@ pub struct ServerConfig {
     /// The server's id: the only thing about it that reaches the log.
     pub id: String,
     /// Its own address (the catalog's, or the position sync's). Sign-in
-    /// goes only to this address's origin, and only its host may be on
-    /// the home network without a question (B4).
+    /// goes only to this address's origin.
     pub address: Address,
+    /// The server is on the home network (B4): true when the address as
+    /// the reader wrote it is a private address or `localhost`
+    /// ([`home_as_written`], which [`ServerConfig::new`] uses), or after
+    /// the reader's yes to the home-network question for this server.
+    /// The app saves it. Only with it set may the server's own origin
+    /// (scheme, host and port) be reached on a private address without a
+    /// question; another port or another home host still asks. Without
+    /// it, any private address is [`Failure::PrivateAddress`], even one
+    /// the server's own name resolves to.
+    pub home: bool,
+    /// The key inside [`ServerConfig::address`], when the app knows
+    /// which part of it is the key (a path segment or a query value, as
+    /// written). Without it, every path segment and query value of a
+    /// secret address 8 characters or longer is treated as a key, so the
+    /// key's checks fail closed.
+    pub key: Option<Secret>,
     /// The sign-in, when one is held.
     pub credentials: Option<Credentials>,
     /// The reader said yes to signing in over plain HTTP (B3): for the
     /// catalog `plain_http_allowed`, for position sync
     /// `sync_plain_http_allowed`.
     pub plain_http_allowed: bool,
-    /// The server signed in with Digest before ([`Client::digest_used`],
-    /// saved by the app): over plain HTTP a later request for Basic is
-    /// [`Failure::WeakerSignIn`], not answered.
+    /// The server signed in with Digest before ([`Client::digest_used`]):
+    /// over plain HTTP a later request for Basic is
+    /// [`Failure::WeakerSignIn`], not answered. It protects across runs
+    /// only once the app saves it in the server's entry and gives it
+    /// back here; the app also lets the reader clear it when a server
+    /// really changes, or that server stays refused.
     pub digest_used: bool,
     /// Send Basic with the first request, without waiting to be asked:
     /// position sync's `sync_basic`, off by default.
@@ -576,10 +601,13 @@ pub struct ServerConfig {
 
 impl ServerConfig {
     /// A server at `address` with no sign-in, the default gap of 250
-    /// milliseconds, and the bundled roots.
+    /// milliseconds, and the bundled roots; on the home network only when
+    /// its address as written says so ([`home_as_written`]).
     pub fn new(id: impl Into<String>, address: Address) -> ServerConfig {
         ServerConfig {
             id: id.into(),
+            home: home_as_written(&address),
+            key: None,
             address,
             credentials: None,
             plain_http_allowed: false,
@@ -618,9 +646,11 @@ struct Session {
 pub struct Client {
     id: String,
     server: Address,
-    /// The key in the server's address (R2), lower-cased, when it has
-    /// one long enough to look for.
-    key: Option<Secret>,
+    /// The server is on the home network ([`ServerConfig::home`]).
+    home: bool,
+    /// The key or possible keys in the server's address (R2), decoded and
+    /// lower-cased; empty when there is none to look for.
+    keys: Vec<Secret>,
     basic_first: bool,
     gap: Duration,
     roots: Option<Roots>,
@@ -648,19 +678,24 @@ impl Client {
             Some(path) if !path.as_os_str().is_empty() => Some(net::load_roots(path)?),
             _ => None,
         };
-        let key = if config.address.is_secret() {
-            config
+        let keys: Vec<Secret> = match &config.key {
+            // The part the app marked as the key.
+            Some(k) if !k.expose().is_empty() => vec![Secret::new(normal_text(k.expose()))],
+            // Not known: every long enough part of a secret address.
+            _ if config.address.is_secret() => config
                 .address
-                .last_segment()
-                .map(|k| normal_text(&k))
-                .filter(|k| k.chars().count() >= MIN_KEY_CHARS)
+                .key_candidates()
+                .iter()
+                .map(|p| normal_text(p))
+                .filter(|p| p.chars().count() >= MIN_KEY_CHARS)
                 .map(Secret::new)
-        } else {
-            None
+                .collect(),
+            _ => Vec::new(),
         };
         Ok(Client {
             id: config.id,
-            key,
+            home: config.home,
+            keys,
             basic_first: config.basic_first,
             gap: config.gap,
             roots,
@@ -914,13 +949,14 @@ impl Client {
     }
 
     /// True when `address` holds the server's key: its text, decoded,
-    /// in any letter case, holds the key; or, when the server's key is
-    /// not known, the address is marked secret.
+    /// in any letter case, holds the key or any possible key; or, when
+    /// there is none to look for, the address is marked secret.
     fn carries_key(&self, address: &Address) -> bool {
-        match &self.key {
-            Some(key) => normal_text(&address.expose()).contains(key.expose()),
-            None => address.is_secret(),
+        if self.keys.is_empty() {
+            return address.is_secret();
         }
+        let text = normal_text(&address.expose());
+        self.keys.iter().any(|k| text.contains(k.expose()))
     }
 
     /// True when an address that holds the key may be requested at all:
@@ -958,7 +994,10 @@ impl Client {
     ) -> Result<(Address, WireReply), Failure> {
         let mut address = request.address.clone();
         let server_origin = self.server.origin();
-        let server_host = self.server.host();
+        // Once a chain is anywhere but the server's own origin, the rest
+        // of it carries no sign-in, no secret header and no home
+        // exemption, even back at that origin.
+        let mut left_origin = false;
         // The key's own question first (B3), so a link that holds it is
         // never asked about as a plain download only.
         self.check_key(&address)?;
@@ -978,7 +1017,8 @@ impl Client {
                 self.pause(request)?;
             }
             first = false;
-            let own = address.origin() == server_origin;
+            left_origin |= address.origin() != server_origin;
+            let own = !left_origin;
             let carries_key = self.check_key(&address)?;
             let (authorization, sent_header) = self.sign_in_for(request, &address, method, own)?;
             let mut headers: Vec<(&'static str, String)> = Vec::new();
@@ -1000,10 +1040,10 @@ impl Client {
                 headers.push(("Authorization", a.expose().to_string()));
             }
             let sent_secret = sent_header || carries_key;
-            // B4: the home network only for the saved server's own host,
-            // or after the reader's yes for this catalog.
-            let private_allowed =
-                address.host() == server_host || self.session().private_links_allowed;
+            // B4: the home network only for a home server's own origin,
+            // reached without leaving it, or after the reader's yes for
+            // this catalog's links.
+            let private_allowed = (self.home && own) || self.session().private_links_allowed;
             let wire = Wire {
                 method,
                 address: &address,
@@ -1221,10 +1261,19 @@ impl Client {
         self.hooks.rate_window = Some(window);
         self
     }
+
+    /// A shorter limit for an answer's head, in tests.
+    #[cfg(test)]
+    fn with_head_limit(mut self, limit: Duration) -> Client {
+        self.hooks.head = Some(limit);
+        self
+    }
 }
 
 /// Text as a key is looked for in it: percent escapes decoded up to
-/// three times, lower-cased.
+/// three times, lower-cased. A key encoded four times, or in base64, is
+/// not found; that is accepted, since only the server holds the key, so
+/// this guards against a catalog's own mistakes, not an attacker.
 fn normal_text(text: &str) -> String {
     let mut out = text.to_owned();
     for _ in 0..3 {

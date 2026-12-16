@@ -108,7 +108,13 @@ pub(super) struct Hooks {
     /// A shorter window for a book's least rate.
     #[cfg(test)]
     pub rate_window: Option<Duration>,
+    /// A shorter limit for an answer's head.
+    #[cfg(test)]
+    pub head: Option<Duration>,
 }
+
+/// The longest wait for an answer's head, after the request is sent.
+const HEAD_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a host name is, before the library's own lookup. Outside tests
 /// every name is [`Lookup::Resolve`].
@@ -140,6 +146,17 @@ impl Hooks {
         {
             if let Some(w) = self.rate_window {
                 return w;
+            }
+        }
+        normal
+    }
+
+    /// The limit for an answer's head.
+    pub fn head(&self, normal: Duration) -> Duration {
+        #[cfg(test)]
+        {
+            if let Some(h) = self.head {
+                return h;
             }
         }
         normal
@@ -289,6 +306,9 @@ pub(super) fn send(wire: Wire<'_>) -> Result<WireReply, WireError> {
         .accept_encoding("identity")
         .timeout_resolve(Some(wire.connect))
         .timeout_connect(Some(wire.connect))
+        // The answer's head, so a book (which has no total limit) cannot
+        // hold the turn by sending its head a byte at a time.
+        .timeout_recv_response(Some(wire.hooks.head(HEAD_LIMIT)))
         .timeout_global(wire.total)
         .max_idle_connections(0)
         .max_idle_connections_per_host(0)
