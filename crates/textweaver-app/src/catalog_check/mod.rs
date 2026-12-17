@@ -453,7 +453,19 @@ impl App {
     }
 
     /// Sends server `id`'s request, when every gate passes.
+    /// A job the reader did not ask for starts inside the no-press guard
+    /// ([`App::catalog_without_press`]); its request reads nothing more,
+    /// and its result is handled in the same guard
+    /// ([`App::catalog_check_result`]).
     fn catalog_check_start(&mut self, id: &str, asked: bool) -> Result<(), Skip> {
+        if asked {
+            self.catalog_check_start_now(id, true)
+        } else {
+            self.catalog_without_press(|app| app.catalog_check_start_now(id, false))
+        }
+    }
+
+    fn catalog_check_start_now(&mut self, id: &str, asked: bool) -> Result<(), Skip> {
         let ready = self.catalog_check_gate(id, asked)?;
         let client = Arc::clone(&ready.target.client);
         let prefix = ready.target.prefix.clone();
@@ -625,7 +637,20 @@ impl App {
 
     /// A request ended: what it read is compared with the last check and
     /// kept, and the news said.
+    ///
+    /// A job the reader did not ask for is handled whole inside the
+    /// no-press guard ([`App::catalog_without_press`]), as its gate was:
+    /// learning, a refusal, a failure and what is written back read the
+    /// password store only as that guard allows.
     fn catalog_check_result(&mut self, job: Job, fetched: Fetched) {
+        if job.asked {
+            self.catalog_check_result_now(job, fetched);
+        } else {
+            self.catalog_without_press(|app| app.catalog_check_result_now(job, fetched));
+        }
+    }
+
+    fn catalog_check_result_now(&mut self, job: Job, fetched: Fetched) {
         let id = job.server.clone();
         // The server changed while the request ran (an edit, a consent
         // taken back, Sign out, Forget): nothing it brought is kept or
@@ -664,13 +689,7 @@ impl App {
             Fetched::Failed(Failure::SignInRefused) => {
                 // Stopped until the reader signs in by hand, said once: no
                 // daily retry, so no account is locked by textweaver.
-                if job.asked {
-                    self.catalog_password_refused(&id, Endpoint::Catalog);
-                } else {
-                    self.catalog_without_press(|app| {
-                        app.catalog_password_refused(&id, Endpoint::Catalog);
-                    });
-                }
+                self.catalog_password_refused(&id, Endpoint::Catalog);
                 rec.stopped = true;
                 let m = self.msg_args("catalog-check-stopped", &args!["server" => name]);
                 self.catalog_check_say(Said::Error(m));

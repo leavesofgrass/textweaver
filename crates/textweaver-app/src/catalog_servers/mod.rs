@@ -316,9 +316,9 @@ impl App {
     /// read that could show a dialog ([`App::catalog_store_secret`]).
     pub(crate) fn catalog_without_press<T>(&mut self, f: impl FnOnce(&mut App) -> T) -> T {
         use std::sync::atomic::Ordering;
-        self.catalog_servers.no_press.store(true, Ordering::SeqCst);
+        let was = self.catalog_servers.no_press.swap(true, Ordering::SeqCst);
         let out = f(self);
-        self.catalog_servers.no_press.store(false, Ordering::SeqCst);
+        self.catalog_servers.no_press.store(was, Ordering::SeqCst);
         out
     }
 

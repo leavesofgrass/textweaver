@@ -34,6 +34,19 @@ const DAY_ONE: u64 = 1_800_000_000;
 /// The Basic sign-in of "ada" with "example-pass".
 const GOOD: &str = "Basic YWRhOmV4YW1wbGUtcGFzcw==";
 
+/// Keeps `secret` for `account` in the memory store, switched to first,
+/// so a test run alone never writes to the system's store.
+fn keep_secret(account: &str, secret: &credentials::Password) -> Result<(), String> {
+    textweaver_components::fake::memory_credentials();
+    credentials::store_catalog_secret(account, secret)
+}
+
+/// Removes `account` from the memory store, switched to first.
+fn forget_secret(account: &str) -> Result<bool, String> {
+    textweaver_components::fake::memory_credentials();
+    credentials::forget_catalog_secret(account)
+}
+
 /// What the stand-in serves now: the books on each page and the shelves'
 /// dates; the tests change it between checks.
 #[derive(Clone, Default)]
@@ -602,7 +615,7 @@ fn only_a_remembered_password_is_sent() {
     entry.plain_http_allowed = true;
     let id = "check-remembered";
     let p = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    keep_secret(&credential_accounts(id)[0], &p).unwrap();
     let mut rig = Rig::new(&[(id, entry)]);
     rig.run();
     assert!(
@@ -624,7 +637,7 @@ fn a_password_asked_each_time_is_never_sent() {
     entry.plain_http_allowed = true;
     entry.remember_password = false;
     let id = "check-each-time";
-    let _ = credentials::forget_catalog_secret(&credential_accounts(id)[0]);
+    let _ = forget_secret(&credential_accounts(id)[0]);
     let mut rig = Rig::new(&[(id, entry)]);
     assert_eq!(
         rig.app.catalog_check_gate(id, false).err(),
@@ -646,7 +659,7 @@ fn a_held_back_or_signed_out_password_is_never_sent() {
     entry.plain_http_allowed = true;
     let id = "check-held";
     let p = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    keep_secret(&credential_accounts(id)[0], &p).unwrap();
     let mut rig = Rig::new(&[(id, entry)]);
     // Not to be used again in this session, as after Sign out.
     rig.app.catalog_password_refused(id, Endpoint::Catalog);
@@ -664,7 +677,7 @@ fn plain_http_with_a_password_waits_for_its_warning() {
     entry.username = "ada".into();
     let id = "check-plain";
     let p = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    keep_secret(&credential_accounts(id)[0], &p).unwrap();
     let mut rig = Rig::new(&[(id, entry)]);
     assert_eq!(
         rig.app.catalog_check_gate(id, false).err(),
@@ -686,7 +699,7 @@ fn a_refused_password_stops_the_checks_until_a_sign_in_by_hand() {
     entry.plain_http_allowed = true;
     let id = "check-refused";
     let wrong = credentials::Password::new("wrong-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &wrong).unwrap();
+    keep_secret(&credential_accounts(id)[0], &wrong).unwrap();
     let mut rig = Rig::new(&[(id, entry)]);
     rig.run();
     let tries = s.paths().len();
@@ -711,7 +724,7 @@ fn a_refused_password_stops_the_checks_until_a_sign_in_by_hand() {
     assert!(!rig.any("Refused"), "{}", rig.all());
     // The reader signs in by hand with the right password.
     let right = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &right).unwrap();
+    keep_secret(&credential_accounts(id)[0], &right).unwrap();
     rig.app.catalog_mark_signed_in(id, Endpoint::Catalog);
     let mut rig2 = rig;
     rig2.app.catalog_check = Checker {
@@ -789,7 +802,7 @@ fn check_now_asks_every_catalog_and_says_a_summary() {
     each.plain_http_allowed = true;
     let mut quiet_off = checked("Open shelf", &a.url("/opds"));
     quiet_off.check_new = false;
-    let _ = credentials::forget_catalog_secret(&credential_accounts("check-now-each")[0]);
+    let _ = forget_secret(&credential_accounts("check-now-each")[0]);
     let mut rig = Rig::new(&[("check-now-each", each), ("check-now-open", quiet_off)]);
     rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
     assert!(
@@ -899,7 +912,7 @@ fn a_secret_address_whose_key_cannot_be_held_back_keeps_no_link() {
     });
     let id = "check-secret-nokey";
     let address = credentials::Password::new(&s.url(&format!("/opds/{key}/catalog"))).unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    keep_secret(&credential_accounts(id)[1], &address).unwrap();
     let entry = CatalogServer {
         name: "Secret".into(),
         address_is_secret: true,
@@ -978,7 +991,7 @@ fn members_with_a_store_that_may_ask(id: &str) -> (StandIn, StandIn, Rig) {
     entry.username = "ada".into();
     entry.plain_http_allowed = true;
     let p = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    keep_secret(&credential_accounts(id)[0], &p).unwrap();
     let rig = Rig::new(&[
         (id, entry),
         ("open-shelf", checked("Open", &open.url("/opds"))),
@@ -1032,7 +1045,7 @@ fn a_password_read_for_another_account_unlocks_nothing() {
     // Another account was read at a press: another server's password.
     let other = "check-store-other-server";
     let p = credentials::Password::new("other-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(other)[0], &p).unwrap();
+    keep_secret(&credential_accounts(other)[0], &p).unwrap();
     let mut entry = checked("Other", "https://books.example.org/opds");
     entry.username = "ada".into();
     rig.app
@@ -1066,7 +1079,7 @@ fn a_password_found_missing_at_a_press_unlocks_nothing_once_saved() {
     let mut entry = checked("Members", &s.url("/opds"));
     entry.username = "ada".into();
     entry.plain_http_allowed = true;
-    let _ = credentials::forget_catalog_secret(&credential_accounts(id)[0]);
+    let _ = forget_secret(&credential_accounts(id)[0]);
     let rig = Rig::new(&[(id, entry)]);
     let mut rig = rig.restart(0);
     rig.app.catalog_set_store_may_ask(true);
@@ -1078,7 +1091,7 @@ fn a_password_found_missing_at_a_press_unlocks_nothing_once_saved() {
     assert!(config.credentials.is_none());
     // Saved since by another program: not read at a press in this session.
     let p = credentials::Password::new("example-pass").unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    keep_secret(&credential_accounts(id)[0], &p).unwrap();
     assert_eq!(
         rig.app.catalog_check_gate(id, false).err(),
         Some(Skip::NeedsPassword)
@@ -1097,7 +1110,7 @@ fn a_secret_address_is_used_with_no_press_only_once_read_at_a_press() {
     });
     let id = "check-secret-pressed";
     let address = credentials::Password::new(&s.url(&format!("/opds/{key}"))).unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    keep_secret(&credential_accounts(id)[1], &address).unwrap();
     let entry = CatalogServer {
         name: "Secret".into(),
         address_is_secret: true,
@@ -1133,7 +1146,7 @@ fn a_kept_link_never_climbs_above_the_key_of_a_secret_address() {
     });
     let id = "check-secret-climb";
     let address = credentials::Password::new(&s.url(&format!("/opds/{key}"))).unwrap();
-    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    keep_secret(&credential_accounts(id)[1], &address).unwrap();
     let entry = CatalogServer {
         name: "Secret".into(),
         address_is_secret: true,
@@ -1162,6 +1175,87 @@ fn a_kept_link_never_climbs_above_the_key_of_a_secret_address() {
     record::save(&rig.state_dir(), id, &rec);
     let ready = rig.app.catalog_check_gate(id, true).expect("ready");
     assert!(!ready.first_page);
+}
+
+/// Store reads of every account of server `id` so far.
+fn store_reads(id: &str) -> usize {
+    credential_accounts(id)
+        .iter()
+        .map(|a| textweaver_components::fake::credential_reads(a))
+        .sum()
+}
+
+#[test]
+fn a_whole_unattended_check_reads_no_store_that_may_ask() {
+    // A password server, once with the right password, once refused.
+    for (id, password, refused) in [
+        ("check-reads-pass", "example-pass", false),
+        ("check-reads-refused", "wrong-pass", true),
+    ] {
+        let s = StandIn::start(Shelf {
+            books: vec![1],
+            members: true,
+            ..Shelf::default()
+        });
+        let mut entry = checked("Members", &s.url("/opds"));
+        entry.username = "ada".into();
+        entry.plain_http_allowed = true;
+        let p = credentials::Password::new(password).unwrap();
+        keep_secret(&credential_accounts(id)[0], &p).unwrap();
+        let rig = Rig::new(&[(id, entry)]);
+        let mut rig = rig.restart(0);
+        rig.app.catalog_set_store_may_ask(true);
+        // The reader opens it once.
+        assert!(rig.app.catalog_server_config(id, Endpoint::Catalog).is_ok());
+        let before = store_reads(id);
+        rig.run();
+        assert!(
+            s.sign_ins()
+                .iter()
+                .flatten()
+                .any(|a| a.starts_with("Basic ")),
+            "{id}: sent with the password read at the press: {:?} {}",
+            s.sign_ins(),
+            rig.all()
+        );
+        assert_eq!(rig.record(id).stopped, refused, "{id}: {}", rig.all());
+        assert_eq!(store_reads(id), before, "{id}: no store read");
+    }
+    // A secret address.
+    let key = "KEYKEYKEY9012";
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        first_at: Some(format!("/opds/{key}")),
+        ..Shelf::default()
+    });
+    let id = "check-reads-secret";
+    let address = credentials::Password::new(&s.url(&format!("/opds/{key}"))).unwrap();
+    keep_secret(&credential_accounts(id)[1], &address).unwrap();
+    let entry = CatalogServer {
+        name: "Secret".into(),
+        address_is_secret: true,
+        key_segment: 2,
+        plain_http_allowed: true,
+        check_new: true,
+        ..CatalogServer::default()
+    };
+    let rig = Rig::new(&[(id, entry)]);
+    let mut rig = rig.restart(0);
+    rig.app.catalog_set_store_may_ask(true);
+    assert!(rig.app.catalog_server_config(id, Endpoint::Catalog).is_ok());
+    let before = store_reads(id);
+    rig.run();
+    assert_eq!(s.paths().len(), 1, "{}", rig.all());
+    assert!(rig.any("First check of Secret done"), "{}", rig.all());
+    assert_eq!(store_reads(id), before, "no store read");
+    // Where the store has no dialog (Windows), it is read directly.
+    rig.app.catalog_set_store_may_ask(false);
+    rig.app.catalog_check = Checker {
+        wall: rig.app.catalog_check.wall.map(|w| w + NEXT_DAY),
+        ..Checker::default()
+    };
+    rig.run();
+    assert!(store_reads(id) > before);
 }
 
 #[test]

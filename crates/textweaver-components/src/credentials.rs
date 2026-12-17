@@ -227,6 +227,11 @@ fn memory<T>(f: impl FnOnce(&mut BTreeMap<String, String>) -> T) -> Option<T> {
 /// The secret kept for `account`: the memory's in tests, else the system
 /// store's.
 fn get(account: &str) -> Option<String> {
+    if memory(|_| ()).is_some()
+        && let Ok(mut r) = READS.lock()
+    {
+        *r.entry(account.to_owned()).or_insert(0) += 1;
+    }
     if hidden_in_memory(account) {
         return None;
     }
@@ -234,6 +239,19 @@ fn get(account: &str) -> Option<String> {
         return v;
     }
     store::get(account)
+}
+
+/// Tests only (`fake::credential_reads`): how often the memory store was
+/// read for each account, found or not.
+static READS: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+
+/// How often the memory store was read for `account` (tests).
+pub(crate) fn reads_in_memory(account: &str) -> usize {
+    READS
+        .lock()
+        .ok()
+        .and_then(|r| r.get(account).copied())
+        .unwrap_or(0)
 }
 
 /// Tests only (`fake::hide_credential_account`): accounts the memory
