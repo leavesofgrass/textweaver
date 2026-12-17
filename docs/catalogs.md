@@ -46,24 +46,30 @@ Tab and Shift+Tab move between fields; Up and Down change a choice. Enter tests 
 - **Calibre**, **Calibre-Web**, **Kavita**, **Komga**: servers you run yourself. The address has a placeholder, HOST (and KEY for Kavita), which you must replace; a form with a placeholder still in it is refused.
 - **Book files**: a folder of plain files on a web server, with no catalog at all (see [A home server of plain files](#a-home-server-of-plain-files)).
 
-Project Gutenberg and Standard Ebooks are for people, not for programs that fetch in bulk. textweaver treats them as such: it never checks them quietly, and it does not fetch from them by script.
+Project Gutenberg and Standard Ebooks are for people, not for programs that fetch in bulk. textweaver treats them as such: it never checks them quietly.
 
 ### Passwords
 
 A password is kept in the system's own credential store (the Windows Credential Manager, the macOS Keychain, or the Secret Service on Linux), or not kept at all, when you turn off **Remember the password**: then textweaver asks each time. A password is never written to the settings file, to an exported settings file, to a server file, to a log, to a message, to the status line, to the clipboard, or into a saved place.
 
+With **Remember the password** off, or on a computer with no credential store, the password is kept in memory only, until textweaver closes. In the second case textweaver says "No credential store here: the password for NAME is kept only until textweaver closes."
+
 - **Sign out** drops the password held for this session and keeps the saved one.
-- **Forget a saved password** removes the saved password. For a server such as Kavita, whose address holds a secret key, the key is the sign-in, so this removes the key as well.
-- **Forget a server** removes the server and everything saved for it. Books already downloaded stay where they are. If the credential store cannot be unlocked, textweaver says that it kept a password, and tells you to unlock the store and use Forget a saved password.
-- If the server's address changes, textweaver asks whether to keep the saved password: "Keep the saved password? y or n." On that question, No forgets the password, and so does Escape. A second form of the question, asked when a saved address moved to a new host, says that No holds the password back and deletes nothing: until you edit the server or forget the password, nothing is sent to the new host.
+- **Forget a saved password** removes only the saved passwords, the one for the catalog and the one for sync. For a server such as Kavita, whose address holds a secret key, the key stays until you use Forget a server.
+- **Forget a server** removes the server and everything saved for it, a secret key in its address included. Books already downloaded stay where they are. If the credential store cannot be unlocked, textweaver says that it kept a password, and tells you to unlock the store and use Forget a saved password.
+- If the catalog address of a saved server changes, textweaver asks whether to keep the saved password: "Keep the saved password? y or n. The catalog address of NAME is now at HOST; No forgets the password." On that question, No forgets the password, and so does Escape. A second form of the question, asked when a saved address moved to a new host, reads "Keep the saved password? y or n. The catalog address of NAME moved to HOST; No holds the password back and deletes nothing." Until you edit the server or forget the password, nothing is sent to the new host.
 
 ### Plain HTTP, and your own network
 
 A password sent over an address that begins with http, not https, crosses the network as plain text. textweaver asks once for each address: "Sign in without encryption? y or n." Your answer is saved for that address, for the catalog and for sync separately, and you can take it back in More settings.
 
-A server on a private address (your own home network) is asked about once as well: "Is this server on your own network? y or n." A catalog may link to other addresses, and a link into your own network is asked about when it is met: "Follow a link into your own network? y or n." The rule is stricter for a home catalog: a link from one home address to another address, to another port, or to another scheme is asked about. If a home server is saved by name and its download links name its numeric address, textweaver asks once for each session. A public server whose address leads you into your home network is refused unless you say yes, and a yes lasts until textweaver closes.
+A server on a private address (your own home network) is asked about once as well: "Is this server on your own network? y or n." A catalog may link to other addresses, and a link into your own network is asked about when it is met: "Follow a link into your own network? y or n." The rule is stricter for a home catalog: a link from one home address to another address, to another port, or to another scheme is asked about. If a home server is saved by name and its download links name its numeric address, textweaver asks once for each session. A public server whose address leads you into your home network is refused unless you say yes, and a yes lasts until textweaver closes. While it lasts, a redirect into your own network is followed without asking again.
 
-Move saved servers to another computer only with [export and import](#exporting-and-importing-servers). A settings file copied by hand carries the saved answers along with the addresses they were given for; the answers are never carried by an export, an import or a server file.
+A catalog on an encrypted address (https) may link to a book on an unencrypted one (http). textweaver asks once for each server, until textweaver closes: "Follow an unencrypted link? y or n. No sign-in is sent with it." For a download the question names the book: "Unencrypted link: TITLE? y or n. From HOST; no sign-in is sent." Either way, no sign-in goes with that link.
+
+A server that uses a certificate of its own can be given a certificate file in More settings. The file's authority is then trusted for that server only, and the public authorities are no longer trusted for it. The host name is still checked.
+
+Move saved servers to another computer only with [export and import](#exporting-and-importing-servers). A settings file copied by hand carries the saved answers along with the addresses they were given for; the answers are never carried by an export, an import or a server file. The yes to the quiet check is not kept in the settings file at all, so a copied settings file cannot turn that check on.
 
 ## Browsing
 
@@ -72,7 +78,7 @@ Open **Catalogs**, choose a server, and press Enter. The catalog opens as a list
 - **Enter** goes into a level, or opens the actions of a book. **Right** does the same.
 - **Backspace** or **Left** goes up one level.
 - **Typing** filters the rows already loaded; Backspace removes a character of the filter first.
-- **Say Status** reads the details of a book row.
+- **Say status** reads the details of a book row.
 - **Escape** while a level is loading stops it and says "Stopped."; a second Escape leaves the catalog.
 - **Delete** does nothing in the catalog list.
 
@@ -110,17 +116,21 @@ textweaver makes the file name itself: the author's last name and the title, in 
 
 ### What textweaver keeps beside the books
 
-A folder named `.textweaver` in each server's folder holds the download record, `catalog-record.json`, and the partly downloaded files. The record says, for each book, where it came from, its title, its format and size, and its choice for position sync. A record that cannot be read is set aside under a new name and a new record is started.
+A folder named `.textweaver` in each server's folder holds the download record, `catalog-record.json`, and the partly downloaded files. The record says, for each book, where it came from, its title, its format and size, and its choice for position sync. It holds no password and no key. A link is kept without its secret part, and without any query or fragment, which may hold a signature or a token. A record that cannot be read is set aside under a new name, textweaver says "Download record not readable: NAME. Kept as FILE; a new one is started.", and a new record is started.
+
+A partly downloaded file is removed when its download is done, stopped by you, refused, or removed from the list, and at the next start textweaver removes those that no waiting download names.
 
 A download that stopped can be resumed, but only when the server gave a validator (a strong tag or a modification time) that still matches.
 
 ### The formats
 
-**Catalog formats** (`catalogs.formats`) lists the formats Download and read takes, first one first: EPUB, DAISY, PDF, HTML, plain text, DOCX, ODT, RTF and Markdown. The file's content is checked against the format the server claimed. A format textweaver cannot read is saved only after you answer "Save the FORMAT file anyway? y or n". **Largest catalog download** (`catalogs.largest_download`) is 1024 megabytes by default, from 1 to 8192; a download over 500 megabytes asks first. An archive is refused when a member is over 256 MiB, the whole over 1 GiB, there are over 50,000 entries, or its compression ratio is over 1,000.
+**Catalog formats** (`catalogs.formats`) lists the formats Download and read takes, first one first: EPUB, DAISY, PDF, HTML, plain text, DOCX, ODT, RTF and Markdown. The file's content is checked against the format the server claimed. A format textweaver cannot read is saved only after you answer "Save the FORMAT file anyway? y or n". A file that is not the format it claimed, but is still a book, asks "Keep TITLE anyway? y or n. It is not the FORMAT file it claimed to be." A file that is not a book at all is refused, and textweaver says "Not a book: TITLE came as a web page. Nothing was saved." (or as a picture, or as plain text). **Largest catalog download** (`catalogs.largest_download`) is 1024 megabytes by default, from 1 to 8192; a download over 500 megabytes asks first. An archive is refused when a member is over 256 MiB, the whole over 1 GiB, there are over 50,000 entries, or its compression ratio is over 1,000.
 
 ### The downloads list
 
-**Downloads** lists every download. One runs at a time for each server, and two at a time in all; the rest wait. Waiting downloads are saved when textweaver closes and offered at the next start; they never start by themselves. Closing textweaver while one runs asks first.
+**Downloads** lists every download. One runs at a time for each server, and two at a time in all; the rest wait. Waiting downloads are saved when textweaver closes, in a queue file in textweaver's state folder, and offered at the next start; they never start by themselves. The queue file holds the waiting links, each without its secret part, query and fragment. A book whose link needed a query is not kept: the row says "Choose again", and you choose the book again in its catalog. The state folder is trusted, as the downloads folder is, so keep both out of any folder shared with other people. Closing textweaver while a download runs asks first.
+
+Choosing a book you already downloaded from the same server does not download it again. textweaver says "Already downloaded: TITLE. Opening it." for Download and read, and "Already downloaded: TITLE. Read it from the library." for Download for later.
 
 - **Enter** starts a waiting download, answers a question it is waiting on, retries a failed one, or opens a finished one.
 - **Delete** removes a row that is not running.
@@ -129,19 +139,27 @@ A download that stopped can be resumed, but only when the server gave a validato
 
 A download that needs a question (a link into your own network, for example) waits in the list, and the question opens only when you press Enter on its row, never in the middle of what you are doing.
 
+A row that begins "Server changed" means the server was edited, signed out or moved after you chose the book. A download chosen under the old settings is never started under the new ones by itself. If the server's address, key and user are the same as when you chose the book, Enter on the row tries again. Otherwise the row says to choose the book again in its catalog, and you do.
+
 ### A newer copy
 
 When the catalog has a newer copy of a book you downloaded, textweaver says so once, and the row leads with the words "Newer copy." The old file is kept. The new one is saved beside it, with the next free number in its name. Nothing is written over. A choice you made about [position sync](position-sync.md) for the old copy carries over to the new one.
 
 ## The quiet check
 
-Each server has the switch **Check quietly for new books**, off until you turn it on, and turning it on asks a question. With it on, textweaver looks for new books about two minutes after it starts, and not again within **Hours between new book checks** (`catalogs.check_hours`, 24 by default, from 1 to 168). It never checks while it is reading aloud.
+Each server has the switch **Check quietly for new books**, off until you turn it on. Turning it on asks a question: "Contact NAME by itself? y or n. textweaver then looks there for new books with no press, one request at most every N hours." With it on, textweaver looks for new books about two minutes after it starts, and not again within **Hours between new book checks** (`catalogs.check_hours`, 24 by default, from 1 to 168). It never checks while it is reading aloud. Changing the server's address turns the check off again.
 
-- A check makes one request: the catalog's own list of new books when the first page names one, and the first page otherwise. It sends only a password that is already remembered, and skips a server whose password is asked each time, held back, signed out, or whose plain HTTP question has not been answered.
+The hours are counted from the last request that left for the server, answered or not. A higher number applies at once. A lower number applies only to a catalog whose check you turn on after the change: a catalog already turned on keeps the hours that were set when you said yes.
+
+- **What a check asks.** One request: the catalog's own list of new books, when the first page named one on the catalog's own address, and the first page otherwise. It never asks for a book or a cover, follows no other link, and goes only to that server's own address.
+- **What the server learns.** What any request tells it: your network address, the time, textweaver's neutral User-Agent, and, if it asks for a sign-in, your user name and the password you chose to remember.
+- **Passwords.** The check never asks you for a password. It sends one only if one is already available. On Windows, that is a remembered password, read from the credential store at the moment of the request. On other systems, it is a password already read in this session, when you opened the server or signed in. A server whose password is not available is skipped, with no message, until you have opened it.
+- **Servers that are not contacted.** A server set to ask for the password each time, one you signed out of, one whose password is held back, and one that needs a plain HTTP question you have not answered yes to, are skipped. So is a catalog that asks for use by people only.
+- **A plain HTTP catalog with no sign-in** is checked with no question, and the request can be read on the network.
 - A refused password stops the checks for that server until you sign in by hand. With no network, the check is skipped.
 - The first check only records what is there. New books are said from the second check on, and for a list of new books from the third.
-- What textweaver remembers is a set of hashes, with no titles, user names, passwords or keys.
-- **Check for new books now** reads every saved catalog, including those with the quiet check off, ignores the hours, and never asks for a password.
+- **What textweaver keeps.** One small file for each server, in the state folder: hashes of the books' ids and the shelves' dates, the link of the newest level, times, the count of new books, and your yes in hashed form. No titles, user names, passwords or keys. Forgetting the server removes that file.
+- **Check for new books now** reads every saved catalog, including those with the quiet check off, ignores the hours, and never asks you for a password. At your press it may read a remembered password from the credential store. It says at the end how many catalogs were checked and how many were skipped, with the reasons.
 
 ## A home server of plain files
 
@@ -162,7 +180,7 @@ The catalog settings are in [Settings](settings.md#catalogs) and in the [setting
 
 ## If something goes wrong
 
-- **A server does not open.** Say Status or the message on the status line names the reason. Check the address, and whether a plain HTTP or own-network question was answered No.
+- **A server does not open.** Say status or the message on the status line names the reason. Check the address, and whether a plain HTTP or own-network question was answered No.
 - **Nothing is sent to a server, and textweaver says it is held back.** Its address moved. Edit the server, or use Forget a saved password.
 - **A password is asked again each time.** Remember the password is off, or the saved password was forgotten.
 - **A book is not offered for download.** It needs a loan, a purchase or a subscription, or is protected.
@@ -174,6 +192,5 @@ The catalog settings are in [Settings](settings.md#catalogs) and in the [setting
 - [Position sync](position-sync.md): your place in a book, between devices.
 - [The library](library.md): the books you downloaded appear there.
 - [Privacy](privacy.md#catalogs-and-position-sync): what leaves your computer.
-- [Command line](command-line.md): `tw` commands.
 - [Settings](settings.md): every setting.
 - [Documentation index](README.md)

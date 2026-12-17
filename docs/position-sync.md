@@ -12,7 +12,7 @@ When textweaver sends your place, the server receives:
 - a fingerprint that names the book (below);
 - the place;
 - the device name (**Position sync device name**, `catalogs.device_name`, "textweaver" by default, never the computer's own name) and a random device identity that stays on this computer;
-- the book's title or file name, only when **Send book titles to sync** is on. It is off by default.
+- the book's file name, title and authors, where textweaver knows them, only when **Send book titles to sync** is on. It is off by default.
 
 The key is the lowercase hexadecimal MD5 of the password, sent with the user name in two headers. The key is the credential itself, and on a plain HTTP address anyone on the network can read it, so textweaver asks first: "Sign in to sync without encryption? y or n. The key sent can reveal the password." A password you typed is never sent as it is; the key stands in for it. A wrong password is said once and is not used again until you type it again or restart textweaver. With **Sync uses the same sign-in**, the key is made from the catalog's password. If the catalog address moved while it was shared, sync keeps its own sign-in, under the catalog's user name.
 
@@ -43,13 +43,13 @@ Sync is quiet and never makes you wait.
 - **Closing a book**, or pausing or stopping reading aloud, sends your place.
 - **While reading aloud**, the place is sent on a timer, **Minutes between place sends** (`catalogs.sync_minutes`, 5 by default, 1 to 60).
 - Two automatic requests are never made within 25 seconds of each other.
-- **Sync my place now** (Tools, Catalogs, and the command palette) does both: it fetches, then sends.
+- **Sync my place now** (Tools, Catalogs, and the command palette) follows the direction of the book's server. With **Both ways** it fetches, then sends. With **Receive only** it fetches only, and says "Sending is off for SERVER: it only receives." With **Send only** it sends only.
 
-A send that fails is kept, one for each book, up to 200 books and 28 days, and is sent again when you next open that book. A place kept for a book you do not reopen within 28 days is dropped unsent.
+A send that fails is kept, one for each book, up to 200 books and 28 days, and is sent again when you next open that book. A place kept for a book you do not reopen within 28 days is dropped unsent. A kept place goes only to the same address and the same user name it was meant for.
 
 ## When another device is further on
 
-A place from another device is offered when it is further on than yours (**When another device is further on**, `catalogs.sync_ahead`: ask, the default, always go there, or never go there). When asked, the question waits for a pause in reading aloud, and reads "Go to chapter N, as on DEVICE? y or n". An offer that waits more than ten minutes is dropped with "Place from DEVICE was offered. Sync my place now shows it."
+A place from another device is offered when it is further on than yours (**When another device is further on**, `catalogs.sync_ahead`: ask, the default, always go there, or never go there). When asked, the question waits for a pause in reading aloud, and reads "Go to chapter N, as on DEVICE? y or n". For a PDF it reads "Go to page N, as on DEVICE? y or n", and for any other document "Go to N percent, as on DEVICE? y or n". The question for a place behind yours reads "Back to chapter N from DEVICE? y or n", with "page N" or "N percent" in the same way. An offer that waits more than ten minutes is dropped with "Place from DEVICE was offered. Sync my place now shows it."
 
 - A place that is behind yours stays silent. **When another device is behind** (`catalogs.sync_behind`) can be set to ask.
 - Your own device's place is not news and is never offered.
@@ -72,9 +72,9 @@ A book downloaded from a catalog syncs with its own server by default. The choic
 
 A book whose record is no longer trusted, because its server was forgotten or the server's downloads folder was changed, or whose record cannot be read, does not sync at all until you choose again by hand.
 
-**Position sync for this book** (Tools, Catalogs, and the command palette) lists the servers that have a sync address, then "No sync for this book" and "As other books". It is offered for a book from a catalog whose record is trusted. A sample never syncs: "No sync for a sample. Download the whole book to sync it."
+**Position sync for this book** (Tools, Catalogs, and the command palette) is offered for every book except a sample. What it lists depends on whether the book has a trusted download record. For a book that came from a catalog and whose record is trusted, it lists the servers that have a sync address, then "No sync for this book" and "As other books". For any other book, it lists only "No sync for this book" and "As other books". When no saved server has a sync address, it says "No server is saved. Add one in Tools, Catalogs." A sample never syncs: "No sync for a sample. Download the whole book to sync it."
 
-A book that did not come from a catalog can also be kept out of sync, by itself, and that choice stays on this computer. The server such books use is **Position sync for other books** (`catalogs.sync_other_books`), none by default.
+A book that did not come from a catalog can be kept out of sync, by itself, and that choice stays on this computer. The server such books use is **Position sync for other books** (`catalogs.sync_other_books`), none by default.
 
 ## Settings
 

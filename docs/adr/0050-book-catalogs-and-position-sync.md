@@ -22,11 +22,11 @@ Passwords, keys and secret addresses go only to the system's credential store, o
 
 ### Consent for each address
 
-Plain HTTP, and a server on a private address, are each asked about once for each address, for the catalog and for sync separately, and the answer is saved with the address it was given for. A link into the reader's own network is asked about when it is met. Answers are never carried by an export or an import, so a settings file from elsewhere cannot grant them.
+Plain HTTP, and a server on a private address, are each asked about once for each address, for the catalog and for sync separately, and the answer is saved with the address it was given for. A link into the reader's own network is asked about when it is met. An export, an import or a server file never carries the answers. A settings file copied by hand does, so a copied file can carry them; the yes to the quiet check is kept apart in the state folder, so a copied settings file cannot grant that one.
 
 ### Nothing by itself, except one quiet check
 
-Nothing is contacted until the reader opens a server or asks for a download. The one exception is the check for new books, off for each server until the reader turns it on, one request at most once a day, only with a remembered password, never while reading aloud. Two starter servers meant for people, not scripts, are never checked quietly.
+Nothing is contacted until the reader opens a server or asks for a download. The one exception is the check for new books, off for each server until the reader turns it on, one request at most once in the hours of a setting (24 unless the reader changes it, from 1 to 168), only with a password that is already available, never while reading aloud. Two starter servers meant for people, not scripts, are never checked quietly.
 
 ### Downloads
 
@@ -44,8 +44,8 @@ Every command is in Tools, Catalogs and the command palette, with no shortcut ke
 
 - A reader can use a home server with no encryption, but only after being told, and the answer stays with that address.
 - The chapter numbering of a place has not been checked against a real KOReader device. Until it is, a place from KOReader may land on a neighboring chapter. The owner's test is the gate.
-- The tests of this feature use no network and no real credential store.
-- A command line counterpart follows the same rules.
+- The tests of this feature reach no outside network (they use stand-in servers on this computer) and no real credential store.
+- A command line counterpart is intended to follow the same rules. It is not described here.
 - If the owner rejects the quiet check, it can be removed without changing the rest: it is one switch for each server.
 
 ## Fallbacks
