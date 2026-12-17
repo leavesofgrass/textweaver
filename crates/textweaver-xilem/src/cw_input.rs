@@ -194,6 +194,18 @@ impl CwInput {
         if event.is_composing {
             return Raw::Pass;
         }
+        // The key setup's "press any key" hears every key first, by its
+        // code name; what it takes goes no further.
+        let heard = if !down {
+            KeyPhase::Release
+        } else if event.repeat {
+            KeyPhase::Repeat
+        } else {
+            KeyPhase::Press
+        };
+        if app.cw_setup_capture(&event.code.to_string(), heard, at) {
+            return Raw::Taken;
+        }
         let name = key_name(event.code);
         let mods = key_mods(event.modifiers);
         let phase = if !down {

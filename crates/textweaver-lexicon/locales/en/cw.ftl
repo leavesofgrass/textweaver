@@ -560,3 +560,25 @@ cw-comfort-already-set = Already set: { $change }.
 cw-comfort-row-all = Apply all: { $changes }. Enter sets them.
 cw-comfort-row-all-done = Apply all: nothing left to set
 cw-comfort-row-close = Enter: close the comfort check
+## "Press any key" in the key setup (beta 7). $key is a key's name in
+## words: "Left Control", "Volume up", "F13".
+cw-setup-any-row-dit = Enter: press any key for the dit
+cw-setup-any-row-dah = Enter: press any key for the dah
+cw-setup-any-row-listening = Listening for a key. Escape stops
+cw-setup-any-row-uses-dit = Enter uses { $key } as the dit
+cw-setup-any-row-uses-dah = Enter uses { $key } as the dah
+cw-setup-any-press-dit = Press the key for the dit. Escape stops.
+cw-setup-any-press-dah = Press the key for the dah. Escape stops.
+cw-setup-any-heard = Heard { $key }. Enter uses it.
+# $warning is one of the cw-setup-any-warn messages.
+cw-setup-any-heard-warn = Heard { $key }. { $warning } Enter uses it.
+cw-setup-any-warn-volume = It also changes the volume.
+cw-setup-any-warn-media = It also controls what is playing.
+cw-setup-any-warn-print-screen = It may also capture the screen.
+cw-setup-any-warn-control = It also stops a screen reader speaking.
+cw-setup-any-confirm = Heard { $key }, which lists use too. Press it again to use it, or press another key.
+cw-setup-any-refused = { $key } cannot be a Morse key. Press another, or Escape.
+cw-setup-any-unknown = No name for that key, so it cannot key. Press another, or Escape.
+cw-setup-any-stopped = Stopped listening. No key chosen.
+# After a Morse key is saved in the setup.
+cw-setup-comfort-hint = Next, try Morse key comfort check. It fits keying to your hand, in Tools, Morse code.
