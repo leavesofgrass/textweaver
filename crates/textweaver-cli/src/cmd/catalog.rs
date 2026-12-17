@@ -10,7 +10,7 @@
 //! - `tw catalog browse NAME [PATH]` lists one level, its rows numbered;
 //!   PATH is row numbers from the first page, such as `2/5`.
 //! - `tw catalog search NAME WORDS`, or `--all WORDS`, searches.
-//! - `tw catalog get NAME PATH [--format F] [--to FOLDER]` downloads one
+//! - `tw catalog get NAME PATH [--as FORMAT] [--to FOLDER]` downloads one
 //!   book and prints its file.
 //! - `tw catalog new [NAME] [--get]` checks for new books now.
 //! - `tw catalog check NAME` tests the sign-in and the address.
@@ -119,7 +119,7 @@ pub enum CatalogCommand {
         /// The server's name.
         name: String,
         /// Forget it without the question.
-        #[arg(long)]
+        #[arg(short, long)]
         yes: bool,
         /// JSON and the home folder.
         #[command(flatten)]
@@ -166,7 +166,7 @@ pub enum CatalogCommand {
         /// Row numbers from the first page to the book: 2/5/1.
         path: String,
         /// The format to download: epub, pdf, or another the book offers.
-        #[arg(long, value_name = "F")]
+        #[arg(long = "as", value_name = "FORMAT")]
         format: Option<String>,
         /// Copy the book into this folder too, under textweaver's own name
         /// for it.

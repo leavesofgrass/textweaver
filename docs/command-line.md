@@ -111,7 +111,7 @@ A question needs a terminal. When standard input is a pipe or a file, as in a sc
 - `tw catalog forget NAME` forgets a server and the passwords kept for it. It asks first; `--yes` answers.
 - `tw catalog browse NAME [PATH]` lists one level, its rows numbered from 1. `PATH` is row numbers from the first page, separated by slashes: `tw catalog browse Library 2/5` lists what row 5 of row 2 holds. A level opens at its first page, never at the place you left it in the app, and the place you left is kept.
 - `tw catalog search NAME WORDS` searches one catalog; `tw catalog search --all WORDS` searches every saved catalog, as Search all does.
-- `tw catalog get NAME PATH [--format F] [--to FOLDER]` downloads the book at `PATH` and prints its file. The book goes where the app's downloads go, under textweaver's own name for it; a book downloaded before is not fetched again. `--format epub` chooses one of the formats the book offers. `--to FOLDER` also copies it into a folder of your own, under the same name, numbered when the name is taken, never over a file.
+- `tw catalog get NAME PATH [--as FORMAT] [--to FOLDER]` downloads the book at `PATH` and prints its file. The book goes where the app's downloads go, under textweaver's own name for it; a book downloaded before is not fetched again. `--as epub` chooses one of the formats the book offers. `--to FOLDER` also copies it into a folder of your own, under the same name, numbered when the name is taken, never over a file.
 - `tw catalog new [NAME] [--get]` checks one server, or every saved catalog, for new books now and lists them. `--get` downloads them too, except from a catalog that asks for use by people only, which is refused in words.
 - `tw catalog check NAME` tests the address and the sign-in: "Pass" and the first page's title, or the error with exit status 1.
 - `tw position status FILE` says where the book's sync server holds its place. Nothing moves and nothing is sent.
@@ -139,7 +139,7 @@ Where the app would ask "y or n", `tw` answers yes only with the flag for exactl
 | `--allow-plain-link` | Follow a plain http link from an https catalog. | This run only. |
 | `--allow-large` | `get` and `new`: a download over 500 megabytes. | This run only. |
 | `--save-unreadable` | `get` and `new`: save a format textweaver cannot open. | This run only. |
-| `--yes` | `tw catalog forget`: forget the server. | Not applicable. |
+| `-y`, `--yes` | `tw catalog forget`: forget the server. | Not applicable. |
 
 A question with no flag, such as trying http when https does not answer, or saving a server whose test failed, stops the command; answer it in the app's Catalogs, or correct the address.
 
