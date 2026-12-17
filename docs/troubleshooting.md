@@ -391,7 +391,7 @@ textweaver plays the sidetone on the Output device, the one speech plays on, and
 
 ### Keying feels late with a keyboard adapter
 
-A keyboard adapter, such as a VBand or a Bluetooth page turner that acts as a keyboard, sends its presses through the system's keyboard queue, which can hold a press and a release back by different amounts. A MIDI key does not pass through that queue, and is the most responsive way to key.
+A keyboard adapter, such as a VBand or a Bluetooth page turner that acts as a keyboard, sends its presses through the system's keyboard handling, and textweaver times each one when its window receives it. In testing, a MIDI key was more responsive. How much delay a keyboard adapter adds has not been measured.
 
 1. If the adapter has a MIDI mode, switch it, pair it again, and run Set up a Morse key.
 2. Run Morse key comfort check, in Tools, Morse code. It says what your key does and offers settings that fit; see [Check how the key fits your hand](cw.md#check-how-the-key-fits-your-hand).
@@ -496,6 +496,7 @@ Live documents have their own messages, and each one says what to do. [Connectio
 ## Book catalogs and position sync
 
 These are in words in [If something goes wrong in Book catalogs](catalogs.md#if-something-goes-wrong) and [in Position sync](position-sync.md#if-something-goes-wrong).
+
 ## Report a bug
 
 A good report allows someone else to reproduce the problem. Include:

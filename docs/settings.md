@@ -25,7 +25,7 @@ Settings are grouped by task, in short sections, in the same order in the termin
 11. Morse code: keys: every way to key, and "Keying now", which says what keys at this moment.
 12. Morse code: typing: where keyed text goes, and the codes for editing.
 13. Morse code: learning: the switch for the Morse code learning tools, and the practice settings, which apply while it is on.
-14. Morse code: tree: the code tree's sound, lesson view, size and direction.
+14. Morse code: tree: the code tree's sound, view, size and direction.
 15. Display.
 16. Colors.
 17. Spacing, font and ruler.
@@ -345,11 +345,11 @@ The sound of Morse code, and the keyer, the decoder and the sidetone for keying 
 - `speech.cw.sidetone_hz`, default `600`: the sidetone's pitch, 200 to 1500 hertz, apart from `tone_hz`. Both are 600 by default; changing one leaves the other as it is.
 - `speech.cw.sidetone_low_delay`, default `true`: ask the sound device for a smaller buffer, so the tone follows the key sooner. Turn it off if the sidetone crackles. It applies the next time keying turns on. The sidetone plays on the sound device chosen in Output device (see [Voice and speech](#voice-and-speech)) and follows it when it changes.
 
-A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off, and its low delay, applies the next time keying is turned on. The speeds, the tone, the keyer and decoder options and the sidetone sync between computers, except `sidetone_low_delay`, which belongs to this computer's sound device.
+A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off, and its low delay, applies the next time keying is turned on. The speeds, the tone, the keyer and decoder options and the sidetone sync between computers, except `sidetone_low_delay`, which belongs to this computer's sound device, and `contact_filter_ms` and the settings kept for each key, which belong to this computer's keys. On the settings screens, the contact filter and the settings kept for each key are in Morse code: keys, and the letter gap, decoder patience and the speed taken from the straight key are in Morse code: typing.
 
 ### Morse code: keys
 
-Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in Tools, Morse code, and in the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
+Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in Tools, Morse code, and in the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter, except Swap CW paddles, which syncs. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
 
 - `speech.cw.keys_preset`, default `"control_and_brackets"`: the keyboard keys that act as a Morse key while keying is on. The values are `"control_and_brackets"`, `"control"`, `"brackets"`, `"custom"` and `"off"`. See [Keyboard keys](cw.md#keyboard-keys).
 - `speech.cw.keys_dit`, `speech.cw.keys_dah` and `speech.cw.keys_straight`: with `"custom"`, the one physical key that keys each contact, by its standard name, such as `KeyZ` or `Space`. The name follows the key's place on a United States keyboard. The defaults are the left bracket, the right bracket and none.
@@ -394,9 +394,9 @@ The section's first row is the switch, **Morse learning tools**. While it is off
 
 ### Morse code: tree
 
-The Morse code tree's sound, its lesson view, and the size and view of its drawing in the graphical app. They apply while the learning tools are on, and sync between computers. See [The drawing's size and view](cw.md#the-drawings-size-and-view).
+The Morse code tree's sound, and the size and view of its drawing in the graphical app. They apply while the learning tools are on, and sync between computers. The tree's lesson view, `speech.cw.tree_lesson_only`, is in Morse code: learning, above. See [The drawing's size and view](cw.md#the-drawings-size-and-view).
 
-- `speech.cw.tree_sound` and `speech.cw.tree_lesson_only`: described under Morse code: learning, above.
+- `speech.cw.tree_sound`: described under Morse code: learning, above.
 - `speech.cw.tree_view`, default `"whole"`: what the drawing shows. `"whole"` makes the circles as large as they can be with every place in view; `"follow"` draws at `tree_zoom` and scrolls to keep your place in view. End in the tree switches between them.
 - `speech.cw.tree_zoom`, default `100`: the size of the drawing when it follows your place, 75 to 300 percent in steps of 25. Page Up, Page Down and the text size keys change it.
 - `speech.cw.tree_direction`, default `"auto"`: which way the drawing runs: `"across"` (left to right), `"down"` (top down) or `"auto"`, which picks the way that gives the larger circles.
@@ -580,7 +580,7 @@ Book catalogs and position sync. Servers are made and changed with Tools, Catalo
 - `catalogs.formats`, default `epub`, `daisy`, `pdf`, `html`, `text`, `docx`, `odt`, `rtf`, `markdown`: the formats Download and read takes, first one first.
 - `catalogs.largest_download`, default `1024`: the largest download in megabytes, 1 to 8192.
 - `catalogs.folder`, default empty: where books are saved; empty uses `catalog-books` in the data folder. Stays on this computer.
-- `catalogs.check_hours`, default `24`: the fewest hours between two quiet checks of one catalog, 1 to 168.
+- `catalogs.check_hours`, default `24`: the fewest hours between two quiet checks of one catalog, 1 to 168. A higher number applies at once. A lower number applies only to catalogs whose quiet check you turn on after the change; one already turned on keeps the hours it was agreed under. See [The quiet check](catalogs.md#the-quiet-check).
 - `catalogs.sync_other_books`, default empty: the server that books not from a catalog sync their place with. Stays on this computer.
 - `catalogs.sync_ahead`, default `"ask"`, and `catalogs.sync_behind`, default `"ignore"`: what happens when another device's place is further on, or behind.
 - `catalogs.sync_minutes`, default `5`: the fewest minutes between two sends of your place while reading, 1 to 60.

@@ -87,7 +87,7 @@ These limits apply to the textweaver app (`textweaver`). The terminal reader doe
 - **Beta 6 uses only Learn CW Online's character order.** Beta 6 has no choice of order. CW Academy's order or your own, reaching beta 6 through sync, does nothing there: its Koch rounds use Learn CW Online's order and that order's lesson.
 - **The sidetone needs a speech engine that plays its own audio.** There is none with the silent engine or when a screen reader speaks for textweaver.
 - **The adapters were tested from their manuals, not with the hardware** ([Adapters](cw.md#adapters)).
-- **Keyboard keys are less responsive than MIDI.** Keys of a keyboard adapter or a page turner pass through the system's keyboard queue. Use a MIDI mode where there is one; see [The ways to key](cw.md#the-ways-to-key).
+- **Keyboard keys felt less responsive than MIDI in testing.** The delay of a keyboard adapter or a page turner has not been measured. textweaver times a keyboard key when its window receives it. Use a MIDI mode where there is one; see [The ways to key](cw.md#the-ways-to-key).
 
 ## Book catalogs and position sync
 
