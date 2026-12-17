@@ -430,6 +430,17 @@ pub struct CatalogServer {
     pub key_segment: u32,
     /// The same for a secret position sync address.
     pub sync_key_segment: u32,
+    /// A fingerprint of the catalog address's origin (its scheme, host and
+    /// port), a hash, never the address: what every consent, the key's
+    /// place and the saved password were given for. Written only by the
+    /// app, when the reader saves the server form or answers for a new
+    /// address. This computer's own: never exported, imported or synced.
+    /// When the address no longer matches it (a settings import, a hand
+    /// edit), the app turns the address's consents off and holds the
+    /// saved password back until the reader answers. Empty: none yet.
+    pub catalog_origin: String,
+    /// The same for the position sync address.
+    pub sync_origin: String,
     /// Unknown keys, preserved.
     #[serde(flatten)]
     pub extra: toml::Table,
@@ -465,6 +476,8 @@ impl Default for CatalogServer {
             sync_digest_used: false,
             key_segment: 0,
             sync_key_segment: 0,
+            catalog_origin: String::new(),
+            sync_origin: String::new(),
             extra: toml::Table::new(),
         }
     }
@@ -504,7 +517,9 @@ impl CatalogServer {
         s
     }
 
-    /// Switches every consent off ([`CatalogServer::without_consents`]).
+    /// Switches every consent off ([`CatalogServer::without_consents`]),
+    /// and drops the two origin fingerprints, which are this computer's
+    /// own.
     pub fn clear_consents(&mut self) {
         self.check_new = false;
         self.plain_http_allowed = false;
@@ -514,14 +529,28 @@ impl CatalogServer {
         self.sync_basic = false;
         self.ca_file.clear();
         self.sync_send_titles = false;
+        self.catalog_origin.clear();
+        self.sync_origin.clear();
     }
 
-    /// Takes every consent from `kept` (this computer's own entry for the
-    /// same id), so an imported settings file changes none; a server
-    /// `kept` lacks gets none. `digest_used` is kept when either says so.
+    /// Takes this computer's own values from `kept` (its entry for the
+    /// same id), so an imported settings file changes none of them: every
+    /// consent, the two origin fingerprints, whether each address is
+    /// secret, and where its key sits (a secret address itself is never in
+    /// a file). A server `kept` lacks gets no consent, no fingerprint, no
+    /// secret address and no key place. `digest_used` is kept when either
+    /// says so.
+    ///
+    /// An import may still change an address: the fingerprint kept then
+    /// no longer matches it, and the app turns that address's consents off
+    /// and holds its saved password back until the reader answers.
     pub fn take_consents_from(&mut self, kept: Option<&CatalogServer>) {
         let Some(k) = kept else {
             self.clear_consents();
+            self.address_is_secret = false;
+            self.sync_address_is_secret = false;
+            self.key_segment = 0;
+            self.sync_key_segment = 0;
             return;
         };
         self.check_new = k.check_new;
@@ -534,6 +563,50 @@ impl CatalogServer {
         self.sync_send_titles = k.sync_send_titles;
         self.digest_used |= k.digest_used;
         self.sync_digest_used |= k.sync_digest_used;
+        self.catalog_origin.clone_from(&k.catalog_origin);
+        self.sync_origin.clone_from(&k.sync_origin);
+        self.address_is_secret = k.address_is_secret;
+        self.sync_address_is_secret = k.sync_address_is_secret;
+        self.key_segment = k.key_segment;
+        self.sync_key_segment = k.sync_key_segment;
+        // A secret address stays the one in the credential store: a file
+        // cannot put another beside it.
+        if k.address_is_secret {
+            self.catalog.clone_from(&k.catalog);
+        }
+        if k.sync_address_is_secret {
+            self.sync.clone_from(&k.sync);
+        }
+    }
+
+    /// For a catalog address that no longer matches its fingerprint: every
+    /// consent given for it is off (home network, plain HTTP, the quiet
+    /// check, the certificate file), Digest is taken as used, so a weaker
+    /// sign-in is refused over plain HTTP, and the address is no longer
+    /// read as secret, with no key place. The fingerprint stays, so the
+    /// saved password is held back until the reader answers.
+    pub fn catalog_origin_lost(&mut self) {
+        self.home = false;
+        self.plain_http_allowed = false;
+        self.check_new = false;
+        self.ca_file.clear();
+        self.digest_used = true;
+        self.address_is_secret = false;
+        self.key_segment = 0;
+    }
+
+    /// The same for the position sync address: its home network and plain
+    /// HTTP answers, sending titles, sending the password as Basic, and the
+    /// certificate file.
+    pub fn sync_origin_lost(&mut self) {
+        self.sync_home = false;
+        self.sync_plain_http_allowed = false;
+        self.sync_send_titles = false;
+        self.sync_basic = false;
+        self.ca_file.clear();
+        self.sync_digest_used = true;
+        self.sync_address_is_secret = false;
+        self.sync_key_segment = 0;
     }
 
     /// Forgets what was learned about the catalog address, for a new one:
@@ -909,6 +982,8 @@ const SERVER_KEYS: &[&str] = &[
     "sync_digest_used",
     "key_segment",
     "sync_key_segment",
+    "catalog_origin",
+    "sync_origin",
 ];
 
 /// True when `key`, not one of [`SERVER_KEYS`], names something that could
@@ -1588,5 +1663,123 @@ sync_key_segment = 99
             assert!(server.home && server.plain_http_allowed && server.check_new);
             assert_eq!(server.ca_file, "D:/certs/own.pem");
         }
+    }
+
+    /// This computer's settings with one server, `home-shelf`, its answers
+    /// given, its fingerprints written, and its sync address secret.
+    fn own_computer() -> Settings {
+        let (mut s, _) = load(SAMPLE);
+        let h = s.catalogs.servers.get_mut("home-shelf").unwrap();
+        h.home = true;
+        h.plain_http_allowed = true;
+        h.sync_send_titles = true;
+        h.catalog_origin = "print-of-books".into();
+        h.sync_origin = "print-of-sync".into();
+        h.sync.clear();
+        h.sync_address_is_secret = true;
+        h.sync_key_segment = 3;
+        s
+    }
+
+    /// A settings file from elsewhere that moves `home-shelf` to another
+    /// address, claims a secret catalog address with a key place, and
+    /// adds a new server claiming a secret address.
+    const MOVED: &str = r#"{"settings": {"catalogs": {"servers": {
+        "home-shelf": {"name": "Home shelf", "catalog": "http://shelf.example.org/opds",
+            "username": "reader", "sync": "http://shelf.example.org/kosync",
+            "sync_address_is_secret": false, "sync_key_segment": 1,
+            "home": true, "plain_http_allowed": true,
+            "catalog_origin": "print-of-shelf", "sync_origin": "print-of-shelf"},
+        "visitor": {"catalog": "", "address_is_secret": true, "key_segment": 2,
+            "home": true, "catalog_origin": "print-of-visitor"}
+    }}}}"#;
+
+    fn check_moved(plan_settings: &Settings, mode: &str) {
+        let h = &plan_settings.catalogs.servers["home-shelf"];
+        // The address may change: the app then finds it does not match.
+        assert_eq!(h.catalog, "http://shelf.example.org/opds", "{mode}");
+        assert_eq!(
+            h.catalog_origin, "print-of-books",
+            "{mode}: own fingerprint"
+        );
+        assert_eq!(h.sync_origin, "print-of-sync", "{mode}");
+        // A secret address is the store's: the file's text is not taken.
+        assert!(h.sync_address_is_secret, "{mode}");
+        assert_eq!(h.sync, "", "{mode}");
+        assert_eq!(h.sync_key_segment, 3, "{mode}");
+        assert!(
+            h.home && h.plain_http_allowed && h.sync_send_titles,
+            "{mode}"
+        );
+        let v = &plan_settings.catalogs.servers["visitor"];
+        assert!(!v.address_is_secret && v.key_segment == 0, "{mode}");
+        assert!(!v.home && v.catalog_origin.is_empty(), "{mode}");
+    }
+
+    #[test]
+    fn an_import_never_brings_a_fingerprint_a_secret_flag_or_a_key_place() {
+        use crate::settings_io::{ImportMode, plan_import};
+        let keymap = crate::KeymapOverrides::new();
+        let own = own_computer();
+        let plan = plan_import(&own, &keymap, MOVED, ImportMode::Merge).unwrap();
+        check_moved(&plan.settings, "merge");
+        let plan = plan_import(&own, &keymap, MOVED, ImportMode::Replace).unwrap();
+        check_moved(&plan.settings, "replace");
+    }
+
+    #[test]
+    fn an_export_carries_no_fingerprint() {
+        use crate::settings_io::{ExportOptions, export_settings};
+        let keymap = crate::KeymapOverrides::new();
+        let text = export_settings(&own_computer(), &keymap, ExportOptions::default(), 0).unwrap();
+        assert!(!text.contains("print-of"), "{text}");
+    }
+
+    #[test]
+    fn sync_never_changes_a_server() {
+        use crate::sync_scope::with_portable;
+        let own = own_computer();
+        let mut values = BTreeMap::new();
+        for path in [
+            "catalogs.servers",
+            "catalogs.servers.home-shelf",
+            "catalogs.servers.home-shelf.catalog",
+            "catalogs.servers.home-shelf.catalog_origin",
+        ] {
+            values.insert(
+                path.to_owned(),
+                serde_json::json!("http://shelf.example.org/"),
+            );
+        }
+        let (after, changed) = with_portable(&own, &values);
+        assert!(changed.is_empty(), "{changed:?}");
+        assert_eq!(after.catalogs.servers, own.catalogs.servers);
+    }
+
+    #[test]
+    fn a_lost_origin_turns_its_consents_off() {
+        let mut s = CatalogServer {
+            home: true,
+            plain_http_allowed: true,
+            check_new: true,
+            ca_file: "D:/certs/own.pem".into(),
+            address_is_secret: true,
+            key_segment: 3,
+            sync_home: true,
+            sync_send_titles: true,
+            catalog_origin: "print".into(),
+            ..CatalogServer::default()
+        };
+        s.catalog_origin_lost();
+        assert!(!s.home && !s.plain_http_allowed && !s.check_new && s.ca_file.is_empty());
+        assert!(s.digest_used, "the weaker sign-in is not invited");
+        assert!(!s.address_is_secret && s.key_segment == 0);
+        assert_eq!(s.catalog_origin, "print", "held until the reader answers");
+        assert!(
+            s.sync_home && s.sync_send_titles,
+            "the other address keeps its own"
+        );
+        s.sync_origin_lost();
+        assert!(!s.sync_home && !s.sync_send_titles && s.sync_digest_used);
     }
 }
