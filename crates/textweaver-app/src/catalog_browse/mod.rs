@@ -40,6 +40,7 @@
 //! Downloading is lane 4b's: its actions are here and say they are not
 //! built yet ([`App::catalog_download`]).
 
+mod cli;
 mod details;
 mod fetch;
 mod place;
