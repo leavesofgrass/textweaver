@@ -282,6 +282,7 @@ static HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Makes the memory store answer no secret for `account` (`on`), or
 /// read it again (tests).
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn hide_in_memory(account: &str, on: bool) {
     if let Ok(mut h) = HIDDEN.lock() {
         h.retain(|a| a != account);
@@ -302,6 +303,7 @@ static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Makes the memory store refuse (`on`) or accept again writes and
 /// removals for `account` (tests).
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) fn refuse_in_memory(account: &str, on: bool) {
     if let Ok(mut r) = REFUSED.lock() {
         r.retain(|a| a != account);

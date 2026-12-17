@@ -60,7 +60,7 @@ pub mod server_file;
 
 use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -668,8 +668,8 @@ impl CatalogServer {
 
 impl CatalogsSettings {
     /// The folder downloads go to: `folder`, or `catalog-books` in the
-    /// data folder when it is empty. A relative `folder` is inside the
-    /// data folder, never the working folder.
+    /// data folder when it is empty or not a full path
+    /// ([`catalog_folder_ok`]).
     pub fn folder_in(&self, paths: &Paths) -> PathBuf {
         in_data_folder(&self.folder, paths)
             .unwrap_or_else(|| paths.data_dir.join(CATALOG_BOOKS_DIR))
@@ -793,10 +793,10 @@ impl CatalogsSettings {
             ));
             self.sync_other_books.clear();
         }
-        if leaves_folder(&self.folder) {
+        if let Some(why) = leaves_folder(&self.folder) {
             out.push((
                 "catalogs.folder".into(),
-                "holds \"..\", which could lead out of its folder".into(),
+                why.into(),
                 "the catalog-books folder".into(),
             ));
             self.folder.clear();
@@ -823,10 +823,10 @@ impl CatalogsSettings {
             self.formats = formats;
         }
         for (id, server) in self.servers.iter_mut() {
-            if leaves_folder(&server.folder) {
+            if let Some(why) = leaves_folder(&server.folder) {
                 out.push((
                     format!("catalogs.servers.{id}.folder"),
-                    "holds \"..\", which could lead out of its folder".into(),
+                    why.into(),
                     "its subfolder of the catalogs folder".into(),
                 ));
                 server.folder.clear();
@@ -860,27 +860,191 @@ impl CatalogsSettings {
     }
 }
 
-/// True when `folder` holds a `..` part, which could lead out of the
-/// folder it names.
-fn leaves_folder(folder: &str) -> bool {
-    Path::new(folder.trim())
-        .components()
-        .any(|c| c == Component::ParentDir)
-}
-
-/// `folder` as a path: absolute as it is, relative inside the data folder;
-/// `None` when it is empty or holds `..` ([`leaves_folder`]).
-fn in_data_folder(folder: &str, paths: &Paths) -> Option<PathBuf> {
-    let folder = folder.trim();
-    if folder.is_empty() || leaves_folder(folder) {
+/// Why `folder` is set but is not a usable downloads folder, in words
+/// for a warning; `None` when it is empty or usable.
+fn leaves_folder(folder: &str) -> Option<&'static str> {
+    if folder.trim().is_empty() {
         return None;
     }
-    let folder = PathBuf::from(folder);
-    Some(if folder.is_absolute() {
-        folder
-    } else {
-        paths.data_dir.join(folder)
+    catalog_folder_problem(folder).map(|p| match p {
+        FolderProblem::NotFull => "is not a full path with a drive or share at its start",
+        FolderProblem::Root => "is a drive or share itself, not a folder inside it",
+        FolderProblem::Name => "holds a name or character Windows cannot keep, or is too long",
     })
+}
+
+/// The longest downloads folder, in characters: room is left below it
+/// for a server's folder and a book's name.
+pub const CATALOG_FOLDER_MAX: usize = 180;
+
+/// Why a downloads folder is refused ([`catalog_folder_problem`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderProblem {
+    /// Empty, relative, drive-relative, rootless, or a device or verbatim
+    /// path: not a full path from a drive, a share or `/`.
+    NotFull,
+    /// A drive root or a share root alone, or `/`: a folder inside it is
+    /// needed, so a whole drive never becomes the library.
+    Root,
+    /// A character or a part Windows cannot use or would rewrite, or
+    /// longer than [`CATALOG_FOLDER_MAX`].
+    Name,
+}
+
+/// Whether `folder` may be a downloads folder
+/// ([`catalog_folder_problem`] finds no problem).
+pub fn catalog_folder_ok(folder: &str) -> bool {
+    catalog_folder_problem(folder).is_none()
+}
+
+/// What is wrong with `folder` as a downloads folder, if anything. A
+/// usable folder is a full path with at least one folder below its root:
+/// below a drive's root (`D:\Books`) or a share (`\\server\share\books`)
+/// on Windows, below `/` elsewhere. The text itself is read, split at
+/// both slashes, the same on every platform, since a settings file moves
+/// between machines; the platform only decides which root is full.
+///
+/// Refused: empty; relative; drive-relative, which Windows reads as the
+/// current folder of that drive (`C:books`, a bare `C:`); a root with no
+/// drive on Windows (`\books`); device and verbatim paths (`\\?\`,
+/// `\\.\`); a root alone; any `.` or `..` part; a part with a leading
+/// space or a trailing dot or space (Windows rewrites it); a part that
+/// is a Windows device name, with or without an extension; a colon after
+/// the drive's own; `* ? " < > |`; control, format, bidi and private-use
+/// characters; more than [`CATALOG_FOLDER_MAX`] characters. A refused
+/// folder is never joined onto another path: the default is used.
+pub fn catalog_folder_problem(folder: &str) -> Option<FolderProblem> {
+    let f = folder.trim();
+    if f.is_empty() {
+        return Some(FolderProblem::NotFull);
+    }
+    if f.chars().count() > CATALOG_FOLDER_MAX
+        || f.chars()
+            .any(|c| c.is_control() || is_hidden(c) || is_unseen(c) || "*?\"<>|".contains(c))
+    {
+        return Some(FolderProblem::Name);
+    }
+    let sep = |c: char| c == '/' || c == '\\';
+    let chars: Vec<char> = f.chars().collect();
+    // Device and verbatim forms, written either way round.
+    if chars.len() >= 3 && sep(chars[0]) && sep(chars[1]) && matches!(chars[2], '?' | '.') {
+        return Some(FolderProblem::NotFull);
+    }
+    // The root's form, read from the text alone.
+    let drive = chars.len() >= 2 && chars[0].is_ascii_alphabetic() && chars[1] == ':';
+    let (windows_form, rest): (bool, String) = if drive {
+        // A drive letter must be followed by its root.
+        if !chars.get(2).copied().is_some_and(sep) {
+            return Some(FolderProblem::NotFull);
+        }
+        (true, chars[3..].iter().collect())
+    } else if chars.len() >= 2 && sep(chars[0]) && sep(chars[1]) {
+        // A share: a server and a share name, both plain, then the rest.
+        let body: String = chars[2..].iter().collect();
+        let mut it = body.splitn(3, sep);
+        let server = it.next().unwrap_or("");
+        let share = it.next().unwrap_or("");
+        if !part_ok(server) || !part_ok(share) || server.contains(':') || share.contains(':') {
+            return Some(FolderProblem::NotFull);
+        }
+        (true, it.next().unwrap_or("").to_owned())
+    } else if sep(chars[0]) {
+        (false, chars[1..].iter().collect())
+    } else {
+        return Some(FolderProblem::NotFull);
+    };
+    // The root this platform reads as full.
+    if windows_form != cfg!(windows) {
+        return Some(FolderProblem::NotFull);
+    }
+    // Off Windows a backslash is no separator: it would become part of a
+    // folder's name, which another system reads as two.
+    if !windows_form && f.contains('\\') {
+        return Some(FolderProblem::Name);
+    }
+    // A colon after the drive's own: an alternate data stream on Windows.
+    if rest.contains(':') {
+        return Some(FolderProblem::Name);
+    }
+    let parts: Vec<&str> = rest.split(sep).filter(|p| !p.is_empty()).collect();
+    if parts.iter().any(|p| *p == "." || *p == "..") {
+        return Some(FolderProblem::NotFull);
+    }
+    if !parts.iter().all(|p| part_ok(p)) {
+        return Some(FolderProblem::Name);
+    }
+    if parts.is_empty() {
+        return Some(FolderProblem::Root);
+    }
+    // The platform agrees it is a full path.
+    let path = Path::new(f);
+    if !path.is_absolute() {
+        return Some(FolderProblem::NotFull);
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let mut parts = path.components();
+        let prefix_ok = match parts.next() {
+            Some(Component::Prefix(p)) => {
+                matches!(p.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+            }
+            _ => false,
+        };
+        if !prefix_ok || parts.next() != Some(Component::RootDir) {
+            return Some(FolderProblem::NotFull);
+        }
+    }
+    None
+}
+
+/// One part of a folder path Windows keeps as written: not empty, no
+/// leading space, no trailing dot or space, not a device name before its
+/// first dot (`nul`, `con.txt`, `COM1`, `conin$`).
+fn part_ok(part: &str) -> bool {
+    if part.is_empty()
+        || part.starts_with(' ')
+        || part.ends_with('.')
+        || part.ends_with(' ')
+        || part == "."
+        || part == ".."
+    {
+        return false;
+    }
+    let stem = part.split('.').next().unwrap_or("").trim_end();
+    let stem = stem.to_lowercase();
+    !(DEVICE_NAMES.contains(&stem.as_str())
+        || matches!(
+            stem.as_str(),
+            "conin$"
+                | "conout$"
+                | "com\u{b9}"
+                | "com\u{b2}"
+                | "com\u{b3}"
+                | "lpt\u{b9}"
+                | "lpt\u{b2}"
+                | "lpt\u{b3}"
+        ))
+}
+
+/// Characters a folder name must not hold beyond [`is_hidden`]:
+/// private-use characters (what a Windows tool may write for a reserved
+/// one, and what Git Bash turns back into `:`), the line and paragraph
+/// separators, the interlinear annotation marks, fillers and the
+/// combining grapheme joiner.
+fn is_unseen(c: char) -> bool {
+    matches!(c as u32,
+        0xE000..=0xF8FF | 0xF0000..=0xFFFFD | 0x100000..=0x10FFFD
+        | 0x034F | 0x115F | 0x1160 | 0x2028 | 0x2029 | 0x3164 | 0xFFA0
+        | 0xFFF9..=0xFFFB | 0x1BCA0..=0x1BCA3 | 0x1D173..=0x1D17A)
+}
+
+/// `folder` as a path when it is a usable downloads folder
+/// ([`catalog_folder_ok`]); `None` otherwise, and the caller uses its
+/// default. The data folder is no longer a base: a relative folder is
+/// refused, never joined.
+fn in_data_folder(folder: &str, _paths: &Paths) -> Option<PathBuf> {
+    catalog_folder_ok(folder).then(|| PathBuf::from(folder.trim()))
 }
 
 /// A device name as sent: control and other hidden characters removed,
@@ -1501,6 +1665,170 @@ folder = "books/../../../Desktop"
         );
         for path in ["catalogs.folder", "catalogs.servers.home.folder"] {
             assert!(w.iter().any(|x| x.starts_with(path)), "{path} in {w:#?}");
+        }
+    }
+
+    /// A drive-relative folder is the current folder of that drive on
+    /// Windows, which is how a user profile was once lost: it, and every
+    /// other form that is not a full path, is refused and never joined.
+    #[test]
+    fn only_a_full_path_is_a_downloads_folder() {
+        for bad in [
+            "",
+            "   ",
+            "C:",
+            "c:",
+            "C:books",
+            "C:books/inner",
+            "D:..",
+            "books",
+            "books/inner",
+            "./books",
+            "../books",
+            "\\books",
+            "\\\\?\\C:\\books",
+            "\\\\.\\COM1",
+            "//?/C:/books",
+            "//./pipe/x",
+            "C:\\books\\..\\..\\Users",
+            "/books/../etc",
+            "/books/./x",
+            "/books\\..\\etc",
+            "D:\\books\\.\\x",
+            "D:\\books\u{7}",
+            // A root alone: refused everywhere (on Windows as a root, on
+            // Linux and macOS because a drive or share is not their root).
+            "C:\\",
+            "d:/",
+            "\\\\server\\share",
+            "//server/share/",
+            "\\\\server",
+            "/",
+            // Names Windows cannot keep or would rewrite, written with a
+            // drive (not a full path on Linux and macOS either) and from
+            // `/` (refused for the name on Linux and macOS, and as a
+            // rootless path on Windows).
+            "D:\\books\\x:stream",
+            "/books/x:stream",
+            "D:\\CON\\books",
+            "/con/books",
+            "D:\\books\\nul.txt",
+            "/books/NUL.txt",
+            "D:\\books\\COM1",
+            "/books/lpt9",
+            "D:\\books\\conin$",
+            "/books/CONOUT$",
+            "D:\\books.",
+            "/books./x",
+            "D:\\books \\x",
+            "/books /x",
+            "D:\\ books",
+            "/ books",
+            "D:\\x\\...",
+            "/x/. .",
+            "D:\\books\\a*b",
+            "/books/a?b",
+            "/books/a\"b",
+            "/books/a<b>",
+            "/books/a|b",
+            "/srv/a\\b",
+            "D:\\books\u{F03A}x",
+            "/books\u{F03A}x",
+            "/books/a\u{200B}b",
+            "/books/a\u{202E}b",
+            "/books/a\u{2066}b",
+            "/books/a\u{E000}b",
+            "/books/a\u{F0000}b",
+            "/books/a\u{2028}b",
+        ] {
+            assert!(!catalog_folder_ok(bad), "{bad:?}");
+            if !bad.is_ascii() || bad.chars().any(char::is_control) {
+                continue;
+            }
+            let toml = format!(
+                "[catalogs]\nfolder = {bad:?}\n\n[catalogs.servers.home]\n\
+                 catalog = \"https://books.example/opds\"\nfolder = {bad:?}\n"
+            );
+            let (s, w) = load(&toml);
+            let paths = Paths::under(std::path::Path::new("root"));
+            let books = paths.data_dir.join("catalog-books");
+            assert_eq!(s.catalogs.folder_in(&paths), books, "{bad:?}");
+            assert_eq!(
+                s.catalogs.server_folder_in(&paths, "home"),
+                Some(books.join("home")),
+                "{bad:?}"
+            );
+            if !bad.trim().is_empty() {
+                for path in ["catalogs.folder", "catalogs.servers.home.folder"] {
+                    assert!(w.iter().any(|x| x.starts_with(path)), "{bad:?}: {w:#?}");
+                }
+            }
+        }
+        let long = format!("/{}", "a".repeat(CATALOG_FOLDER_MAX));
+        assert_eq!(catalog_folder_problem(&long), Some(FolderProblem::Name));
+        let long = format!("D:\\{}", "a".repeat(CATALOG_FOLDER_MAX));
+        assert!(!catalog_folder_ok(&long));
+        // The root alone, said as such where it is this platform's root.
+        #[cfg(windows)]
+        {
+            for root in ["C:\\", "d:/", "\\\\server\\share", "//server/share/"] {
+                assert_eq!(
+                    catalog_folder_problem(root),
+                    Some(FolderProblem::Root),
+                    "{root:?}"
+                );
+            }
+            assert_eq!(catalog_folder_problem("/"), Some(FolderProblem::NotFull));
+            assert_eq!(
+                catalog_folder_problem("D:\\books\\nul"),
+                Some(FolderProblem::Name)
+            );
+            // The drive's own form is not a full path on Windows when
+            // written from `/`.
+            for bad in ["/srv/books", "/home/reader/books"] {
+                assert!(!catalog_folder_ok(bad), "{bad:?}");
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            assert_eq!(catalog_folder_problem("/"), Some(FolderProblem::Root));
+            assert_eq!(catalog_folder_problem("C:\\"), Some(FolderProblem::NotFull));
+            assert_eq!(
+                catalog_folder_problem("/books/nul"),
+                Some(FolderProblem::Name)
+            );
+            // A backslash is no separator here: never part of a name.
+            for bad in ["/srv/a\\b", "/srv/books\\", "\\srv\\books"] {
+                assert_eq!(
+                    catalog_folder_problem(bad),
+                    Some(FolderProblem::Name),
+                    "{bad:?}"
+                );
+            }
+            // A drive or a share is not a full path on Linux and macOS.
+            for bad in ["D:\\Books", "\\\\server\\share\\books"] {
+                assert!(!catalog_folder_ok(bad), "{bad:?}");
+            }
+        }
+        #[cfg(windows)]
+        for good in [
+            "D:\\Books",
+            "d:/books/catalog",
+            "\\\\server\\share\\books",
+            "D:\\my books\\shelf.one",
+            "D:\\con-books\\nullish",
+            " D:\\Books ",
+        ] {
+            assert!(catalog_folder_ok(good), "{good:?}");
+        }
+        #[cfg(not(windows))]
+        for good in [
+            "/srv/books",
+            "/home/reader/books",
+            "/srv/my books/shelf.one",
+            "/srv/con-books/nullish",
+        ] {
+            assert!(catalog_folder_ok(good), "{good:?}");
         }
     }
 

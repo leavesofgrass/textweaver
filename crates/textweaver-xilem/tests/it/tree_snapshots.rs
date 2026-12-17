@@ -797,3 +797,58 @@ fn a_catalog_level_and_a_books_details_match_their_tree_snapshots() {
         &list_tree(&app, dir.path(), "a book's details in a catalog"),
     );
 }
+
+/// The Downloads list: each row led by its state in words, then Clear
+/// finished downloads. The stand-in answers the book's link with its
+/// catalog page, so the download is refused in words as not a book, and
+/// nothing is saved.
+#[test]
+fn the_downloads_list_matches_its_tree_snapshot() {
+    textweaver_app::components::fake::memory_credentials();
+    let port = catalog_stand_in();
+    let dir = tempfile::tempdir().unwrap();
+    let paths = textweaver_app::store::Paths::under(dir.path());
+    std::fs::create_dir_all(paths.settings_file().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.settings_file(),
+        format!(
+            "[catalogs.servers.home-shelf]\nname = \"Home shelf\"\n\
+             catalog = \"http://127.0.0.1:{port}/opds\"\n"
+        ),
+    )
+    .unwrap();
+    let mut app = app(dir.path());
+    let _ = app.dispatch(Command::Action(ActionId::Catalogs));
+    let _ = app.dispatch(Command::Choose(0));
+    tick_until(&mut app, |a| {
+        a.list_model().is_some_and(|l| l.title == "Home shelf")
+    });
+    let items = app.list_model().unwrap().items.clone();
+    let moby = items
+        .iter()
+        .position(|r| r.starts_with("Moby-Dick"))
+        .unwrap();
+    let _ = app.dispatch(Command::Choose(moby));
+    let later = app
+        .list_model()
+        .unwrap()
+        .items
+        .iter()
+        .position(|r| r == "Download for later")
+        .unwrap();
+    let _ = app.dispatch(Command::Choose(later));
+    tick_until(&mut app, |a| {
+        a.status_text().starts_with("Error: Not a book")
+    });
+    let _ = app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    let rows = app.list_model().unwrap().items.clone();
+    assert!(rows[0].starts_with("Failed. Moby-Dick."), "{rows:?}");
+    assert_eq!(
+        rows.last().map(String::as_str),
+        Some("Clear finished downloads")
+    );
+    compare(
+        "catalog_downloads",
+        &list_tree(&app, dir.path(), "the Downloads list of book catalogs"),
+    );
+}

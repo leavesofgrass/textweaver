@@ -13,6 +13,7 @@ mod authoring_extras;
 mod braille;
 mod braille_first;
 mod browse;
+mod catalog_downloads;
 mod catalog_form;
 mod cw_any_key;
 mod cw_input_loop;

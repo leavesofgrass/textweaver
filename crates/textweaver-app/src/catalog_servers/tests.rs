@@ -1120,13 +1120,14 @@ fn a_failed_forget_keeps_its_id_and_a_failed_clear_stops_the_add() {
 #[test]
 fn a_server_forgotten_with_its_own_folder_retires_its_id() {
     let mut rig = Rig::new();
+    let own = rig._tmp.path().join("shelves").display().to_string();
     let _ = rig.app.update_settings(|s| {
         s.catalogs.servers.insert(
             "own-folder".into(),
             CatalogServer {
                 name: "Own folder".into(),
                 catalog: "https://books.example.org/opds".into(),
-                folder: "shelves/mine".into(),
+                folder: own,
                 ..CatalogServer::default()
             },
         );

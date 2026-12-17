@@ -1028,6 +1028,8 @@ impl App {
         if self.settings.catalogs.sync_other_books == id {
             let _ = self.update_settings(|s| s.catalogs.sync_other_books.clear());
         }
+        // Downloads: its queue goes, its books and their record stay.
+        self.catalog_downloads_forget(id);
         // Browsing: the open server with its pages and sign-in, and its
         // saved place. A question or prompt has the screen: no list to
         // show again.

@@ -1,0 +1,14 @@
+Accessibility tree in the textweaver app: the Downloads list of book catalogs. One node per line.
+Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+- Dialog "Downloads" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Downloads" [focused, active item "Failed. Moby-Dick. Not a book: Moby-Dick came as another kind of XML. Nothing was saved. Enter tries again."]
+      - ListBoxOption "Failed. Moby-Dick. Not a book: Moby-Dick came as another kind of XML. Nothing was saved. Enter tries again." [selected]
+      - ListBoxOption "Clear finished downloads"
+    - GenericContainer
+      - Label [hidden]
+      - Button "Close"
+        - Label [hidden]
+        - Label [hidden]

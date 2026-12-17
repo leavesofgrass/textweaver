@@ -59,28 +59,12 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-reason-certificate-host",
     "catalog-reason-other",
     // Not yet said by any lane.
-    "catalog-offline",
     "catalog-wait-asked",
     "catalog-level-entered",
     "catalog-search-all-skipped",
-    "catalog-unreadable-format-ask",
-    "catalog-comic-pages",
-    "catalog-download-started",
-    "catalog-download-progress",
-    "catalog-download-done",
-    "catalog-download-failed",
-    "catalog-download-too-large",
-    "catalog-download-large-ask",
-    "catalog-plain-download-ask",
-    "catalog-download-not-a-book",
+    // Not said: a file that is not what was offered is refused in words,
+    // with no question to keep it (lane 4b's brief).
     "catalog-download-mismatch-ask",
-    "catalog-download-queued",
-    "catalog-downloads-empty",
-    "catalog-downloads-waiting",
-    "catalog-download-cancel-ask",
-    "catalog-download-running-ask",
-    "catalog-download-newer",
-    "catalog-download-exists",
     // The quiet check (lane 6a, crate::catalog_check).
     "catalog-check-ask",
     "catalog-check-first",
@@ -160,6 +144,7 @@ pub(crate) fn register(app: &mut App) {
                 .or_else(|| crate::catalog_browse::handler(action))
                 .or_else(|| crate::position_sync::handler(action))
                 .or_else(|| crate::catalog_check::handler(action))
+                .or_else(|| crate::catalog_download::handler(action))
                 .unwrap_or(stub);
             app.register_handler(action, handler);
         }
@@ -227,6 +212,7 @@ mod tests {
                 || crate::catalog_browse::COMMANDS.contains(&action)
                 || crate::position_sync::handler(action).is_some()
                 || crate::catalog_check::handler(action).is_some()
+                || crate::catalog_download::COMMANDS.contains(&action)
             {
                 continue;
             }

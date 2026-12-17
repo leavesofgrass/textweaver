@@ -373,6 +373,9 @@ pub(crate) enum ListKind {
     /// (crate::position_sync).
     #[cfg(feature = "catalogs")]
     PositionSync(Vec<crate::position_sync::Pick>),
+    /// Book downloads, each led by its state (crate::catalog_download).
+    #[cfg(feature = "catalogs")]
+    CatalogDownloads,
 }
 
 /// The application: the only owner of mutable state.
@@ -688,6 +691,10 @@ pub struct App {
     /// The quiet check for new books (crate::catalog_check).
     #[cfg(feature = "catalogs")]
     pub(crate) catalog_check: crate::catalog_check::Checker,
+    /// Book downloads: the queue, the questions, the records read
+    /// (crate::catalog_download).
+    #[cfg(feature = "catalogs")]
+    pub(crate) catalog_downloads: crate::catalog_download::Downloads,
     /// Relations between notes: the filter and the library's notes
     /// (crate::relations, B1-g1).
     pub(crate) relations: crate::relations::RelationsState,
@@ -868,6 +875,7 @@ impl App {
             #[cfg(feature = "catalogs")]
             position_sync: crate::position_sync::PositionSync::default(),
             catalog_check: crate::catalog_check::Checker::default(),
+            catalog_downloads: crate::catalog_download::Downloads::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
         };
@@ -916,7 +924,10 @@ impl App {
     pub fn confirmation_pending(&self) -> bool {
         #[cfg(feature = "catalogs")]
         {
-            if self.catalog_browse.question.is_some() || self.position_sync.question.is_some() {
+            if self.catalog_browse.question.is_some()
+                || self.position_sync.question.is_some()
+                || self.catalog_download_question_open()
+            {
                 return true;
             }
         }
@@ -963,8 +974,11 @@ impl App {
         #[cfg(feature = "catalogs")]
         {
             // A catalog's question destroys nothing, nor does position
-            // sync's.
-            if self.catalog_browse.question.is_some() || self.position_sync.question.is_some() {
+            // sync's, nor a download's.
+            if self.catalog_browse.question.is_some()
+                || self.position_sync.question.is_some()
+                || self.catalog_download_question_open()
+            {
                 return None;
             }
         }
@@ -1048,6 +1062,9 @@ impl App {
             }
             if self.position_sync.question.is_some() {
                 return self.confirm_position_sync(answer);
+            }
+            if self.catalog_download_question_open() {
+                return self.catalog_download_confirm(answer);
             }
         }
         if self.pending_disk.is_some() {
@@ -2089,6 +2106,7 @@ impl App {
             effects.extend(self.catalog_tick(now));
             effects.extend(self.position_sync_tick(now));
             effects.extend(self.catalog_check_tick(now));
+            effects.extend(self.catalog_downloads_tick(now));
         }
         effects.extend(self.spell_count_tick());
         effects.extend(self.restart_tick());
@@ -2427,6 +2445,7 @@ impl App {
             Some(ListKind::CatalogServers(l)) => return self.choose_catalog_servers(l, n),
             #[cfg(feature = "catalogs")]
             Some(ListKind::PositionSync(l)) => return self.choose_position_sync(&l, n),
+            Some(ListKind::CatalogDownloads) => return self.catalog_downloads_choose(n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]

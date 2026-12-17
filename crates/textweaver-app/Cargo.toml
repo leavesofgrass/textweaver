@@ -93,6 +93,10 @@ catalogs = [
     "dep:url",
     "dep:percent-encoding",
 ]
+# Helpers for the two apps' tests (crate::testing's catalog helpers, and
+# the memory credential store's refusals). Only dev-dependencies switch
+# it on: no release, lean or `catalogs` build has it.
+test-support = ["textweaver-components/test-support"]
 # Speech engines, passed through to textweaver-engines.
 espeak = ["textweaver-engines/espeak"]
 omnivox = ["textweaver-engines/omnivox"]
@@ -208,8 +212,9 @@ arboard = { workspace = true, optional = true, features = ["image-data"] }
 arboard = { workspace = true, optional = true, features = ["image-data", "wayland-data-control"] }
 
 [dev-dependencies]
-# Tests use a credential store in memory only, never the system's.
-textweaver-components = { workspace = true, features = ["memory-credentials"] }
+# Tests use a credential store in memory only, never the system's, and
+# its refusals for the saved servers' tests.
+textweaver-components = { workspace = true, features = ["memory-credentials", "test-support"] }
 tempfile.workspace = true
 # The catalog client's TLS tests: a certificate authority and a server
 # made in the test, on the loopback address (crate::catalog_http).

@@ -3664,6 +3664,20 @@ impl App {
             } else {
                 value
             };
+        // A downloads folder that is not a full path is refused, never
+        // put in place and quietly cleared.
+        if path == "catalogs.folder"
+            && let Some(f) = value.as_str()
+            && !f.trim().is_empty()
+            && let Some(problem) = textweaver_store::catalog_settings::catalog_folder_problem(f)
+        {
+            use textweaver_store::catalog_settings::FolderProblem;
+            return Err(self.msg(match problem {
+                FolderProblem::NotFull => "catalog-folder-not-full-path",
+                FolderProblem::Root => "catalog-folder-root",
+                FolderProblem::Name => "catalog-folder-bad-name",
+            }));
+        }
         let mut tree = json(&self.settings);
         set(&mut tree, path, value);
         let mut new: Settings = serde_json::from_value(Value::Object(tree)).map_err(|e| {

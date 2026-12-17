@@ -29,6 +29,10 @@ credentials = ["dep:keyring"]
 # each such manifest (tests/memory_credentials.rs).
 memory-credentials = []
 
+# Test helpers that make the memory credential store refuse or hide an
+# account. Only dev-dependencies switch it on; no release build has it.
+test-support = []
+
 [dependencies]
 thiserror.workspace = true
 log.workspace = true
