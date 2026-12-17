@@ -1790,7 +1790,7 @@ fn sync_refusing_the_shared_password_keeps_it_for_the_catalog() {
     rig.save();
     yes_until_saved(&mut rig);
     assert!(
-        rig.any("Position sync refused the password of Half shelf; the catalog accepted it, and keeps it."),
+        rig.any("Sync refused the password: Half shelf. The catalog accepted it, and keeps it."),
         "{}",
         rig.all()
     );
