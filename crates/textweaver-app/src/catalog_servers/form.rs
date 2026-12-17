@@ -189,13 +189,22 @@ pub(crate) enum Origin {
 }
 
 /// The server form's state.
-#[derive(Debug)]
 pub(crate) struct ServerForm {
     /// The entry it started from; keys the form does not show are kept.
     pub(crate) base: CatalogServer,
     values: Vec<String>,
     focus: Field,
     pub(crate) origin: Origin,
+}
+
+impl std::fmt::Debug for ServerForm {
+    /// The focused field only: the values hold passwords and addresses
+    /// that may hold a key, and are never printed.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServerForm")
+            .field("focus", &self.focus)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ServerForm {

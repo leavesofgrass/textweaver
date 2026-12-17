@@ -295,6 +295,10 @@ fn a_password_is_masked_never_said_and_kept_only_in_the_store() {
     assert!(p.is_masked(), "the password field is masked");
     assert_eq!(p.shown_text(), "**********");
     rig.tab();
+    let state = format!("{:?}", rig.app.catalog_servers);
+    assert!(!state.contains("pw-cat-one"), "{state}");
+    rig.key(PromptKey::BackTab);
+    rig.tab();
     rig.to_field("Password");
     assert!(rig.any("Password: 10 characters, hidden"), "{}", rig.all());
     rig.save();
