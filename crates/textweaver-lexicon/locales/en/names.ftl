@@ -299,6 +299,7 @@ name-cw-keying-slower = CW keying slower
 name-cw-keying-faster = CW keying faster
 name-cw-setup-key = Set up a Morse key
 name-cw-choose-input = Choose a Morse key input
+name-cw-comfort-check = Morse key comfort check
 name-catalogs = Catalogs
 name-catalog-add = Add a server
 name-catalog-add-known = Add a known catalog

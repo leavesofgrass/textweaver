@@ -349,7 +349,13 @@ impl KeyingLoop {
             self.core.finish(now);
         }
         let mut tone = *lock(&self.shared.tone);
+        let mut raw = lock(&self.shared.raw);
         for edge in self.core.take_edges() {
+            if edge.on
+                && let Some(r) = raw.as_mut()
+            {
+                r.tone_starts.push(edge.at_ms);
+            }
             if let Some(s) = &self.sidetone {
                 s.set(edge.on);
             }
@@ -357,6 +363,7 @@ impl KeyingLoop {
                 tone.last_end = Some(edge.at_ms);
             }
         }
+        drop(raw);
         tone.on = self.core.keyer().tone();
         tone.pass_ms = now;
         *lock(&self.shared.tone) = tone;

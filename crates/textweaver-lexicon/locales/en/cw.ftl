@@ -499,3 +499,96 @@ cw-progress-today =
     }
 # Said once a run, when the code tree first opens.
 cw-tree-map = A map to explore. Learn by sound with the drills.
+
+## The Morse key comfort check (beta 7). $step is one of the step
+## messages below; $what is one of the cw-comfort-what names.
+cw-comfort-open = Comfort check. { $step } Escape leaves, nothing changed.
+cw-comfort-step-dits = Send one dit, ten times. Pause between.
+cw-comfort-step-dahs = Send one dah, ten times. Pause between.
+cw-comfort-step-short = Send ten short presses. Pause between.
+cw-comfort-step-long = Send ten long presses, as dahs. Pause between.
+cw-comfort-row-dits = Step 1 of 2: ten dits
+cw-comfort-row-dahs = Step 2 of 2: ten dahs
+cw-comfort-row-short = Step 1 of 2: ten short presses
+cw-comfort-row-long = Step 2 of 2: ten long presses
+cw-comfort-row-count = Presses so far: { $count }
+cw-comfort-row-next = Enter: next step now
+cw-comfort-row-finish = Enter: finish and read the results
+cw-comfort-row-leave = Enter: leave, nothing changed
+# Said once a step, at five presses.
+cw-comfort-count =
+    { $count ->
+        [one] { $count } press.
+       *[other] { $count } presses.
+    }
+cw-comfort-keying-failed = Keying did not start. No comfort check.
+cw-comfort-keying-off = Keying turned off. Comfort check closed.
+cw-comfort-left = Comfort check left. Nothing changed.
+cw-comfort-closed = Comfort check closed.
+cw-comfort-closed-nothing = Comfort check closed. Nothing changed.
+cw-comfort-done =
+    { $count ->
+        [0] Results ready. No change suggested.
+        [one] Results ready. 1 suggestion.
+       *[other] Results ready. { $count } suggestions.
+    }
+cw-comfort-what-dits = Dits
+cw-comfort-what-dahs = Dahs
+cw-comfort-what-short = Short presses
+cw-comfort-what-long = Long presses
+cw-comfort-too-few = { $what }: not enough to measure.
+cw-comfort-uneven = { $what }: too uneven to read.
+cw-comfort-times = { $what }: { $typical } milliseconds typical. Shortest { $shortest }.
+cw-comfort-instant = { $what }: instant. The key sends press and release together.
+cw-comfort-paddles-only = Works as paddles, not as a straight key.
+cw-comfort-no-key = No Morse key is set up. Use Set up a Morse key first.
+cw-comfort-one-each = { $what }: one element for each press. Good.
+cw-comfort-overran = { $what }: { $n } of { $count } presses sent 2 or more.
+cw-comfort-dit-length = Dit length: { $ms } milliseconds. About { $wpm } words per minute.
+cw-comfort-dah-ratio = Dah length: { $ratio } times a dit.
+cw-comfort-bounce = Bounce: up to { $ms } milliseconds.
+cw-comfort-no-bounce = Bounce: none seen.
+cw-comfort-none-suggested = No change suggested.
+cw-comfort-offer-speed = Keying at { $value } words per minute. Now { $now }. Enter sets it.
+cw-comfort-offer-pause = Repeat pause to { $value } milliseconds. Now { $now }. Enter sets it.
+cw-comfort-offer-dah = Dah length to { $value } dits. Now { $now }. Enter sets it.
+cw-comfort-offer-filter = Contact filter to { $value } milliseconds. Now { $now }. Enter sets it.
+# A change in words, inside the rows below.
+cw-comfort-change-speed = keying speed { $value } words per minute
+cw-comfort-change-pause = repeat pause { $value } milliseconds
+cw-comfort-change-dah = dah length { $value } dits
+cw-comfort-change-filter = contact filter { $value } milliseconds
+cw-comfort-row-set = Set: { $change }.
+cw-comfort-already-set = Already set: { $change }.
+cw-comfort-row-all =
+    { $count ->
+        [one] Apply all: 1 change. { $changes }. Enter sets it.
+       *[other] Apply all: { $count } changes. { $changes }. Enter sets them.
+    }
+cw-comfort-row-all-done = Apply all: nothing left to set
+cw-comfort-row-close = Enter: close the comfort check
+## "Press any key" in the key setup (beta 7). $key is a key's name in
+## words: "Left Control", "Volume up", "F13".
+cw-setup-any-row-dit = Enter: press any key for the dit
+cw-setup-any-row-dah = Enter: press any key for the dah
+cw-setup-any-row-listening = Listening for a key. Escape stops
+cw-setup-any-row-uses-dit = Enter uses { $key } as the dit
+cw-setup-any-row-uses-dah = Enter uses { $key } as the dah
+# $warning is one of the cw-setup-any-warn messages, kept on the row.
+cw-setup-any-row-uses-dit-warn = Enter uses { $key } as the dit. { $warning }
+cw-setup-any-row-uses-dah-warn = Enter uses { $key } as the dah. { $warning }
+cw-setup-any-press-dit = Press the key for the dit. Escape stops.
+cw-setup-any-press-dah = Press the key for the dah. Escape stops.
+cw-setup-any-heard = Heard { $key }. Enter uses it.
+# $warning is one of the cw-setup-any-warn messages.
+cw-setup-any-heard-warn = Heard { $key }. { $warning } Enter uses it.
+cw-setup-any-warn-volume = It also changes the volume.
+cw-setup-any-warn-media = It also controls what is playing.
+cw-setup-any-warn-print-screen = It may also capture the screen.
+cw-setup-any-warn-control = It also stops a screen reader speaking.
+cw-setup-any-confirm = Heard { $key }, which lists use too. Press it again to use it, or press another key.
+cw-setup-any-refused = { $key } cannot be a Morse key. Press another, or Escape.
+cw-setup-any-unknown = No name for that key, so it cannot key. Press another, or Escape.
+cw-setup-any-stopped = Stopped listening. No key chosen.
+# After a Morse key is saved in the setup.
+cw-setup-comfort-hint = Next, try Morse key comfort check. It fits keying to your hand, in Tools, Morse code.

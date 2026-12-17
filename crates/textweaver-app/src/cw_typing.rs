@@ -624,9 +624,10 @@ impl App {
 
     /// The code tree's place in the tick (beta 7 task 3.6): while the tree
     /// is open it takes every keyed value before the router, and true is
-    /// given back.
+    /// given back. The comfort check takes them first, while it measures,
+    /// and drops them: nothing keyed then reaches the document.
     pub(crate) fn cw_before_router(&mut self, decoded: &Decoded) -> bool {
-        self.cw_tree_keyed(decoded)
+        self.cw_comfort_measuring() || self.cw_tree_keyed(decoded)
     }
 
     /// The extended code `code` stands for, when the extended codes are

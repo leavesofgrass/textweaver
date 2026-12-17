@@ -39,6 +39,8 @@ use crate::cw_source::{
 use crate::device_lists::ListRead;
 use crate::list_model::ListKey;
 
+mod any_key;
+
 /// The first listing of the MIDI inputs.
 pub const LISTING_LIMIT: Duration = Duration::from_secs(10);
 /// An input opened because the user pressed Enter on its row.
@@ -119,6 +121,8 @@ enum RowKey {
     /// The keying speed, after a key was saved (beta 7, wave 4, B2): Left
     /// and Right change it.
     Speed,
+    /// "Press any key" (beta 7, Part E): hears the next key of any kind.
+    AnyKey,
 }
 
 /// A note heard from a MIDI input: the channel, the note, and the contact
@@ -228,6 +232,8 @@ pub(crate) struct Setup {
     /// Lines saved in this visit (R7).
     saved: Vec<String>,
     saved_any: bool,
+    /// "Press any key" (beta 7, Part E).
+    any_key: any_key::AnyKey,
 }
 
 impl std::fmt::Debug for Setup {
@@ -280,6 +286,7 @@ impl Setup {
             taken_buttons: Vec::new(),
             saved: Vec::new(),
             saved_any: false,
+            any_key: any_key::AnyKey::default(),
         }
     }
 }
@@ -565,7 +572,7 @@ impl App {
             Got::Note { note, .. } => {
                 self.msg_args("cw-setup-what-note", &args!["note" => note as i64])
             }
-            Got::Key(k) => k.as_str().to_owned(),
+            Got::Key(k) => self.key_said(k),
         }
     }
 
@@ -715,13 +722,19 @@ impl App {
                     "cw-setup-row-keys",
                     &args!["keys" => self.msg(keys_word(self.settings.speech.cw.keys_preset))],
                 ),
-                Some(k) if self.setup_key_mapped(k) => {
-                    self.msg_args("cw-setup-row-keys-already", &args!["key" => k.as_str()])
+                Some(k) if self.setup_key_mapped(k) => self.msg_args(
+                    "cw-setup-row-keys-already",
+                    &args!["key" => self.key_said(k)],
+                ),
+                Some(k) => {
+                    self.msg_args("cw-setup-row-keys-learn", &args!["key" => self.key_said(k)])
                 }
-                Some(k) => self.msg_args("cw-setup-row-keys-learn", &args!["key" => k.as_str()]),
             }
         };
         rows.push((RowKey::Keys, keys));
+        if self.setup_keys_offered() {
+            rows.push(self.setup_any_key_row(false));
+        }
         let mouse = if !self.setup_mouse_offered() {
             "cw-setup-row-mouse-unavailable"
         } else if self.settings.speech.cw.mouse_keying {
@@ -784,14 +797,18 @@ impl App {
             (Some(_), None, LearnFrom::Keys) => self.msg("cw-setup-learn-save-straight"),
             (Some(_), Some(_), LearnFrom::Keys) => self.msg("cw-setup-learn-save-both"),
         };
-        vec![
-            (RowKey::LearnDit, dit),
-            (RowKey::LearnDah, dah),
+        let mut rows = vec![(RowKey::LearnDit, dit), (RowKey::LearnDah, dah)];
+        // Any key for the side still to choose, when learning keys.
+        if l.from == LearnFrom::Keys && l.dah.is_none() && self.setup_keys_offered() {
+            rows.push(self.setup_any_key_row(l.dit.is_some()));
+        }
+        rows.extend([
             (RowKey::LearnSave, save),
             (RowKey::LearnAgain, self.msg("cw-setup-learn-again")),
             (RowKey::LearnBack, self.msg("cw-setup-learn-back")),
             (RowKey::Close, self.msg("cw-setup-row-close")),
-        ]
+        ]);
+        rows
     }
 
     fn setup_choose_rows(&self, now: Instant) -> Vec<(RowKey, String)> {
@@ -1177,6 +1194,10 @@ impl App {
             }
         }
         parts.push(self.setup_keying_line(&e));
+        if e.saved_any && matches!(how, Leave::Closed(_)) {
+            // The comfort check is the next step, named, not a row (D11).
+            parts.push(self.msg("cw-setup-comfort-hint"));
+        }
         let msg = parts.join(" ");
         self.tell(&msg);
     }
@@ -1996,7 +2017,7 @@ impl App {
                 if !repeat && let Some((row, count)) = self.setup_row_of(&RowKey::Keys) {
                     let mut msg = self.msg_args(
                         "cw-setup-heard-key",
-                        &args!["key" => k.as_str(), "row" => (row + 1) as i64, "count" => count as i64],
+                        &args!["key" => self.key_said(k), "row" => (row + 1) as i64, "count" => count as i64],
                     );
                     if on_row && !self.setup_key_mapped(k) {
                         msg.push(' ');
@@ -2317,6 +2338,7 @@ impl App {
                 self.setup_say_stay(&format!("{msg}."), now)
             }
             RowKey::Midi(id) => self.setup_enter_midi(&id, now),
+            RowKey::AnyKey => self.setup_any_key_enter(now),
             RowKey::Absent => {
                 let name = self
                     .setup_absent_name(&self.setup_ports())
@@ -2591,7 +2613,12 @@ impl App {
         let Some(e) = self.cw_setup_end() else {
             return vec![Effect::Redraw];
         };
-        let msg = format!("{} {}", saved_line, self.setup_keying_line(&e));
+        let msg = format!(
+            "{} {} {}",
+            saved_line,
+            self.setup_keying_line(&e),
+            self.msg("cw-setup-comfort-hint")
+        );
         self.tell(&msg);
         vec![Effect::Redraw]
     }
@@ -2613,6 +2640,7 @@ impl App {
         if let Some(s) = self.cw_setup.run.as_mut() {
             s.list = to;
             s.learn = None;
+            s.any_key = any_key::AnyKey::default();
             s.shown_keys.clear();
             s.focus_to = None;
             s.listening = to != SetupList::Choose;
@@ -2676,6 +2704,8 @@ impl App {
             return;
         };
         let moved = s.learn_moved;
+        // A key offered on "press any key" was for the side now heard.
+        s.any_key = any_key::AnyKey::default();
         let Some(l) = s.learn.as_mut() else {
             return;
         };
@@ -2736,6 +2766,7 @@ impl App {
                         l.dit = None;
                         l.dah = None;
                     }
+                    s.any_key = any_key::AnyKey::default();
                     s.focus_to = Some(RowKey::LearnDit);
                     s.listening = true;
                     s.learn_moved = false;
@@ -2746,6 +2777,7 @@ impl App {
                 self.setup_show(now, true)
             }
             RowKey::LearnBack => self.setup_hand_over(SetupList::Find, now),
+            RowKey::AnyKey => self.setup_any_key_enter(now),
             RowKey::Close => {
                 self.setup_leave(Leave::Closed(SetupList::Learn));
                 vec![Effect::Redraw]
@@ -2833,7 +2865,7 @@ impl App {
                         }
                         self.msg_args(
                             "cw-setup-saved-keys",
-                            &args!["dit" => d.as_str(), "dah" => a.as_str()],
+                            &args!["dit" => self.key_said(d), "dah" => self.key_said(a)],
                         )
                     }
                     None => {
@@ -2841,7 +2873,10 @@ impl App {
                         calls.push(("speech.cw.keys_dah", Value::from("")));
                         calls.push(("speech.cw.keys_straight", Value::from(d.as_str())));
                         calls.push(("speech.cw.keys_preset", Value::from("custom")));
-                        self.msg_args("cw-setup-saved-straight-key", &args!["key" => d.as_str()])
+                        self.msg_args(
+                            "cw-setup-saved-straight-key",
+                            &args!["key" => self.key_said(d)],
+                        )
                     }
                 };
                 self.setup_save(calls, &line, now)

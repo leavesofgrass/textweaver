@@ -13,6 +13,7 @@ mod authoring_extras;
 mod braille;
 mod braille_first;
 mod browse;
+mod cw_any_key;
 mod cw_input_loop;
 mod cw_keyed_text;
 mod cw_sources;

@@ -218,7 +218,7 @@ fn key_names_accept_the_list_and_refuse_the_rest() {
     for k in KeyName::all() {
         assert_eq!(KeyName::parse(k.as_str()), Ok(*k));
     }
-    assert_eq!(KeyName::all().len(), 26 + 10 + 11 + 5 + 8 + 24 + 2);
+    assert_eq!(KeyName::all().len(), 26 + 10 + 11 + 5 + 8 + 24 + 2 + 9);
     assert_eq!(
         KeyName::parse(" keyz "),
         Ok(KeyName::parse("KeyZ").unwrap())

@@ -28,7 +28,7 @@ use std::time::Instant;
 use ratatui::crossterm::Command as _;
 use ratatui::crossterm::event::{
     DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture, KeyCode,
-    KeyEvent, KeyboardEnhancementFlags, ModifierKeyCode, PopKeyboardEnhancementFlags,
+    KeyEvent, KeyboardEnhancementFlags, MediaKeyCode, ModifierKeyCode, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
 use textweaver_app::App;
@@ -339,9 +339,61 @@ pub fn key_name(code: KeyCode) -> Option<KeyName> {
         KeyCode::F(n) => format!("F{n}"),
         KeyCode::Modifier(ModifierKeyCode::LeftControl) => "ControlLeft".into(),
         KeyCode::Modifier(ModifierKeyCode::RightControl) => "ControlRight".into(),
+        // Sent apart from the character keys only with the terminal's key
+        // reporting on (the kitty protocol).
+        KeyCode::PrintScreen => "PrintScreen".into(),
+        KeyCode::Pause => "Pause".into(),
+        KeyCode::Media(m) => match media_name(m) {
+            Some(n) => n.into(),
+            None => return None,
+        },
         _ => return None,
     };
     KeyName::parse(&name).ok()
+}
+
+/// A media key's code name, for those a key may be.
+fn media_name(m: MediaKeyCode) -> Option<&'static str> {
+    Some(match m {
+        MediaKeyCode::RaiseVolume => "AudioVolumeUp",
+        MediaKeyCode::LowerVolume => "AudioVolumeDown",
+        MediaKeyCode::MuteVolume => "AudioVolumeMute",
+        MediaKeyCode::PlayPause => "MediaPlayPause",
+        MediaKeyCode::TrackNext => "MediaTrackNext",
+        MediaKeyCode::TrackPrevious => "MediaTrackPrevious",
+        MediaKeyCode::Stop => "MediaStop",
+        _ => return None,
+    })
+}
+
+/// The code name of any key a terminal reports, for the key setup's
+/// "press any key" (Part E): the keys keying may use as [`key_name`] gives
+/// them, and the rest as the window's code names, so the app can name them
+/// and say they cannot key. `None` for what a terminal cannot tell apart
+/// (a character with no key of its own on a United States keyboard).
+pub fn code_name(code: KeyCode) -> Option<String> {
+    if let Some(k) = key_name(code) {
+        return Some(k.as_str().to_owned());
+    }
+    let name = match code {
+        KeyCode::Esc => "Escape",
+        KeyCode::Insert => "Insert",
+        KeyCode::CapsLock => "CapsLock",
+        KeyCode::NumLock => "NumLock",
+        KeyCode::ScrollLock => "ScrollLock",
+        KeyCode::Menu => "ContextMenu",
+        KeyCode::Modifier(m) => match m {
+            ModifierKeyCode::LeftShift => "ShiftLeft",
+            ModifierKeyCode::RightShift => "ShiftRight",
+            ModifierKeyCode::LeftAlt => "AltLeft",
+            ModifierKeyCode::RightAlt => "AltRight",
+            ModifierKeyCode::LeftSuper | ModifierKeyCode::LeftMeta => "MetaLeft",
+            ModifierKeyCode::RightSuper | ModifierKeyCode::RightMeta => "MetaRight",
+            _ => return None,
+        },
+        _ => return None,
+    };
+    Some(name.to_owned())
 }
 
 /// The key that types `c` on a United States keyboard, with or without

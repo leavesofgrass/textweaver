@@ -807,6 +807,7 @@ impl MenuId {
             MenuId::Morse => &[
                 Do(A::CwSetupKey),
                 Do(A::CwChooseInput),
+                Do(A::CwComfortCheck),
                 Do(A::CwKeyingSlower),
                 Do(A::CwKeyingFaster),
                 Sep,
@@ -1996,6 +1997,7 @@ mod tests {
             [
                 "Set up a Morse key",
                 "Choose a Morse key input",
+                "Morse key comfort check",
                 "CW keying slower",
                 "CW keying faster",
                 "",
@@ -2014,6 +2016,7 @@ mod tests {
             [
                 "Set up a Morse key",
                 "Choose a Morse key input",
+                "Morse key comfort check",
                 "CW keying slower",
                 "CW keying faster",
                 "",

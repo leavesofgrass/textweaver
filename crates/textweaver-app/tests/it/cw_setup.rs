@@ -436,6 +436,10 @@ fn every_label_and_message_passes_the_check() {
         ("seconds", Arg::Num(60)),
         ("button", Arg::Str("middle mouse".into())),
         (
+            "warning",
+            Arg::Str("It also stops a screen reader speaking.".into()),
+        ),
+        (
             "ways",
             Arg::Str("a MIDI key, a keyboard key, a mouse button".into()),
         ),
@@ -552,6 +556,7 @@ fn find_list_opens_with_its_rows_and_intro() {
             "Enter uses: CTR2-MIDI",
             "Enter tries: Volt 4",
             "Keys: Control, brackets. Enter explains",
+            "Enter: press any key for the dit",
             "Enter uses the mouse buttons",
             "Enter: automatic MIDI input",
             "Enter: choose from a list instead",
@@ -565,7 +570,7 @@ fn find_list_opens_with_its_rows_and_intro() {
         ),
         "{said}"
     );
-    assert!(said.contains("Press your Morse key now, 1 of 8"), "{said}");
+    assert!(said.contains("Press your Morse key now, 1 of 9"), "{said}");
     assert!(said.contains("Ready. Press your Morse key now. One input not opened. Enter on its row tries it: Volt 4."), "{said}");
     r.escape();
     r.done();
@@ -578,7 +583,7 @@ fn position_is_said_after_the_item() {
     r.settle();
     let mark = r.mark();
     r.key(ListKey::Down);
-    assert_eq!(r.said_since(mark), vec!["Enter uses: CTR2-MIDI, 2 of 7"]);
+    assert_eq!(r.said_since(mark), vec!["Enter uses: CTR2-MIDI, 2 of 8"]);
     r.escape();
     r.done();
 }
@@ -591,7 +596,7 @@ fn command_given_twice_or_over_a_prompt_does_nothing() {
     r.key(ListKey::Down);
     let mark = r.mark();
     r.act(ActionId::CwSetupKey);
-    assert_eq!(r.said_since(mark), vec!["Enter uses: CTR2-MIDI, 2 of 7"]);
+    assert_eq!(r.said_since(mark), vec!["Enter uses: CTR2-MIDI, 2 of 8"]);
     assert_eq!(r.focus(), 1);
     r.escape();
     // Over a prompt.
@@ -1125,7 +1130,7 @@ fn tried_input_answers_and_is_heard() {
     r.send(VOLT, &DIT);
     let said = r.all_said();
     assert!(
-        said.contains(&format!("Heard dit, row {} of 8: Volt 4.", row + 1)),
+        said.contains(&format!("Heard dit, row {} of 9: Volt 4.", row + 1)),
         "{said}"
     );
     r.escape();
@@ -1160,7 +1165,7 @@ fn input_arrives_and_leaves_while_the_find_list_is_open() {
     r.set_ports(vec![volt(), ctr2()]);
     r.settle();
     let said = r.all_said();
-    assert!(said.contains("Connected, row 2 of 8: CTR2-MIDI."), "{said}");
+    assert!(said.contains("Connected, row 2 of 9: CTR2-MIDI."), "{said}");
     r.set_ports(vec![ctr2()]);
     r.settle();
     assert!(
@@ -1232,7 +1237,7 @@ fn mapped_note_names_the_contact_as_keying_will() {
     r.settle();
     r.send(CTR2, &DIT);
     assert!(
-        r.all_said().contains("Heard dit, row 2 of 7: CTR2-MIDI."),
+        r.all_said().contains("Heard dit, row 2 of 8: CTR2-MIDI."),
         "{}",
         r.all_said()
     );
@@ -1242,7 +1247,7 @@ fn mapped_note_names_the_contact_as_keying_will() {
     r.settle();
     r.send(CTR2, &DIT);
     assert!(
-        r.all_said().contains("Heard dah, row 2 of 7: CTR2-MIDI."),
+        r.all_said().contains("Heard dah, row 2 of 8: CTR2-MIDI."),
         "{}",
         r.all_said()
     );
@@ -1292,7 +1297,7 @@ fn hearable_key_is_taken_and_arrows_pass() {
         KeyVerdict::Pass
     );
     assert!(
-        r.all_said().contains("Heard key KeyQ, row 3 of 7."),
+        r.all_said().contains("Heard key Q, row 3 of 8."),
         "{}",
         r.all_said()
     );
@@ -1367,10 +1372,10 @@ fn mouse_button_is_taken_and_heard() {
     assert!(r.app.cw_mouse(Some(MouseButton::Middle), false, at));
     let said = r.all_said();
     assert!(
-        said.contains("Heard middle mouse button, row 4 of 7. Enter uses it."),
+        said.contains("Heard middle mouse button, row 5 of 8. Enter uses it."),
         "{said}"
     );
-    assert_eq!(r.focus(), 3);
+    assert_eq!(r.focus(), 4);
     r.escape();
     // With setup closed and keying off, buttons pass.
     assert!(!r.app.cw_mouse(Some(MouseButton::Left), true, at));
@@ -1407,15 +1412,15 @@ fn every_press_is_said_with_its_row() {
         .cw_mouse(Some(MouseButton::Left), true, Instant::now());
     let said = r.all_said();
     assert!(
-        said.contains("Heard dit, row 2 of 7: CTR2-MIDI. Enter uses it."),
+        said.contains("Heard dit, row 2 of 8: CTR2-MIDI. Enter uses it."),
         "{said}"
     );
     assert!(
-        said.contains("Heard key BracketRight, row 3 of 7."),
+        said.contains("Heard key right bracket, row 3 of 8."),
         "{said}"
     );
     assert!(
-        said.contains("Heard left mouse button, row 4 of 7."),
+        said.contains("Heard left mouse button, row 5 of 8."),
         "{said}"
     );
     r.escape();
@@ -1464,7 +1469,7 @@ fn a_press_after_an_arrow_does_not_move_the_focus() {
     r.send(CTR2, &DIT);
     assert_eq!(r.focus(), focus);
     let said = r.all_said();
-    assert!(said.contains("Heard dit, row 2 of 7: CTR2-MIDI."), "{said}");
+    assert!(said.contains("Heard dit, row 2 of 8: CTR2-MIDI."), "{said}");
     assert!(!said.contains("Enter uses it."), "{said}");
     r.escape();
     r.done();
@@ -1747,13 +1752,13 @@ fn learned_bracket_pair_saves_the_brackets_preset() {
     let mut r = rig_with(s, vec![], Some(CwFrontend::app()));
     r.act(ActionId::CwSetupKey);
     r.press_key("BracketLeft", Instant::now());
-    r.enter(r.row_starting("Enter learns keys, heard BracketLeft"));
+    r.enter(r.row_starting("Enter learns keys, heard left bracket"));
     r.press_key("BracketRight", Instant::now());
     r.key(ListKey::Enter);
     assert_eq!(r.app.settings().speech.cw.keys_preset, CwKeys::Brackets);
     assert!(
         r.all_said()
-            .contains("Saved: keys. Dit BracketLeft, dah BracketRight.")
+            .contains("Saved: keys. Dit left bracket, dah right bracket.")
     );
     r.done();
 }
@@ -1763,7 +1768,7 @@ fn learned_other_keys_save_as_custom() {
     let mut r = rig(vec![]);
     r.act(ActionId::CwSetupKey);
     r.press_key("KeyZ", Instant::now());
-    r.enter(r.row_starting("Enter learns keys, heard KeyZ"));
+    r.enter(r.row_starting("Enter learns keys, heard Z"));
     r.press_key("KeyX", Instant::now());
     r.key(ListKey::Enter);
     let cw = &r.app.settings().speech.cw;
@@ -1781,7 +1786,7 @@ fn mapped_key_says_it_is_already_a_morse_key() {
     let mut r = rig(vec![]);
     r.act(ActionId::CwSetupKey);
     r.press_key("BracketLeft", Instant::now());
-    let row = r.row_starting("Already a Morse key: BracketLeft");
+    let row = r.row_starting("Already a Morse key: left bracket");
     let mark = r.mark();
     r.enter(row);
     assert!(

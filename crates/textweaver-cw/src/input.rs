@@ -400,6 +400,17 @@ const NAMES: &[KeyName] = &[
     KeyName("F24"),
     KeyName("ControlLeft"),
     KeyName("ControlRight"),
+    // Beta 7 (the key setup's "press any key", Part E): keys a device may
+    // send that also do something else, chosen only after a warning.
+    KeyName("AudioVolumeUp"),
+    KeyName("AudioVolumeDown"),
+    KeyName("AudioVolumeMute"),
+    KeyName("MediaPlayPause"),
+    KeyName("MediaTrackNext"),
+    KeyName("MediaTrackPrevious"),
+    KeyName("MediaStop"),
+    KeyName("PrintScreen"),
+    KeyName("Pause"),
 ];
 
 /// Known keys that may not be chosen (the sources spec's R19): the way

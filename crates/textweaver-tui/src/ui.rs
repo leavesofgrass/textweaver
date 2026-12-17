@@ -814,6 +814,17 @@ impl Tui {
     /// second after keyboard keying was refused; a chosen key's press is
     /// held back while the judge needs the event behind it.
     fn cw_key_event(&mut self, k: KeyEvent, followed: bool, waited: bool, at: Instant) {
+        // The key setup's "press any key" hears every key first, by its
+        // code name (empty when the terminal cannot name it).
+        let code = crate::cw_terminal::code_name(k.code).unwrap_or_default();
+        let phase = match k.kind {
+            KeyEventKind::Press => KeyPhase::Press,
+            KeyEventKind::Repeat => KeyPhase::Repeat,
+            KeyEventKind::Release => KeyPhase::Release,
+        };
+        if self.app.cw_setup_capture(&code, phase, at) {
+            return;
+        }
         let name = crate::cw_terminal::key_name(k.code);
         if k.kind != KeyEventKind::Release
             && self.app.cw_keying_active()

@@ -442,6 +442,7 @@ textweaver warns about unknown actions, keys it cannot read, and keys a terminal
 | Make the keyer's dits and dahs one word per minute faster, and say the keying speed | palette | palette | palette | `cw_keying_faster` |
 | Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus | palette | palette | palette | `cw_setup_key` |
 | Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list | palette | palette | palette | `cw_choose_input` |
+| Key ten dits and ten dahs, then read what was measured and the settings suggested; nothing changes until you choose one | palette | palette | palette | `cw_comfort_check` |
 
 ## View and help
 
@@ -756,6 +757,7 @@ These commands have no keys by default. Run them from the command palette (F2, t
 | Make the keyer's dits and dahs one word per minute faster, and say the keying speed | `cw_keying_faster` |
 | Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus | `cw_setup_key` |
 | Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list | `cw_choose_input` |
+| Key ten dits and ten dahs, then read what was measured and the settings suggested; nothing changes until you choose one | `cw_comfort_check` |
 | Choose what the browser preview follows: nothing, each save, or your typing | `cycle_preview_follow` |
 | Show the original braille of the page at the cursor, in a BRF file read as print | `show_original_braille` |
 | Show or hide the header, the bar of Open, Font, Settings and Commands | `toggle_header` |
