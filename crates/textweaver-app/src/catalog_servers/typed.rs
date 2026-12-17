@@ -15,6 +15,8 @@
 //!
 //! Nothing here keeps, logs or says the address.
 
+use textweaver_components::credentials;
+
 use crate::catalog_http::{Address, AddressError, Secret};
 
 /// An address read from the form.
@@ -71,6 +73,29 @@ pub(crate) enum TypedProblem {
     /// path (a query, a middle part): it cannot be kept out of titles and
     /// links safely (R2), so it is refused.
     KeyUnsafe,
+    /// Longer than the credential store keeps
+    /// ([`credentials::PASSWORD_MAX_CHARS`] characters).
+    TooLong,
+}
+
+/// A fingerprint of `address`'s origin, its scheme, host and port: a
+/// SHA-256 hash, never the address. `None` when it is not a web address.
+/// What every consent, the key's place and a saved password are bound to
+/// (crate::catalog_servers).
+pub(crate) fn origin_print(address: &str) -> Option<String> {
+    let url = url::Url::parse(address).ok()?;
+    let host = url.host_str()?.trim_end_matches('.').to_ascii_lowercase();
+    let port = url.port_or_known_default()?;
+    let origin = format!(
+        "textweaver catalog origin 1\n{}://{host}:{port}",
+        url.scheme()
+    );
+    let digest = ring::digest::digest(&ring::digest::SHA256, origin.as_bytes());
+    let mut out = String::from("v1-");
+    for b in digest.as_ref() {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Some(out)
 }
 
 /// The starter list's stand-ins for the parts the reader types.
@@ -84,6 +109,9 @@ pub(crate) fn read_typed(text: &str, sync: bool) -> Result<Option<Typed>, TypedP
     let t = text.trim();
     if t.is_empty() {
         return Ok(None);
+    }
+    if t.chars().count() > credentials::PASSWORD_MAX_CHARS {
+        return Err(TypedProblem::TooLong);
     }
     if has_placeholder(t) {
         return Err(TypedProblem::Placeholder);
@@ -170,13 +198,15 @@ fn decode(text: &str) -> String {
 
 /// Whether `url` holds a key, and where in its path: a path segment that
 /// looks like a key, the segment after `/api/opds/` (Kavita), or a query
-/// value that looks like one, or whose name says it is a key.
+/// value that looks like one, or whose name says it is a key. Of several
+/// key-like segments, the last is the key (a long library id may come
+/// before it).
 fn key_in(url: &url::Url) -> (bool, u32) {
     let segments: Vec<&str> = url
         .path_segments()
         .map(|s| s.filter(|p| !p.is_empty()).collect())
         .unwrap_or_default();
-    for (i, seg) in segments.iter().enumerate() {
+    for (i, seg) in segments.iter().enumerate().rev() {
         let kavita = i >= 2
             && segments[i - 2].eq_ignore_ascii_case("api")
             && segments[i - 1].eq_ignore_ascii_case("opds")

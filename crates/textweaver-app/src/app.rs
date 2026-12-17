@@ -852,6 +852,10 @@ impl App {
         crate::live::wire::register(&mut app);
         crate::cw_learning::register(&mut app);
         crate::catalogs::register(&mut app);
+        // A server whose address was changed by hand since it was saved
+        // loses the consents given for the old one.
+        #[cfg(feature = "catalogs")]
+        app.catalog_check_origins();
         app
     }
 

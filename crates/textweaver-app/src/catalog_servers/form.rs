@@ -38,6 +38,11 @@ use super::{Endpoint, human_use_only};
 use crate::app::App;
 use crate::command::{Effect, PromptPurpose};
 
+/// The longest server name, in characters: it is said first in every
+/// message about the server, and a long one pushes the meaning off a
+/// Braille line.
+const NAME_MAX_CHARS: usize = 120;
+
 /// One field of the form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -216,8 +221,9 @@ impl ServerForm {
         self.values[f.index()] = text;
     }
 
-    /// Clears both password fields (after a save, or before the form is
-    /// dropped), so no password lingers in memory longer than needed.
+    /// Clears both password fields when the form is canceled, so no
+    /// password lingers in memory longer than needed. A saved form is
+    /// dropped whole once its save ends.
     pub(crate) fn clear_secrets(&mut self) {
         self.set(Field::Password, String::new());
         self.set(Field::SyncPassword, String::new());
@@ -304,6 +310,13 @@ pub(crate) struct Draft {
     pub(crate) sync_password: Option<Password>,
     /// No to keeping the saved password for a new catalog address.
     pub(crate) forget_password: bool,
+    /// No to keeping the saved sync password for a new sync address.
+    pub(crate) forget_sync_password: bool,
+    /// "Keep the saved password?" answered, for the catalog and sync.
+    pub(crate) asked_keep: [bool; 2],
+    /// What a new address turned off that the reader had set for the old
+    /// one, by its field's label, said once before the test.
+    pub(crate) turned_off: Vec<String>,
     /// The form came from a server file.
     pub(crate) from_file: bool,
 }
@@ -317,6 +330,28 @@ impl std::fmt::Debug for Draft {
 enum Checked {
     Ok(Box<Draft>),
     Bad(Field, String),
+}
+
+/// The host of `value` typed in an address field when it holds a key, or
+/// when it cannot be read and might: such a value is never said.
+fn holds_key(field: Field, value: &str) -> Option<String> {
+    let sync = match field {
+        Field::Catalog => false,
+        Field::Sync => true,
+        _ => return None,
+    };
+    match read_typed(value, sync) {
+        Ok(Some(t)) if t.secret => Some(t.host()),
+        Ok(_) | Err(TypedProblem::Bad | TypedProblem::Doubled | TypedProblem::Placeholder) => None,
+        // Refused for where its key sits, or too long to keep: it may
+        // hold one.
+        Err(TypedProblem::KeyUnsafe | TypedProblem::TooLong) => Some(
+            url::Url::parse(value.trim())
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_default(),
+        ),
+    }
 }
 
 /// The word of an on or off switch.
@@ -506,6 +541,10 @@ impl App {
                 "prompt-secret-hidden",
                 &args!["count" => value.chars().count()],
             )
+        } else if let Some(host) = holds_key(field, &value) {
+            // A key is never said, shown in a message or kept in the
+            // history (R2): the host only.
+            self.msg_args("catalog-form-address-key", &args!["host" => host])
         } else {
             value.clone()
         };
@@ -658,6 +697,10 @@ impl App {
         if name.is_empty() {
             return Checked::Bad(Field::Name, self.msg("catalog-form-name-needed"));
         }
+        // Said first in every message about the server: kept short.
+        if name.chars().count() > NAME_MAX_CHARS {
+            return Checked::Bad(Field::Name, self.msg("catalog-form-name-long"));
+        }
         let editing = match &form.origin {
             Origin::Edit(id) => Some(id.clone()),
             _ => None,
@@ -677,6 +720,7 @@ impl App {
                     TypedProblem::Doubled => "catalog-address-doubled",
                     TypedProblem::Placeholder => "catalog-address-placeholder",
                     TypedProblem::KeyUnsafe => "catalog-address-key-unsafe",
+                    TypedProblem::TooLong => "catalog-address-too-long",
                 };
                 Checked::Bad(f, self.msg(id))
             })
@@ -698,10 +742,13 @@ impl App {
         }
         // The catalog address, and what changing it forgets.
         let old_catalog = (!form.base.address_is_secret).then(|| form.base.catalog.trim());
+        let mut catalog_moved = false;
+        let mut sync_moved = false;
         match &catalog {
             Some(t) => {
                 if old_catalog != Some(t.address.as_str()) || form.base.address_is_secret {
                     s.catalog_address_changed();
+                    catalog_moved = true;
                 }
                 s.address_is_secret = t.secret;
                 s.catalog = if t.secret {
@@ -725,6 +772,7 @@ impl App {
             Some(t) => {
                 if old_sync != Some(t.address.as_str()) || form.base.sync_address_is_secret {
                     s.sync_address_changed();
+                    sync_moved = true;
                 }
                 s.sync_address_is_secret = t.secret;
                 s.sync = if t.secret {
@@ -861,6 +909,33 @@ impl App {
         s.sync_home &= choice(Field::SyncHome) == 0;
         s.digest_used &= choice(Field::Digest) == 0;
         s.sync_digest_used &= choice(Field::SyncDigest) == 0;
+        // A new address does not carry what the reader set for the old one
+        // (R3): left as it was in the form, it is turned off and said.
+        let mut turned_off = Vec::new();
+        if editing.is_some() {
+            let b = &form.base;
+            let mut off = |on: &mut bool, was: bool, field: Field| {
+                if *on && was {
+                    *on = false;
+                    turned_off.push(self.msg(field.label_id()));
+                }
+            };
+            if catalog_moved {
+                off(&mut s.check_new, b.check_new, Field::CheckNew);
+            }
+            if sync_moved {
+                off(
+                    &mut s.sync_send_titles,
+                    b.sync_send_titles,
+                    Field::SendTitles,
+                );
+                off(&mut s.sync_basic, b.sync_basic, Field::SyncBasic);
+            }
+            if (catalog_moved || sync_moved) && !s.ca_file.is_empty() && s.ca_file == b.ca_file {
+                s.ca_file.clear();
+                turned_off.push(self.msg(Field::CaFile.label_id()));
+            }
+        }
         // A file or another computer never switches a consent on (R3):
         // only what the reader set in this form stands.
         if matches!(form.origin, Origin::File(_)) {
@@ -878,6 +953,9 @@ impl App {
             password,
             sync_password,
             forget_password: false,
+            forget_sync_password: false,
+            asked_keep: [false; 2],
+            turned_off,
             from_file: matches!(form.origin, Origin::File(_)),
         }))
     }

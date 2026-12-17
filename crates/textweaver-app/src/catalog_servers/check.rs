@@ -25,7 +25,7 @@ use textweaver_lexicon::args;
 use textweaver_store::catalog_settings::credential_accounts;
 
 use super::form::{Draft, Origin, ServerForm};
-use super::typed::{Typed, key_at};
+use super::typed::{self, Typed, key_at};
 use super::{Endpoint, Question};
 use crate::app::App;
 use crate::catalog_http::{
@@ -53,6 +53,25 @@ impl std::fmt::Debug for Saving {
     }
 }
 
+impl Saving {
+    /// The id the save is for.
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Stops the test; its answer is never read.
+    pub(crate) fn stop(&self) {
+        self.cancel.store(true, Ordering::SeqCst);
+    }
+}
+
+impl SaveQuestion {
+    /// The id the save is for.
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
 /// A question asked while saving the form; the save waits for it.
 pub(crate) struct SaveQuestion {
     kind: SaveAsk,
@@ -70,9 +89,9 @@ impl std::fmt::Debug for SaveQuestion {
 /// Which question.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SaveAsk {
-    /// The catalog address changed and no new password was typed: keep
-    /// the saved one?
-    KeepPassword,
+    /// This address's origin changed and no new password was typed for
+    /// it: keep the saved one?
+    KeepPassword(Endpoint),
     /// Sign in to this address without encryption?
     PlainHttp(Endpoint),
     /// Is this server on your own network?
@@ -115,25 +134,126 @@ struct Probe {
 }
 
 impl App {
-    /// Saving the checked form: asks first when the address changed and
-    /// a password was saved, then tests.
-    pub(crate) fn catalog_begin_save(&mut self, form: ServerForm, draft: Draft) -> Vec<Effect> {
+    /// Saving the checked form. A new server's id is cleared of anything
+    /// kept under it first (R3); the save fails in words when it cannot
+    /// be. For an edited server, asks first when an address's origin
+    /// changed and a password is saved for it; then tests.
+    pub(crate) fn catalog_begin_save(&mut self, form: ServerForm, mut draft: Draft) -> Vec<Effect> {
         let id = match &form.origin {
             Origin::Edit(id) => id.clone(),
-            _ => self.catalog_new_id(&draft.server.name),
+            _ => {
+                let id = self.catalog_new_id(&draft.server.name);
+                if self.catalog_clear_id(&id).is_err() {
+                    let m = self.msg_args(
+                        "catalog-add-not-cleared",
+                        &args!["server" => draft.server.name.as_str()],
+                    );
+                    self.error(&m);
+                    return self.catalog_form_reopen(form);
+                }
+                id
+            }
         };
-        let address_changed = matches!(form.origin, Origin::Edit(_))
-            && draft.catalog.is_some()
-            && !draft.keep_catalog_secret
-            && (form.base.address_is_secret
-                || draft.catalog.as_ref().map(|t| t.address.as_str())
-                    != Some(form.base.catalog.trim()));
-        let has_saved_password = self.catalog_secret_held(&credential_accounts(&id)[0]);
-        if address_changed && draft.password.is_none() && has_saved_password {
-            let q = self.msg("catalog-keep-password-ask");
-            return self.catalog_save_ask(SaveAsk::KeepPassword, id, form, draft, &q);
+        if !draft.turned_off.is_empty() {
+            let what = std::mem::take(&mut draft.turned_off).join(", ");
+            let m = self.msg_args("catalog-form-consents-off", &args!["what" => what]);
+            self.tell(&m);
+        }
+        self.catalog_ask_keep_or_test(id, form, draft)
+    }
+
+    /// Asks "Keep the saved password?" for each address whose origin the
+    /// form changed, once each, then tests.
+    fn catalog_ask_keep_or_test(
+        &mut self,
+        id: String,
+        form: ServerForm,
+        draft: Draft,
+    ) -> Vec<Effect> {
+        if matches!(form.origin, Origin::Edit(_)) {
+            for end in [Endpoint::Catalog, Endpoint::Sync] {
+                if self.catalog_keep_needed(&id, &form, &draft, end) {
+                    let q = self.catalog_keep_ask_text(&draft, end);
+                    return self.catalog_save_ask(SaveAsk::KeepPassword(end), id, form, draft, &q);
+                }
+            }
         }
         self.catalog_test(id, form, draft)
+    }
+
+    /// True when `end`'s origin changes with this save, no password was
+    /// typed for it, a saved one would be sent to it, and the reader has
+    /// not answered yet. The origin it is compared with is the one the
+    /// saved password was given for: the fingerprint, else the address
+    /// before the edit.
+    fn catalog_keep_needed(
+        &self,
+        id: &str,
+        form: &ServerForm,
+        draft: &Draft,
+        end: Endpoint,
+    ) -> bool {
+        let (asked, typed_password) = match end {
+            Endpoint::Catalog => (draft.asked_keep[0], draft.password.is_some()),
+            Endpoint::Sync if draft.server.sync_same_login => {
+                (draft.asked_keep[1], draft.password.is_some())
+            }
+            Endpoint::Sync => (draft.asked_keep[1], draft.sync_password.is_some()),
+        };
+        if asked || typed_password {
+            return false;
+        }
+        let [catalog_account, _, sync_account, _] = credential_accounts(id);
+        let account = match end {
+            Endpoint::Sync if !draft.server.sync_same_login => sync_account,
+            _ => catalog_account,
+        };
+        if !self.catalog_secret_held(&account) {
+            return false;
+        }
+        let Some(new) = self.catalog_test_address(id, draft, end) else {
+            return false;
+        };
+        let new = typed::origin_print(&new.address);
+        let base = &form.base;
+        let (print, secret, text) = match end {
+            Endpoint::Catalog => (&base.catalog_origin, base.address_is_secret, &base.catalog),
+            Endpoint::Sync => (&base.sync_origin, base.sync_address_is_secret, &base.sync),
+        };
+        let old = if print.is_empty() {
+            if secret {
+                self.catalog_secret_for_test(&end.address_account(id))
+                    .and_then(|a| typed::origin_print(a.expose()))
+            } else {
+                typed::origin_print(text.trim())
+            }
+        } else {
+            Some(print.clone())
+        };
+        new.is_some() && new != old
+    }
+
+    /// "Keep the saved password?" for `end`, naming the server.
+    fn catalog_keep_ask_text(&self, draft: &Draft, end: Endpoint) -> String {
+        let id = match end {
+            Endpoint::Catalog => "catalog-keep-password-ask",
+            Endpoint::Sync => "position-sync-keep-password-ask",
+        };
+        self.msg_args(id, &args!["server" => draft.server.name.as_str()])
+    }
+
+    /// The plain HTTP question for `end`: of the key, when a key in the
+    /// address is what would cross the network, else of the password.
+    fn catalog_plain_ask_text(&self, id: &str, draft: &Draft, end: Endpoint) -> String {
+        let key_only = self
+            .catalog_test_address(id, draft, end)
+            .is_some_and(|t| t.secret)
+            && self.catalog_test_password(id, draft, end).is_none();
+        self.msg(match (end, key_only) {
+            (_, true) => "catalog-plain-http-key-ask",
+            (Endpoint::Catalog, false) => "catalog-plain-http-ask",
+            (Endpoint::Sync, false) => "position-sync-plain-http-ask",
+        })
     }
 
     /// True when a secret is held for `account`, here or in the store.
@@ -170,9 +290,14 @@ impl App {
             return Some(Secret::new(p.reveal()));
         }
         let [catalog, _, sync, _] = credential_accounts(id);
+        // No to keeping the password for a new address: none is sent.
         let account = match end {
-            Endpoint::Sync if !draft.server.sync_same_login => sync,
-            // No to keeping the password for a new address: none is sent.
+            Endpoint::Sync if !draft.server.sync_same_login => {
+                if draft.forget_sync_password {
+                    return None;
+                }
+                sync
+            }
             _ if draft.forget_password => return None,
             _ => catalog,
         };
@@ -386,10 +511,7 @@ impl App {
         };
         match problem {
             Problem::Client(Failure::PlainHttpNotAllowed) => {
-                let q = self.msg(match end {
-                    Endpoint::Catalog => "catalog-plain-http-ask",
-                    Endpoint::Sync => "position-sync-plain-http-ask",
-                });
+                let q = self.catalog_plain_ask_text(&id, &draft, end);
                 self.catalog_save_ask(SaveAsk::PlainHttp(end), id, form, draft, &q)
             }
             Problem::Client(Failure::PrivateAddress {
@@ -516,9 +638,8 @@ impl App {
         if answer == Confirm::Repeat {
             let name = draft.server.name.clone();
             let text = match kind {
-                SaveAsk::KeepPassword => self.msg("catalog-keep-password-ask"),
-                SaveAsk::PlainHttp(Endpoint::Catalog) => self.msg("catalog-plain-http-ask"),
-                SaveAsk::PlainHttp(Endpoint::Sync) => self.msg("position-sync-plain-http-ask"),
+                SaveAsk::KeepPassword(end) => self.catalog_keep_ask_text(&draft, end),
+                SaveAsk::PlainHttp(end) => self.catalog_plain_ask_text(&id, &draft, end),
                 SaveAsk::Home(end) | SaveAsk::TryHttp(end) => {
                     let host = self.catalog_typed_host(&draft, end);
                     let id = if matches!(kind, SaveAsk::Home(_)) {
@@ -536,9 +657,30 @@ impl App {
         }
         let yes = answer == Confirm::Yes;
         match kind {
-            SaveAsk::KeepPassword => {
-                draft.forget_password = !yes;
-                self.catalog_test(id, form, draft)
+            SaveAsk::KeepPassword(end) => {
+                match end {
+                    Endpoint::Catalog => {
+                        draft.asked_keep[0] = true;
+                        draft.forget_password = !yes;
+                    }
+                    Endpoint::Sync => {
+                        draft.asked_keep[1] = true;
+                        if !yes && draft.server.sync_same_login {
+                            // The catalog's password stays the catalog's;
+                            // sync gets a sign-in of its own, with no
+                            // password until one is typed.
+                            draft.server.sync_same_login = false;
+                            draft.server.sync_username = draft.server.username.clone();
+                            let m = self.msg_args(
+                                "position-sync-own-password",
+                                &args!["server" => draft.server.name.as_str()],
+                            );
+                            self.tell(&m);
+                        }
+                        draft.forget_sync_password = !yes;
+                    }
+                }
+                self.catalog_ask_keep_or_test(id, form, draft)
             }
             SaveAsk::PlainHttp(end) => {
                 if !yes {
@@ -620,47 +762,59 @@ impl App {
         ] = credential_accounts(&id);
         // Secret addresses first: an entry never points at a missing one.
         let mut secret_kept = false;
+        let mut session_only = false;
+        let mut not_removed = false;
         for (typed, account) in [
             (draft.catalog.as_ref(), &address_account),
             (draft.sync.as_ref(), &sync_address_account),
         ] {
             match typed {
                 Some(t) if t.secret => {
+                    // The form refuses an address too long to keep.
                     let Some(p) = credentials::Password::new(&t.address) else {
-                        continue;
+                        let m = self.msg("catalog-address-too-long");
+                        self.error(&m);
+                        return vec![Effect::Redraw];
                     };
                     // A secret address is always kept in the store when
                     // there is one: it is needed to reach the server.
                     let stored = self.catalog_keep_secret(account, p, credentials::has_store());
                     secret_kept |= stored;
+                    session_only |= !stored && credentials::has_store();
                 }
-                Some(_) => {
-                    self.catalog_drop_secret(account);
-                }
+                Some(_) => not_removed |= self.catalog_drop_secret(account).is_err(),
                 None => {}
             }
         }
         if draft.catalog.is_none() && !draft.keep_catalog_secret {
-            self.catalog_drop_secret(&address_account);
+            not_removed |= self.catalog_drop_secret(&address_account).is_err();
         }
         if draft.sync.is_none() && !draft.keep_sync_secret {
-            self.catalog_drop_secret(&sync_address_account);
+            not_removed |= self.catalog_drop_secret(&sync_address_account).is_err();
         }
         if draft.forget_password {
-            self.catalog_drop_secret(&password_account);
+            not_removed |= self.catalog_drop_secret(&password_account).is_err();
+        }
+        if draft.forget_sync_password {
+            not_removed |= self.catalog_drop_secret(&sync_account).is_err();
         }
         if let Some(p) = draft.password.take() {
-            self.catalog_keep_secret(&password_account, p, remember);
-        } else if !remember && let Some(p) = credentials::stored_catalog_secret(&password_account) {
-            // "Remember the password" turned off: the saved one moves to
-            // this session and leaves the store.
-            self.catalog_drop_secret(&password_account);
-            self.catalog_servers.session.insert(password_account, p);
+            session_only |= !self.catalog_keep_secret(&password_account, p, remember) && remember;
         }
         if draft.server.sync_same_login {
-            self.catalog_drop_secret(&sync_account);
+            not_removed |= self.catalog_drop_secret(&sync_account).is_err();
         } else if let Some(p) = draft.sync_password.take() {
-            self.catalog_keep_secret(&sync_account, p, remember);
+            session_only |= !self.catalog_keep_secret(&sync_account, p, remember) && remember;
+        }
+        if !remember {
+            // "Remember the password" off: each saved password moves to
+            // this session and leaves the store.
+            for account in [&password_account, &sync_account] {
+                if let Some(p) = credentials::stored_catalog_secret(account) {
+                    not_removed |= self.catalog_drop_secret(account).is_err();
+                    self.catalog_servers.session.insert(account.clone(), p);
+                }
+            }
         }
         let server = draft.server.clone();
         let id_owned = id.clone();
@@ -672,6 +826,10 @@ impl App {
             self.error(&m);
             return vec![Effect::Redraw];
         }
+        // The reader saved these addresses: what was given here is bound
+        // to them.
+        self.catalog_write_print(&id, Endpoint::Catalog);
+        self.catalog_write_print(&id, Endpoint::Sync);
         self.catalog_bump(&id);
         self.catalog_servers
             .signed_in
@@ -698,8 +856,22 @@ impl App {
             self.tell(&m);
         }
         if (draft.server.remember_password) && !credentials::has_store() {
-            let m = self.msg_args("catalog-password-no-store", &args!["server" => name]);
+            let m = self.msg_args(
+                "catalog-password-no-store",
+                &args!["server" => name.as_str()],
+            );
             self.warn(&m);
+        }
+        if session_only {
+            let m = self.msg_args(
+                "catalog-secret-session-only",
+                &args!["server" => name.as_str()],
+            );
+            self.warn(&m);
+        }
+        if not_removed {
+            let m = self.msg_args("catalog-password-not-removed", &args!["server" => name]);
+            self.error(&m);
         }
         vec![Effect::Redraw]
     }

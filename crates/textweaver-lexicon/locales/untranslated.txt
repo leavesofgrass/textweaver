@@ -24,11 +24,13 @@ action-catalog-switch
 action-catalogs
 action-position-sync-book
 action-position-sync-now
+catalog-add-not-cleared
 catalog-address-bad
 catalog-address-doubled
 catalog-address-key-unsafe
 catalog-address-missing
 catalog-address-placeholder
+catalog-address-too-long
 catalog-book-borrow
 catalog-book-buy
 catalog-book-protected
@@ -57,15 +59,19 @@ catalog-downloads-empty
 catalog-downloads-waiting
 catalog-export-failed
 catalog-exported
+catalog-exported-without-key
 catalog-forget-ask
 catalog-forgotten
+catalog-forgotten-secret-kept
 catalog-form-address-kept
+catalog-form-address-key
 catalog-form-ca-file
 catalog-form-ca-file-missing
 catalog-form-cancelled
 catalog-form-cancelled-edit
 catalog-form-catalog
 catalog-form-check-new
+catalog-form-consents-off
 catalog-form-digest
 catalog-form-direction-both
 catalog-form-direction-receive
@@ -83,6 +89,7 @@ catalog-form-match-content
 catalog-form-match-file-name
 catalog-form-more
 catalog-form-name
+catalog-form-name-long
 catalog-form-name-needed
 catalog-form-off
 catalog-form-on
@@ -141,6 +148,7 @@ catalog-other-host-sign-in
 catalog-password-empty
 catalog-password-forgotten
 catalog-password-no-store
+catalog-password-not-removed
 catalog-password-not-saved
 catalog-pick-edit
 catalog-pick-export
@@ -149,6 +157,7 @@ catalog-pick-forget-password
 catalog-pick-sign-out
 catalog-plain-download-ask
 catalog-plain-http-ask
+catalog-plain-http-key-ask
 catalog-private-link-ask
 catalog-reason-certificate-expired
 catalog-reason-certificate-host
@@ -175,6 +184,7 @@ catalog-search-none
 catalog-search-not-offered
 catalog-search-results
 catalog-secret-address-kept
+catalog-secret-session-only
 catalog-server-row
 catalog-server-unknown
 catalog-servers-empty-hint
@@ -182,6 +192,7 @@ catalog-shelves-changed
 catalog-sign-in-refused
 catalog-signed-in
 catalog-signed-out
+catalog-signed-out-saved-unused
 catalog-stopped
 catalog-switched
 catalog-test-not-catalog
@@ -245,6 +256,7 @@ position-sync-behind-ask
 position-sync-book-none
 position-sync-book-set
 position-sync-failed
+position-sync-keep-password-ask
 position-sync-moved
 position-sync-no-fingerprint
 position-sync-no-server
@@ -255,6 +267,7 @@ position-sync-not-matched
 position-sync-not-ready
 position-sync-off
 position-sync-offer-dropped
+position-sync-own-password
 position-sync-pending
 position-sync-plain-http-ask
 position-sync-receive-only

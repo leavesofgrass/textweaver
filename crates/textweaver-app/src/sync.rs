@@ -575,6 +575,10 @@ impl App {
         }
         let old = self.settings.clone();
         let applied = apply_groups(&paths, &mut self.settings, &o.arrivals, system);
+        // Catalog servers never sync; should one change all the same, the
+        // consents given for its old address go.
+        #[cfg(feature = "catalogs")]
+        self.catalog_check_origins();
         self.sync
             .applied_groups
             .extend(applied.applied.iter().cloned());
