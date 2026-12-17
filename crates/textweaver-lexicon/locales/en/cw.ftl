@@ -538,7 +538,10 @@ cw-comfort-what-short = Short presses
 cw-comfort-what-long = Long presses
 cw-comfort-too-few = { $what }: not enough to measure.
 cw-comfort-uneven = { $what }: too uneven to read.
-cw-comfort-times = { $what }: shortest { $shortest }, typical { $typical } milliseconds.
+cw-comfort-times = { $what }: { $typical } milliseconds typical. Shortest { $shortest }.
+cw-comfort-instant = { $what }: instant. The key sends press and release together.
+cw-comfort-paddles-only = Works as paddles, not as a straight key.
+cw-comfort-no-key = No Morse key is set up. Use Set up a Morse key first.
 cw-comfort-one-each = { $what }: one element for each press. Good.
 cw-comfort-overran = { $what }: { $n } of { $count } presses sent 2 or more.
 cw-comfort-dit-length = Dit length: { $ms } milliseconds. About { $wpm } words per minute.
@@ -546,18 +549,22 @@ cw-comfort-dah-ratio = Dah length: { $ratio } times a dit.
 cw-comfort-bounce = Bounce: up to { $ms } milliseconds.
 cw-comfort-no-bounce = Bounce: none seen.
 cw-comfort-none-suggested = No change suggested.
-cw-comfort-offer-speed = Keying speed: { $value }, now { $now }. Enter sets it.
-cw-comfort-offer-pause = Repeat pause: { $value } milliseconds, now { $now }. Enter sets it.
-cw-comfort-offer-dah = Dah length: { $value } dits, now { $now }. Enter sets it.
-cw-comfort-offer-filter = Contact filter: { $value } milliseconds, now { $now }. Enter sets it.
+cw-comfort-offer-speed = Keying at { $value } words per minute. Now { $now }. Enter sets it.
+cw-comfort-offer-pause = Repeat pause to { $value } milliseconds. Now { $now }. Enter sets it.
+cw-comfort-offer-dah = Dah length to { $value } dits. Now { $now }. Enter sets it.
+cw-comfort-offer-filter = Contact filter to { $value } milliseconds. Now { $now }. Enter sets it.
 # A change in words, inside the rows below.
-cw-comfort-change-speed = keying speed { $value }
+cw-comfort-change-speed = keying speed { $value } words per minute
 cw-comfort-change-pause = repeat pause { $value } milliseconds
 cw-comfort-change-dah = dah length { $value } dits
 cw-comfort-change-filter = contact filter { $value } milliseconds
 cw-comfort-row-set = Set: { $change }.
 cw-comfort-already-set = Already set: { $change }.
-cw-comfort-row-all = Apply all: { $changes }. Enter sets them.
+cw-comfort-row-all =
+    { $count ->
+        [one] Apply all: 1 change. { $changes }. Enter sets it.
+       *[other] Apply all: { $count } changes. { $changes }. Enter sets them.
+    }
 cw-comfort-row-all-done = Apply all: nothing left to set
 cw-comfort-row-close = Enter: close the comfort check
 ## "Press any key" in the key setup (beta 7). $key is a key's name in

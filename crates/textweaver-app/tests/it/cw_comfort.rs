@@ -10,7 +10,7 @@ use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::cw_source::{CwFrontend, KeyMods, KeyName, KeyPhase};
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::store::{CwKeyer, CwOrSame, DocKey, Settings};
+use textweaver_app::store::{CW_MIDI_OFF, CwKeyer, CwKeys, CwOrSame, DocKey, Settings};
 use textweaver_app::testing::recording_service;
 use textweaver_app::{App, AppConfig, Command, ListKey};
 
@@ -157,14 +157,14 @@ impl Rig {
 const DIT: KeyName = KeyName::BRACKET_LEFT;
 const DAH: KeyName = KeyName::BRACKET_RIGHT;
 
-/// Every row leads with its meaning inside 40 characters: the text up to
-/// its first colon or period fits.
+/// Every row leads with its meaning inside 40 characters: its first
+/// sentence, units and all, fits.
 fn meaning_first(rows: &[String]) {
     for r in rows {
-        let lead = r.find([':', '.']).map_or(r.as_str(), |i| &r[..=i]);
+        let lead = r.find(". ").map_or(r.as_str(), |i| &r[..=i]);
         assert!(
             lead.chars().count() <= 40,
-            "a row's meaning is past 40 characters: {r:?}"
+            "a row's first sentence is past 40 characters: {r:?}"
         );
     }
 }
@@ -201,9 +201,9 @@ fn even_presses_find_one_element_each_and_suggest_nothing() {
     assert_eq!(
         rows,
         [
-            "Dits: shortest 40, typical 40 milliseconds.",
+            "Dits: 40 milliseconds typical. Shortest 40.",
             "Dits: one element for each press. Good.",
-            "Dahs: shortest 100, typical 100 milliseconds.",
+            "Dahs: 100 milliseconds typical. Shortest 100.",
             "Dahs: one element for each press. Good.",
             "Bounce: none seen.",
             "No change suggested.",
@@ -244,16 +244,22 @@ fn a_slow_hand_is_offered_a_slower_speed_and_a_repeat_pause() {
         rows.contains(&"Dits: 10 of 10 presses sent 2 or more.".to_owned()),
         "{rows:?}"
     );
-    let speed = r.row_starting("Keying speed:");
-    let pause = r.row_starting("Repeat pause:");
+    let speed = r.row_starting("Keying at ");
+    let pause = r.row_starting("Repeat pause");
     // 2400 / 130 is 18.5: at 18 a second dit would begin at 133.
-    assert_eq!(rows[speed], "Keying speed: 18, now 20. Enter sets it.");
+    assert_eq!(
+        rows[speed],
+        "Keying at 18 words per minute. Now 20. Enter sets it."
+    );
     assert_eq!(
         rows[pause],
-        "Repeat pause: 20 milliseconds, now 0. Enter sets it."
+        "Repeat pause to 20 milliseconds. Now 0. Enter sets it."
     );
     let all = r.row_starting("Apply all:");
-    assert_eq!(rows[all], "Apply all: keying speed 18. Enter sets them.");
+    assert_eq!(
+        rows[all],
+        "Apply all: 1 change. Keying speed 18 words per minute. Enter sets it."
+    );
     // The focus starts on the first suggestion.
     assert_eq!(r.focus(), speed);
     // Nothing changed yet.
@@ -266,7 +272,7 @@ fn a_slow_hand_is_offered_a_slower_speed_and_a_repeat_pause() {
     // Apply all now sets only what is left.
     r.enter(all);
     assert_eq!(r.app.settings().speech.cw.keying_wpm, CwOrSame::Own(18));
-    assert_eq!(r.rows()[speed], "Set: keying speed 18.");
+    assert_eq!(r.rows()[speed], "Set: keying speed 18 words per minute.");
     assert_eq!(r.rows()[all], "Apply all: nothing left to set");
     let mark = r.said().len();
     r.escape();
@@ -322,7 +328,6 @@ fn too_few_presses_give_a_plain_answer_and_no_suggestion() {
         [
             "Dits: not enough to measure.",
             "Dahs: not enough to measure.",
-            "Bounce: none seen.",
             "No change suggested.",
             "Enter: close the comfort check",
         ]
@@ -349,11 +354,82 @@ fn a_straight_key_gives_its_dit_its_speed_and_its_dah() {
         rows.contains(&"Dah length: 3.4 times a dit.".to_owned()),
         "{rows:?}"
     );
-    let speed = r.row_starting("Keying speed:");
-    assert_eq!(rows[speed], "Keying speed: 12, now 20. Enter sets it.");
+    let speed = r.row_starting("Keying at ");
+    assert_eq!(
+        rows[speed],
+        "Keying at 12 words per minute. Now 20. Enter sets it."
+    );
     r.enter(speed);
     assert_eq!(r.app.settings().speech.cw.keying_wpm, CwOrSame::Own(12));
     assert_eq!(r.text(), "Log:\n", "nothing keyed reaches the document");
+}
+
+/// The owner's trouble: most dit presses short, a few held long enough
+/// that the keyer sent two. The overrun is told of and cured, never
+/// hidden as "too uneven".
+#[test]
+fn a_few_overlong_presses_are_told_of_and_cured() {
+    let mut r = rig(at_20());
+    r.act(ActionId::CwComfortCheck);
+    for i in 0..10 {
+        // Presses 3, 6 and 9 held 250: two dits each at 20.
+        let held = if i % 3 == 2 { 250 } else { 40 };
+        r.press(DIT, held, 500);
+    }
+    r.wait(1000);
+    r.ten(DAH, 100, 500);
+    let rows = r.rows();
+    meaning_first(&rows);
+    assert!(!rows.iter().any(|x| x.contains("too uneven")), "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|x| x.starts_with("Dits: 3 of 10 presses sent 2")
+                || x.starts_with("Dits: 4 of 10 presses sent 2")),
+        "{rows:?}"
+    );
+    assert!(rows.iter().any(|x| x.starts_with("Keying at ")), "{rows:?}");
+    assert!(
+        rows.iter().any(|x| x.starts_with("Repeat pause to ")),
+        "{rows:?}"
+    );
+}
+
+/// A key that sends press and release together, as many page turners do.
+#[test]
+fn a_key_that_sends_press_and_release_together_is_said_so() {
+    let mut r = rig(at_20());
+    r.act(ActionId::CwComfortCheck);
+    r.ten(DIT, 0, 500);
+    r.ten(DAH, 0, 500);
+    let rows = r.rows();
+    meaning_first(&rows);
+    assert!(
+        rows.contains(&"Dits: instant. The key sends press and release together.".to_owned()),
+        "{rows:?}"
+    );
+    assert!(
+        rows.contains(&"Works as paddles, not as a straight key.".to_owned()),
+        "{rows:?}"
+    );
+    assert!(!rows.iter().any(|x| x.contains("too uneven")), "{rows:?}");
+}
+
+/// With no source that can key, the check says so and does not open.
+#[test]
+fn no_key_set_up_says_so_and_opens_nothing() {
+    let mut s = at_20();
+    s.speech.cw.keys_preset = CwKeys::Off;
+    s.speech.cw.mouse_keying = false;
+    s.speech.cw.midi_input = CW_MIDI_OFF.into();
+    let mut r = rig(s);
+    let mark = r.said().len();
+    r.act(ActionId::CwComfortCheck);
+    assert!(r.app.list_model().is_none());
+    assert!(!r.app.cw_keying_active());
+    assert_eq!(
+        r.said_since(mark),
+        ["Error: No Morse key is set up. Use Set up a Morse key first."]
+    );
 }
 
 /// With settings per key on, a value accepted goes to the key in use.
@@ -365,7 +441,7 @@ fn an_accepted_value_goes_to_the_key_in_use() {
     r.act(ActionId::CwComfortCheck);
     r.ten(DIT, 100, 700);
     r.ten(DIT, 340, 700);
-    let speed = r.row_starting("Keying speed:");
+    let speed = r.row_starting("Keying at ");
     r.enter(speed);
     let profiles = &r.app.settings().speech.cw.profiles;
     assert_eq!(

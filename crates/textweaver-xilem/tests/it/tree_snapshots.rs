@@ -380,14 +380,14 @@ fn every_dialog_kind_matches_its_tree_snapshot() {
 /// textweaver-app's tests/it/cw_comfort.rs): what was measured, then each
 /// suggestion as a row, Apply all, and Close.
 const COMFORT_ROWS: [&str; 9] = [
-    "Dits: shortest 130, typical 130 milliseconds.",
+    "Dits: 130 milliseconds typical. Shortest 130.",
     "Dits: 10 of 10 presses sent 2 or more.",
-    "Dahs: shortest 100, typical 100 milliseconds.",
+    "Dahs: 100 milliseconds typical. Shortest 100.",
     "Dahs: one element for each press. Good.",
     "Bounce: none seen.",
-    "Keying speed: 18, now 20. Enter sets it.",
-    "Repeat pause: 20 milliseconds, now 0. Enter sets it.",
-    "Apply all: keying speed 18. Enter sets them.",
+    "Keying at 18 words per minute. Now 20. Enter sets it.",
+    "Repeat pause to 20 milliseconds. Now 0. Enter sets it.",
+    "Apply all: 1 change. Keying speed 18 words per minute. Enter sets it.",
     "Enter: close the comfort check",
 ];
 

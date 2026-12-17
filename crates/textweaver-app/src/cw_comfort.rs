@@ -49,9 +49,18 @@ pub(crate) const BOUNCE_MS: f64 = 30.0;
 pub(crate) const STEP_PRESSES: usize = 10;
 /// Fewer complete presses in a step than this: not enough to measure.
 pub(crate) const MIN_PRESSES: usize = 5;
-/// Presses whose middle half spreads wider than this share of the typical
-/// press are too uneven to read.
+/// Hand-keyed presses whose middle half spreads wider than this share of
+/// the typical press are too uneven to read.
 pub(crate) const UNEVEN: f64 = 0.6;
+/// Keyer-made presses have a readable center when at least half of them
+/// lie within this ratio of the shortest among them; the rest may be the
+/// overlong presses the check looks for.
+pub(crate) const CENTER_RATIO: f64 = 1.6;
+/// A typical press shorter than this, in milliseconds, is a key that sends
+/// press and release together (many page turners do).
+pub(crate) const INSTANT_MS: f64 = 5.0;
+/// This many presses or more that sent two elements are worth a cure.
+pub(crate) const OVERRUN_OFFER: usize = 2;
 /// How long the contact stays open after the tenth press before the check
 /// moves on, at the least, in milliseconds (three units when longer).
 const SETTLE_MS: f64 = 400.0;
@@ -240,18 +249,23 @@ pub(crate) enum Reading {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Measure {
     pub(crate) shortest: f64,
+    /// The typical press: of the readable center, for keyer-made presses.
     pub(crate) typical: f64,
-    /// Three presses in four were at most this long.
-    pub(crate) long: f64,
     pub(crate) count: usize,
     /// Presses that sent two elements or more.
     pub(crate) overran: usize,
+    /// How long the presses that sent two elements or more were held,
+    /// typically.
+    pub(crate) overrun_held: Option<f64>,
+    /// The key sends press and release together.
+    pub(crate) instant: bool,
 }
 
 impl Measure {
-    /// Fewer than three presses in four sent one element.
-    fn overran_much(&self) -> bool {
-        self.overran * 4 > self.count
+    /// Enough presses sent two elements to be worth a cure, and how long
+    /// they were held.
+    fn overrun_to_cure(&self) -> Option<f64> {
+        self.overrun_held.filter(|_| self.overran >= OVERRUN_OFFER)
     }
 }
 
@@ -262,8 +276,26 @@ fn rank(sorted: &[f64], q: f64) -> f64 {
     sorted[i]
 }
 
-/// One step read from its presses and the elements each sent.
-pub(crate) fn read_step(presses: &[Press], elements: &[usize]) -> Reading {
+/// The largest run of sorted values within [`CENTER_RATIO`] of its
+/// shortest; the shortest such run when two are as large.
+fn center(sorted: &[f64]) -> &[f64] {
+    let mut best = &sorted[..0];
+    for i in 0..sorted.len() {
+        let top = sorted[i] * CENTER_RATIO;
+        let j = sorted[i..].iter().take_while(|v| **v <= top).count();
+        if j > best.len() {
+            best = &sorted[i..i + j];
+        }
+    }
+    best
+}
+
+/// One step read from its presses and the elements each sent. Presses
+/// keyed by hand (`by_hand`: a straight key, a bug's dah) must be even to
+/// be read, since their length is the finding. Presses the keyer turns
+/// into elements need only a readable center: overlong presses beside it
+/// are what the overrun count reports, never a reason to read nothing.
+pub(crate) fn read_step(presses: &[Press], elements: &[usize], by_hand: bool) -> Reading {
     let done: Vec<(f64, usize)> = presses
         .iter()
         .zip(elements.iter().copied().chain(std::iter::repeat(0)))
@@ -274,17 +306,32 @@ pub(crate) fn read_step(presses: &[Press], elements: &[usize]) -> Reading {
     }
     let mut held: Vec<f64> = done.iter().map(|d| d.0).collect();
     held.sort_by(f64::total_cmp);
-    let typical = rank(&held, 0.5);
-    if typical <= 0.0 || (rank(&held, 0.75) - rank(&held, 0.25)) / typical > UNEVEN {
+    let mut over: Vec<f64> = done.iter().filter(|d| d.1 >= 2).map(|d| d.0).collect();
+    over.sort_by(f64::total_cmp);
+    let mut m = Measure {
+        shortest: held[0],
+        typical: rank(&held, 0.5),
+        count: done.len(),
+        overran: over.len(),
+        overrun_held: (!over.is_empty()).then(|| rank(&over, 0.5)),
+        instant: false,
+    };
+    if m.typical < INSTANT_MS {
+        m.instant = true;
+        return Reading::Read(m);
+    }
+    if by_hand {
+        if (rank(&held, 0.75) - rank(&held, 0.25)) / m.typical > UNEVEN {
+            return Reading::Uneven;
+        }
+        return Reading::Read(m);
+    }
+    let mid = center(&held);
+    if mid.len() * 2 < held.len() {
         return Reading::Uneven;
     }
-    Reading::Read(Measure {
-        shortest: held[0],
-        typical,
-        long: rank(&held, 0.75),
-        count: done.len(),
-        overran: done.iter().filter(|d| d.1 >= 2).count(),
-    })
+    m.typical = rank(mid, 0.5);
+    Reading::Read(m)
 }
 
 /// The keyer as it was set when the check measured.
@@ -315,24 +362,29 @@ impl KeyerNow {
     }
 }
 
-/// Both steps read, and the longest bounce in either.
+/// Both steps read, and the longest bounce in a step that read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Results {
     pub(crate) steps: [Reading; 2],
     pub(crate) bounce: f64,
-    /// Any press at all was seen.
+    /// A step read, so there is a bounce to tell of.
     pub(crate) pressed: bool,
 }
 
+/// The step's presses are keyed by hand: their length is what the keyer
+/// sends.
+pub(crate) fn by_hand(kind: KeyKind, step: Step) -> bool {
+    kind == KeyKind::Straight || (kind == KeyKind::Bug && step == Step::Second)
+}
+
 /// Measures a record: step one from `starts[0]` to `starts[1]`, step two
-/// from `starts[1]` on.
+/// from `starts[1]` on. Bounce is taken only from a step that read, so a
+/// step with too few presses suggests nothing.
 pub(crate) fn measure(record: &RawRecord, kind: KeyKind, starts: [f64; 2]) -> Results {
     let mut bounce: f64 = 0.0;
     let mut pressed = false;
     let mut read = |step: Step, from: f64, to: f64| {
         let p = presses(&record.contacts, |i| counted(kind, step, i), from, to);
-        bounce = p.iter().fold(bounce, |b, p| b.max(p.bounce));
-        pressed |= !p.is_empty();
         // Only the tones of this step: the last press's run ends with it.
         let tones: Vec<f64> = record
             .tone_starts
@@ -341,7 +393,12 @@ pub(crate) fn measure(record: &RawRecord, kind: KeyKind, starts: [f64; 2]) -> Re
             .filter(|t| *t >= from && *t < to)
             .collect();
         let e = elements(&p, &tones);
-        read_step(&p, &e)
+        let reading = read_step(&p, &e, by_hand(kind, step));
+        if matches!(reading, Reading::Read(_)) {
+            bounce = p.iter().fold(bounce, |b, p| b.max(p.bounce));
+            pressed = true;
+        }
+        reading
     };
     let first = read(Step::First, starts[0], starts[1]);
     let second = read(Step::Second, starts[1], f64::INFINITY);
@@ -378,6 +435,11 @@ pub(crate) enum Finding {
     },
     /// A hand-keyed dah, in dits, to one decimal place.
     DahRatio(f64),
+    /// The presses were instant: press and release came together.
+    Instant(Step),
+    /// After instant presses: the key works as paddles, not as a straight
+    /// key.
+    PaddlesOnly,
     Bounce(u32),
     NoBounce,
 }
@@ -397,6 +459,7 @@ fn wpm_of(dit_ms: f64) -> u16 {
 /// What was measured, line by line: each step, then the bounce.
 pub(crate) fn findings(r: &Results, k: &KeyerNow) -> Vec<Finding> {
     let mut out = Vec::new();
+    let mut instant = false;
     for (i, reading) in r.steps.iter().enumerate() {
         let step = if i == 0 { Step::First } else { Step::Second };
         let m = match reading {
@@ -410,13 +473,21 @@ pub(crate) fn findings(r: &Results, k: &KeyerNow) -> Vec<Finding> {
             }
             Reading::Read(m) => m,
         };
-        out.push(Finding::Times {
-            step,
-            shortest: m.shortest.round() as u32,
-            typical: m.typical.round() as u32,
-        });
-        let by_hand =
-            k.kind == KeyKind::Straight || (k.kind == KeyKind::Bug && step == Step::Second);
+        let by_hand = by_hand(k.kind, step);
+        if m.instant {
+            instant = true;
+            out.push(Finding::Instant(step));
+            if by_hand {
+                // A hand-keyed length of nothing: no length to tell of.
+                continue;
+            }
+        } else {
+            out.push(Finding::Times {
+                step,
+                shortest: m.shortest.round() as u32,
+                typical: m.typical.round() as u32,
+            });
+        }
         if !by_hand {
             out.push(if m.overran == 0 {
                 Finding::OneEach(step)
@@ -434,7 +505,7 @@ pub(crate) fn findings(r: &Results, k: &KeyerNow) -> Vec<Finding> {
             });
         } else {
             let dit = match (k.kind, r.steps[0]) {
-                (KeyKind::Straight, Reading::Read(d)) => Some(d.typical),
+                (KeyKind::Straight, Reading::Read(d)) if !d.instant => Some(d.typical),
                 (KeyKind::Straight, _) => None,
                 _ => Some(k.unit_ms()),
             };
@@ -442,6 +513,9 @@ pub(crate) fn findings(r: &Results, k: &KeyerNow) -> Vec<Finding> {
                 out.push(Finding::DahRatio(tenths(m.typical / d)));
             }
         }
+    }
+    if instant {
+        out.push(Finding::PaddlesOnly);
     }
     if r.pressed {
         out.push(if r.bounce > 0.0 {
@@ -505,32 +579,37 @@ pub(crate) fn offers(r: &Results, k: &KeyerNow) -> Vec<Offer> {
             None => v,
         });
     };
+    // The overlong presses are the ones to cure: the cure is sized so a
+    // press held as long as they typically were sends one element.
     if k.kind != KeyKind::Straight {
         if let Reading::Read(m) = r.steps[0]
-            && m.overran_much()
+            && let Some(long) = m.overrun_to_cure()
         {
             // A second dit starts two units (and the pause) after the
-            // first began.
-            let room = m.long - pause;
+            // first began. (Weighting moves where a tone ends, never where
+            // the next begins.)
+            let room = long - pause;
             if room > 0.0 {
                 keep(&mut speed, 2400.0 / room, true);
             }
             if k.kind == KeyKind::Paddles {
-                keep(&mut pause_need, m.long - 2.0 * unit, false);
+                keep(&mut pause_need, long - 2.0 * unit, false);
             }
         }
         if k.kind == KeyKind::Paddles
             && let Reading::Read(m) = r.steps[1]
-            && m.overran_much()
+            && let Some(long) = m.overrun_to_cure()
         {
-            let room = m.long - pause;
+            let room = long - pause;
             if room > 0.0 {
                 keep(&mut speed, 1200.0 * (dah_units + 1.0) / room, true);
             }
-            keep(&mut pause_need, m.long - (dah_units + 1.0) * unit, false);
-            keep(&mut dah_need, (m.long - pause) / unit - 1.0, false);
+            keep(&mut pause_need, long - (dah_units + 1.0) * unit, false);
+            keep(&mut dah_need, (long - pause) / unit - 1.0, false);
         }
-    } else if let Reading::Read(m) = r.steps[0] {
+    } else if let Reading::Read(m) = r.steps[0]
+        && !m.instant
+    {
         let w = wpm_of(m.typical);
         if w != k.wpm {
             out.push(Offer::Speed(w));
@@ -556,7 +635,12 @@ pub(crate) fn offers(r: &Results, k: &KeyerNow) -> Vec<Offer> {
         }
     }
     if r.bounce > 0.0 {
-        let f = (r.bounce.ceil() + 5.0).min(f64::from(CW_CONTACT_FILTER_MS)) as u8;
+        // The keyer never lets a filter take more than half a unit (K4),
+        // so a longer one would not be the value in effect.
+        let half_unit = (unit / 2.0).floor();
+        let f = (r.bounce.ceil() + 5.0)
+            .min(f64::from(CW_CONTACT_FILTER_MS))
+            .min(half_unit) as u8;
         if f > k.filter_ms {
             out.push(Offer::Filter(f));
         }
@@ -638,6 +722,11 @@ impl App {
         if self.cw_comfort.is_some() {
             self.cw_comfort_end();
         }
+        if !self.comfort_can_key() {
+            let msg = self.msg("cw-comfort-no-key");
+            self.error(&msg);
+            return vec![Effect::Redraw];
+        }
         let was_on = self.cw_keying_active();
         if !was_on && self.cw_keying_start_quiet() == QuietStart::Failed {
             let msg = self.msg("cw-comfort-keying-failed");
@@ -668,6 +757,18 @@ impl App {
         let intro = self.msg_args("cw-comfort-open", &args!["step" => step]);
         self.tell(&intro);
         self.cw_comfort_show(ROW_STEP)
+    }
+
+    /// Some source can key here: a MIDI input is wanted and this build
+    /// can listen for one, keyboard keys key in this frontend, or mouse
+    /// keying is on and the frontend routes the mouse. With none, the
+    /// check would wait in silence, so it does not open.
+    fn comfort_can_key(&self) -> bool {
+        let midi = crate::cw_midi::AVAILABLE
+            && crate::cw_midi::keying_choice(&self.settings.speech.cw).is_some()
+            && self.keying_midi_inputs().is_some();
+        midi || self.cw_key_choice().map.is_some()
+            || crate::cw_source::mouse_choice(&self.settings, self.cw_input.frontend()).is_some()
     }
 
     /// The message that asks for a step.
@@ -725,9 +826,15 @@ impl App {
                             } else {
                                 let what: Vec<String> =
                                     all.iter().map(|o| self.comfort_change(*o)).collect();
+                                let what = what.join(", ");
+                                // A sentence of its own: a capital first.
+                                let mut chars = what.chars();
+                                let what = chars.next().map_or(String::new(), |c| {
+                                    c.to_uppercase().chain(chars).collect()
+                                });
                                 self.msg_args(
                                     "cw-comfort-row-all",
-                                    &args!["changes" => what.join(", ")],
+                                    &args!["count" => all.len(), "changes" => what],
                                 )
                             }
                         }
@@ -808,6 +915,8 @@ impl App {
             Finding::DahRatio(r) => {
                 self.msg_args("cw-comfort-dah-ratio", &args!["ratio" => format!("{r:.1}")])
             }
+            Finding::Instant(s) => self.msg_args("cw-comfort-instant", &args!["what" => what(s)]),
+            Finding::PaddlesOnly => self.msg("cw-comfort-paddles-only"),
             Finding::Bounce(ms) => self.msg_args("cw-comfort-bounce", &args!["ms" => ms]),
             Finding::NoBounce => self.msg("cw-comfort-no-bounce"),
         }
@@ -1304,20 +1413,165 @@ mod tests {
             0.0,
             f64::INFINITY,
         );
-        assert_eq!(read_step(&p, &[1; 4]), Reading::TooFew(4));
+        assert_eq!(read_step(&p, &[1; 4], false), Reading::TooFew(4));
         let mut contacts = Vec::new();
-        for (i, held) in [
-            20.0, 300.0, 40.0, 250.0, 60.0, 400.0, 30.0, 200.0, 50.0, 350.0,
-        ]
-        .into_iter()
-        .enumerate()
-        {
+        for (i, held) in RANDOM.into_iter().enumerate() {
             let t = i as f64 * 1000.0;
             contacts.push(c(Input::Dit, true, t));
             contacts.push(c(Input::Dit, false, t + held));
         }
         let p = presses(&contacts, |_| true, 0.0, f64::INFINITY);
-        assert_eq!(read_step(&p, &[1; 10]), Reading::Uneven);
+        assert_eq!(read_step(&p, &[1; 10], false), Reading::Uneven);
+        assert_eq!(read_step(&p, &[1; 10], true), Reading::Uneven);
+    }
+
+    /// Presses with no center at all.
+    const RANDOM: [f64; 10] = [
+        20.0, 300.0, 40.0, 250.0, 60.0, 400.0, 30.0, 200.0, 50.0, 350.0,
+    ];
+
+    /// A dit step of presses held as given, one a second, each sending
+    /// one tone, or two (the second 120 milliseconds in, two units at 20
+    /// words per minute) for the presses in `twice`; no dah step.
+    fn dits(held: &[f64], twice: &[usize]) -> Results {
+        let mut r = RawRecord::default();
+        for (i, h) in held.iter().enumerate() {
+            let t = i as f64 * 1000.0;
+            r.contacts.push(c(Input::Dit, true, t));
+            r.contacts.push(c(Input::Dit, false, t + h));
+            r.tone_starts.push(t);
+            if twice.contains(&i) {
+                r.tone_starts.push(t + 120.0);
+            }
+        }
+        measure(&r, KeyKind::Paddles, [0.0, 15_000.0])
+    }
+
+    fn overran(f: &[Finding]) -> Option<(usize, usize)> {
+        f.iter().find_map(|x| match x {
+            Finding::Overran { n, count, .. } => Some((*n, *count)),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn short_presses_with_a_few_overlong_ones_are_read_and_cured() {
+        // Seven presses of 50 send one dit; three held 250 send two.
+        let held = [
+            50.0, 50.0, 250.0, 50.0, 50.0, 250.0, 50.0, 50.0, 250.0, 50.0,
+        ];
+        let r = dits(&held, &[2, 5, 8]);
+        let k = paddles(20);
+        let f = findings(&r, &k);
+        assert_eq!(overran(&f), Some((3, 10)), "{f:?}");
+        assert!(
+            f.contains(&Finding::Times {
+                step: Step::First,
+                shortest: 50,
+                typical: 50
+            }),
+            "{f:?}"
+        );
+        // 2400 / 250 is 9.6, so 9; the pause that would catch 250 is 130
+        // after two units of 60, so 140.
+        assert_eq!(offers(&r, &k), [Offer::Speed(9), Offer::Pause(140)]);
+    }
+
+    #[test]
+    fn two_clusters_of_presses_are_read_and_cured() {
+        let held = [
+            50.0, 250.0, 50.0, 250.0, 50.0, 250.0, 50.0, 250.0, 50.0, 250.0,
+        ];
+        let r = dits(&held, &[1, 3, 5, 7, 9]);
+        let k = paddles(20);
+        let f = findings(&r, &k);
+        assert_eq!(overran(&f), Some((5, 10)), "{f:?}");
+        assert!(!f.contains(&Finding::Uneven(Step::First)), "{f:?}");
+        assert_eq!(offers(&r, &k), [Offer::Speed(9), Offer::Pause(140)]);
+    }
+
+    #[test]
+    fn a_slow_drift_is_read_and_its_overlong_presses_cured() {
+        let held: Vec<f64> = (0..10).map(|i| 50.0 + 10.0 * f64::from(i)).collect();
+        // Held 130 and 140 sent two.
+        let r = dits(&held, &[8, 9]);
+        let k = paddles(20);
+        let f = findings(&r, &k);
+        assert_eq!(overran(&f), Some((2, 10)), "{f:?}");
+        // The two overlong presses typically held 130: 2400 / 130 is
+        // 18.5, so 18; 130 is 10 past two units, so a pause of 20.
+        assert_eq!(offers(&r, &k), [Offer::Speed(18), Offer::Pause(20)]);
+    }
+
+    #[test]
+    fn truly_random_presses_are_too_uneven_and_offer_nothing() {
+        let r = dits(&RANDOM, &[1, 3, 5, 7, 9]);
+        let k = paddles(20);
+        let f = findings(&r, &k);
+        assert_eq!(f[0], Finding::Uneven(Step::First), "{f:?}");
+        assert_eq!(overran(&f), None, "{f:?}");
+        assert!(offers(&r, &k).is_empty());
+    }
+
+    #[test]
+    fn one_overlong_press_is_told_of_but_not_cured() {
+        let mut held = [60.0; 10];
+        held[4] = 250.0;
+        let r = dits(&held, &[4]);
+        let k = paddles(20);
+        assert_eq!(overran(&findings(&r, &k)), Some((1, 10)));
+        assert!(offers(&r, &k).is_empty());
+    }
+
+    #[test]
+    fn a_key_that_sends_press_and_release_together_is_said_so() {
+        // A page turner: every press 0 milliseconds, one tone each.
+        let mut r = RawRecord::default();
+        for (side, from) in [(Input::Dit, 0.0), (Input::Dah, 20_000.0)] {
+            for i in 0..10 {
+                let t = from + f64::from(i) * 1000.0;
+                r.contacts.push(c(side, true, t));
+                r.contacts.push(c(side, false, t));
+                r.tone_starts.push(t);
+            }
+        }
+        let m = measure(&r, KeyKind::Paddles, [0.0, 15_000.0]);
+        let k = paddles(20);
+        assert_eq!(
+            findings(&m, &k),
+            [
+                Finding::Instant(Step::First),
+                Finding::OneEach(Step::First),
+                Finding::Instant(Step::Second),
+                Finding::OneEach(Step::Second),
+                Finding::PaddlesOnly,
+                Finding::NoBounce,
+            ]
+        );
+        assert!(offers(&m, &k).is_empty());
+        // As a straight key: no length, no speed.
+        let m = measure(&r, KeyKind::Straight, [0.0, 15_000.0]);
+        let k = KeyerNow {
+            kind: KeyKind::Straight,
+            ..paddles(20)
+        };
+        let f = findings(&m, &k);
+        assert!(f.contains(&Finding::PaddlesOnly), "{f:?}");
+        assert!(
+            !f.iter().any(|x| matches!(x, Finding::DitLength { .. })),
+            "{f:?}"
+        );
+        assert!(offers(&m, &k).is_empty());
+    }
+
+    #[test]
+    fn the_filter_offered_is_never_past_half_a_unit() {
+        let mut r = record(80.0, 250.0, &[]);
+        r.contacts
+            .splice(1..1, [c(Input::Dit, false, 3.0), c(Input::Dit, true, 24.0)]);
+        let m = measure(&r, KeyKind::Paddles, [0.0, 15_000.0]);
+        // At 40 words per minute a unit is 30: half is 15.
+        assert_eq!(offers(&m, &paddles(40)), [Offer::Filter(15)]);
     }
 
     #[test]
@@ -1429,6 +1683,9 @@ mod tests {
         let mut r = RawRecord::default();
         r.contacts
             .extend(clean(Input::Dit, 300.0, 1000.0, 0.0).into_iter().take(6));
+        // One of the three chatters: still no filter is offered.
+        r.contacts
+            .splice(1..1, [c(Input::Dit, false, 3.0), c(Input::Dit, true, 6.0)]);
         r.tone_starts = vec![0.0, 70.0, 140.0, 1000.0, 1070.0, 1140.0, 2000.0, 2070.0];
         let m = measure(&r, KeyKind::Paddles, [0.0, 15_000.0]);
         assert_eq!(m.steps, [Reading::TooFew(3), Reading::TooFew(0)]);
@@ -1437,11 +1694,7 @@ mod tests {
         let f = findings(&m, &k);
         assert_eq!(
             f,
-            [
-                Finding::TooFew(Step::First),
-                Finding::TooFew(Step::Second),
-                Finding::NoBounce
-            ]
+            [Finding::TooFew(Step::First), Finding::TooFew(Step::Second)]
         );
     }
 

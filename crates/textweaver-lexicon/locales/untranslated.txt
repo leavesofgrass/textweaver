@@ -153,10 +153,12 @@ cw-comfort-count
 cw-comfort-dah-ratio
 cw-comfort-dit-length
 cw-comfort-done
+cw-comfort-instant
 cw-comfort-keying-failed
 cw-comfort-keying-off
 cw-comfort-left
 cw-comfort-no-bounce
+cw-comfort-no-key
 cw-comfort-none-suggested
 cw-comfort-offer-dah
 cw-comfort-offer-filter
@@ -165,6 +167,7 @@ cw-comfort-offer-speed
 cw-comfort-one-each
 cw-comfort-open
 cw-comfort-overran
+cw-comfort-paddles-only
 cw-comfort-row-all
 cw-comfort-row-all-done
 cw-comfort-row-close
