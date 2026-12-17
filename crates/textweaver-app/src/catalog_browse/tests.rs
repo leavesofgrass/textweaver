@@ -1378,3 +1378,90 @@ fn the_joined_flow_from_the_form_through_browsing_to_forgetting() {
     let text = std::fs::read_to_string(places).unwrap_or_default();
     assert!(!text.contains(&id), "{text}");
 }
+
+// ---- The joined review's fixes ----
+
+#[test]
+fn search_all_drops_a_refused_password_and_it_is_never_sent_again() {
+    let id = "browse-search-all-refused";
+    let m = members();
+    textweaver_components::fake::memory_credentials();
+    let stale = credentials::Password::new("stale-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &stale).unwrap();
+    let mut app = app_with(&[(id, member_entry(&m, true))]);
+    assert_eq!(held(&app, id).as_deref(), Some("stale-pass"));
+    app.dispatch(Command::Action(ActionId::CatalogSearchAll));
+    app.dispatch(Command::Answer("emma".into()));
+    settle(&mut app);
+    assert!(!asks_password(&app));
+    let refused = |m: &StandIn| {
+        m.sign_ins()
+            .iter()
+            .flatten()
+            .filter(|a| a.as_str() != GOOD)
+            .count()
+    };
+    assert_eq!(refused(&m), 1, "{:?}", m.sign_ins());
+    // Held back: not sent again, but kept until the reader says.
+    assert_eq!(held(&app, id), None);
+    assert_eq!(remembered(id).as_deref(), Some("stale-pass"));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Members Shelf");
+    assert!(asks_password(&app), "{}", app.status_text());
+    assert_eq!(refused(&m), 1, "{:?}", m.sign_ins());
+}
+
+#[test]
+fn a_search_all_result_is_never_fetched_after_its_server_changed() {
+    let lib = library();
+    let mut app = app_with(&[(
+        "browse-stale-result",
+        server("Example Library", &lib.url("/opds")),
+    )]);
+    app.dispatch(Command::Action(ActionId::CatalogSearchAll));
+    app.dispatch(Command::Answer("emma".into()));
+    settle(&mut app);
+    let row = "Example Library: Emma, Jane Austen. EPUB, Text.";
+    assert_eq!(items(&app)[0], row);
+    // Changed in the saved servers (here: Sign out); the results stay.
+    app.dispatch(Command::Action(ActionId::CatalogSignOut));
+    let asked = lib.paths().len();
+    let shown = app.list_model().expect("a list").clone();
+    let n = shown
+        .items
+        .iter()
+        .position(|r| r == row)
+        .expect("still listed");
+    app.dispatch(Command::Choose(n));
+    settle(&mut app);
+    let stale = app.msg_args(
+        "catalog-search-all-stale",
+        &textweaver_lexicon::args!["server" => "Example Library"],
+    );
+    assert!(app.status_text().contains(&stale), "{}", app.status_text());
+    assert_eq!(lib.paths().len(), asked, "nothing fetched");
+}
+
+#[test]
+fn the_plain_http_question_says_key_when_a_key_is_what_goes() {
+    let s = StandIn::start(|path, _| match path {
+        "/opds/example-key-456" => Some(atom(&feed("Key Shelf", "", ""))),
+        _ => None,
+    });
+    let mut entry = server("Key Shelf", "");
+    entry.address_is_secret = true;
+    textweaver_components::fake::memory_credentials();
+    let secret = credentials::Password::new(&s.url("/opds/example-key-456")).unwrap();
+    credentials::store_catalog_secret(&credential_accounts("browse-key-plain")[1], &secret)
+        .unwrap();
+    let mut app = app_with(&[("browse-key-plain", entry)]);
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Key Shelf");
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+    let ask = app.msg_args(
+        "catalog-plain-http-key-ask",
+        &textweaver_lexicon::args!["server" => "Key Shelf"],
+    );
+    assert!(app.status_text().contains(&ask), "{}", app.status_text());
+    assert!(s.paths().is_empty(), "nothing sent before the yes");
+}

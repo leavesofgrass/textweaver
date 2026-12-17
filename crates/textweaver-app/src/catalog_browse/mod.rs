@@ -319,6 +319,10 @@ struct SearchAll {
     words: String,
     queue: VecDeque<String>,
     found: Vec<(String, Entry)>,
+    /// Each server's epoch when its results came: a row of a server
+    /// changed since (an edit, a consent taken back, Sign out, Forget) is
+    /// never fetched.
+    epochs: BTreeMap<String, u64>,
     skipped: Vec<String>,
 }
 
@@ -1310,6 +1314,21 @@ impl App {
                 else {
                     return self.catalog_reshow_quiet();
                 };
+                let found_at = self
+                    .catalog_browse
+                    .search_all
+                    .as_ref()
+                    .and_then(|s| s.epochs.get(&id).copied());
+                if self.catalog_server(&id).is_none()
+                    || found_at != Some(self.catalog_server_epoch(&id))
+                {
+                    // Found under what the server was then: its links are
+                    // never fetched under what it is now.
+                    let name = self.catalog_server_name(&id);
+                    let m = self.msg_args("catalog-search-all-stale", &args!["server" => name]);
+                    self.error(&m);
+                    return self.catalog_reshow_quiet();
+                }
                 self.catalog_entry_chosen(&id, entry, View::SearchAll, n)
             }
             Row::More => {
@@ -1850,9 +1869,11 @@ impl App {
         match retry.what {
             JobWhat::SearchAllRoot => return self.catalog_search_all_root(&id, *page),
             JobWhat::SearchAllResults => {
+                let epoch = self.catalog_server_epoch(&id);
                 if let Some(s) = self.catalog_browse.search_all.as_mut() {
                     s.found
                         .extend(page.entries.into_iter().map(|e| (id.clone(), e)));
+                    s.epochs.insert(id.clone(), epoch);
                 }
                 return self.catalog_search_all_next();
             }
@@ -2149,7 +2170,22 @@ impl App {
                 self.catalog_ask(Question::PrivateLink(retry, q))
             }
             Failure::PlainHttpNotAllowed => {
-                let q = self.msg("catalog-plain-http-ask");
+                // The saved servers' words: of the key when a key in the
+                // address is all that would cross the network.
+                let key_only = self
+                    .catalog_address(&id, Endpoint::Catalog)
+                    .is_ok_and(|a| a.is_secret())
+                    && self
+                        .catalog_browse
+                        .servers
+                        .get(&id)
+                        .is_none_or(|s| !s.opened_as.has_password);
+                let m_id = if key_only {
+                    "catalog-plain-http-key-ask"
+                } else {
+                    "catalog-plain-http-ask"
+                };
+                let q = self.msg_args(m_id, &args!["server" => name]);
                 self.catalog_ask(Question::PlainHttp(retry, q))
             }
             Failure::PlainLinkNotAllowed => {
@@ -2441,6 +2477,7 @@ impl App {
             words,
             queue,
             found: Vec::new(),
+            epochs: BTreeMap::new(),
             skipped: Vec::new(),
         });
         self.catalog_search_all_next()
@@ -2525,6 +2562,19 @@ impl App {
     /// with its reason.
     fn catalog_search_all_failed(&mut self, retry: Retry, failure: Failure) -> Vec<Effect> {
         let id = retry.server.clone();
+        if matches!(failure, Failure::SignInRefused) {
+            // Refused once: dropped as browsing drops it, so neither the
+            // open server nor this search sends it again.
+            if self.catalog_browse.typed.as_deref() == Some(id.as_str()) {
+                self.catalog_browse.typed = None;
+            }
+            self.catalog_password_refused(&id, Endpoint::Catalog);
+            if let Some(s) = self.catalog_browse.servers.get_mut(&id) {
+                s.client.set_credentials(None);
+                s.password_tried = true;
+            }
+            self.catalog_refresh_opened(&id);
+        }
         let user = self.catalog_user(&id, Endpoint::Catalog);
         if matches!(failure, Failure::SignInNeeded(_))
             && !user.is_empty()

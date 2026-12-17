@@ -124,6 +124,8 @@ catalog-import-bad
 catalog-import-left-out
 catalog-import-secret-refused
 catalog-imported
+catalog-keep-held
+catalog-keep-moved-ask
 catalog-keep-password-ask
 catalog-known-calibre
 catalog-known-calibre-web
@@ -189,9 +191,11 @@ catalog-reason-unreadable
 catalog-redirect-refused
 catalog-save-untested
 catalog-saved
+catalog-saved-without-password
 catalog-search-all-asks
 catalog-search-all-none
 catalog-search-all-skipped
+catalog-search-all-stale
 catalog-search-no-words
 catalog-search-none
 catalog-search-not-offered
@@ -363,6 +367,7 @@ position-sync-behind-ask
 position-sync-book-none
 position-sync-book-set
 position-sync-failed
+position-sync-keep-moved-ask
 position-sync-keep-password-ask
 position-sync-moved
 position-sync-no-fingerprint
@@ -379,6 +384,7 @@ position-sync-pending
 position-sync-plain-http-ask
 position-sync-receive-only
 position-sync-refused
+position-sync-same-login-ask
 position-sync-sent
 position-sync-signed-in
 position-sync-unreachable
