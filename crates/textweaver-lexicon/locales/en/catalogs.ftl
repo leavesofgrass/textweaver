@@ -258,10 +258,10 @@ catalog-download-exists = Already downloaded: { $title }. Opening it.
 
 ## Checking quietly for new books.
 catalog-check-ask =
-    Let textweaver contact { $server } by itself? y or n. One request at most every { $hours ->
+    Contact { $server } by itself? y or n. textweaver then looks there for new books with no press, one request at most every { $hours ->
         [one] hour
        *[other] { $hours } hours
-    }, to look for new books.
+    }.
 catalog-check-first = First check of { $server } done. It only takes note; later checks report new books.
 catalog-new-books =
     { $count ->

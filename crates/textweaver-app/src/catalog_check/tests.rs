@@ -1082,7 +1082,7 @@ fn turning_the_check_on_asks_once_before_anything_is_sent() {
     add_with_check(&mut rig, "Asked shelf", &s.url("/opds"));
     assert!(
         rig.any(
-            "Let textweaver contact Asked shelf by itself? y or n. One request at most every 24 hours"
+            "Contact Asked shelf by itself? y or n. textweaver then looks there for new books with no press, one request at most every 24 hours."
         ),
         "{}",
         rig.all()
