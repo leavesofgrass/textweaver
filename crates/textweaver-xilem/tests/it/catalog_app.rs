@@ -133,7 +133,9 @@ fn position_sync_for_this_book_is_a_list_of_words_with_the_focus() {
             "shelf".into(),
             textweaver_app::store::CatalogServer {
                 name: "Home shelf".into(),
-                sync: "https://sync.example.org/".into(),
+                // This computer only: nothing in this test reaches a
+                // network, even if a request were made.
+                sync: "http://127.0.0.1:9/".into(),
                 ..Default::default()
             },
         );
@@ -158,7 +160,7 @@ fn position_sync_for_this_book_is_a_list_of_words_with_the_focus() {
     assert_eq!(
         list.items,
         [
-            "Home shelf, sync.example.org",
+            "Home shelf, 127.0.0.1",
             "No sync for this book",
             "As other books"
         ]
