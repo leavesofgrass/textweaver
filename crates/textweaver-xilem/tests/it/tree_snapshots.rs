@@ -581,6 +581,39 @@ fn the_join_qr_dialog_matches_its_tree_snapshot() {
     compare("live_join_qr", &normalize(&text, dir.path()));
 }
 
+/// Catalogs: the saved servers as the app lists them, in the list dialog
+/// the window opens for it. Opening it asks nothing of any server, so the
+/// address (a documentation address) is never reached.
+#[cfg(feature = "catalogs")]
+#[test]
+fn the_catalog_servers_list_matches_its_tree_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = textweaver_app::store::Paths::under(dir.path());
+    std::fs::create_dir_all(paths.settings_file().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.settings_file(),
+        "[catalogs.servers.home-shelf]\nname = \"Home shelf\"\n\
+         catalog = \"https://192.0.2.10/opds\"\nusername = \"reader\"\n\n\
+         [catalogs.servers.sync-only]\nname = \"Reading sync\"\n\
+         sync = \"https://192.0.2.11/kosync\"\n",
+    )
+    .unwrap();
+    let mut app = app(dir.path());
+    let mut h = window(&app);
+    let _ = app.dispatch(Command::Action(ActionId::Catalogs));
+    let model = app.list_model().expect("the servers list").clone();
+    assert_eq!(model.items[0], "Home shelf.");
+    let p = Palette::galaxy();
+    let c = app.catalog();
+    let (modal, focus) = gui::list_dialog(&p, &c, &model.title, model.items, model.selected, true);
+    let mut back = None;
+    gui::open_dialog_in(&mut h, modal, focus, &mut back);
+    let _ = h.redraw();
+    let mut text = header("the book catalogs' servers list");
+    text.push_str(&dialog_tree(&h));
+    compare("catalog_servers", &normalize(&text, dir.path()));
+}
+
 /// The trees are the same twice in one run: nothing in them depends on
 /// the clock, ids or the order tests run in.
 #[test]
