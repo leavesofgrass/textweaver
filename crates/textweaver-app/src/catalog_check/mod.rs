@@ -186,8 +186,12 @@ pub(crate) struct Checker {
     /// for the check's client, as browsing's test hooks. Every other name
     /// but a loopback address is refused before any lookup.
     #[cfg(test)]
-    test_hosts: Option<(Vec<(String, std::net::SocketAddr)>, Vec<String>)>,
+    test_hosts: Option<TestHosts>,
 }
+
+/// Tests: names mapped to stand-ins, and names treated as public.
+#[cfg(test)]
+type TestHosts = (Vec<(String, std::net::SocketAddr)>, Vec<String>);
 
 /// The "newest" level a first page names: its own link, else a shelf's.
 fn newest_link(page: &Page) -> Option<&SecretLink> {
