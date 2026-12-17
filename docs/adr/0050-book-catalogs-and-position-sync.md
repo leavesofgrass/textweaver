@@ -52,3 +52,9 @@ Every command is in Tools, Catalogs and the command palette, with no shortcut ke
 
 - If KOSync's chapter numbering proves wrong, send the fraction only, and say so in [Known limits](../known-limits.md).
 - If a credential store is not available, passwords are asked each time.
+
+## See also
+
+- [Book catalogs](../catalogs.md)
+- [Position sync](../position-sync.md)
+- [Privacy](../privacy.md#catalogs-and-position-sync)

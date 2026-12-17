@@ -193,4 +193,5 @@ The catalog settings are in [Settings](settings.md#catalogs) and in the [setting
 - [The library](library.md): the books you downloaded appear there.
 - [Privacy](privacy.md#catalogs-and-position-sync): what leaves your computer.
 - [Settings](settings.md): every setting.
+- [ADR-0050](adr/0050-book-catalogs-and-position-sync.md): the design of catalogs and position sync, a draft for the owner's review.
 - [Documentation index](README.md)

@@ -227,13 +227,13 @@ The guides were brought up to date with the learning tools' new arrangement: one
 - How Morse code is learned, with each point's standing: cw.md. Pass.
 - Not built, and on the roadmap: word-gap timing for practice, response time as a second weighting, timing feedback on sending, a call sign speed ladder, contact scripts, SK and the other prosigns in an order of your own, and a Morse category of its own in the keyboard reference: roadmap.md, known-limits.md. Pass.
 
-## Beta 7, the catalog and keying guides, checked on Thursday, December 17, 2026
+## The catalog and keying guides, checked on Thursday, December 17, 2026
 
-The new guides for book catalogs and position sync were written from the program's message files and code, and the Morse guides were brought current with the keying comfort settings, the keying speed commands and the code tree's size and view. The command line parts for catalogs and position sync are not written yet: they wait for the commands to merge.
+The new guides for book catalogs and position sync were written from the program's message files and code, and the Morse guides were brought current with the keying comfort settings, the keying speed commands and the code tree's size and view. A fact check found wrong and missing statements, and the guides were corrected against the code. The command line parts for catalogs and position sync are not written yet: they wait for the commands to merge.
 
-- Saved servers, the form, the starter list, passwords, plain HTTP and own-network questions, browsing, search, downloads, the Downloads list, a newer copy, the quiet check, and export and import of servers: catalogs.md, privacy.md, settings.md, library.md, gui.md, quickstart.md, whats-new.md, roadmap.md, known-limits.md, reading.md, troubleshooting.md. Pass.
-- Position sync, its direction, the match, the questions it asks and its limits: position-sync.md, sync.md, privacy.md, settings.md, known-limits.md. Pass, with one statement not checked against a device: the chapter numbering of an EPUB place.
-- The keying speed commands, the 12 words per minute default, the comfort settings, MIDI as the most responsive way to key, and the code tree's view, zoom and direction: cw.md, settings.md, troubleshooting.md, known-limits.md, whats-new.md. Pass, after fix: cw.md and settings.md still described the removed setting for keying at the character speed.
+- Saved servers, the form, the starter list, passwords, plain HTTP and own-network questions, browsing, search, downloads, the Downloads list, a newer copy, the quiet check, and export and import of servers: catalogs.md, privacy.md, settings.md, library.md, gui.md, quickstart.md, whats-new.md, roadmap.md, known-limits.md, reading.md, troubleshooting.md. Corrected after the check.
+- Position sync, its direction, the match, the questions it asks and its limits: position-sync.md, sync.md, privacy.md, settings.md, known-limits.md. Corrected after the check, with one statement not checked against a device: the chapter numbering of an EPUB place.
+- The keying speed commands, the 12 words per minute default, the comfort settings, the comfort check's messages, MIDI as the most responsive way to key, and the code tree's view, zoom and direction: cw.md, settings.md, troubleshooting.md, known-limits.md, whats-new.md. Corrected after a second reading against the code. How much delay a keyboard adapter adds has not been measured, and the guides say so.
 - Not yet written: the command line parts of catalogs and position sync, in command-line.md.
 
 ## Still open

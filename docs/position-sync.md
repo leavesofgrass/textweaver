@@ -97,4 +97,5 @@ The settings are in [Settings](settings.md#catalogs): the direction, the match, 
 - [Book catalogs](catalogs.md)
 - [Syncing between computers](sync.md)
 - [Privacy](privacy.md#catalogs-and-position-sync)
+- [ADR-0050](adr/0050-book-catalogs-and-position-sync.md): the design, a draft for the owner's review.
 - [Documentation index](README.md)
