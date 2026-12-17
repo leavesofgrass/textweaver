@@ -298,7 +298,7 @@ impl SecretPrefix {
     /// The one test of whether `text` holds the secret key: anywhere in
     /// it, percent-encoded or not (escapes decoded up to three times), in
     /// any letter case. Every string the model keeps from a page under a
-    /// secret prefix passes it ([`Page::keep_secret`]).
+    /// secret prefix passes it (`Page::keep_secret`).
     pub fn holds(&self, text: &str) -> bool {
         normal_form(text).contains(&self.key_normal)
     }
@@ -766,7 +766,7 @@ fn is_stackable_mark(c: char) -> bool {
     )
 }
 
-/// The most combining marks ([`is_stackable_mark`]) kept on one base
+/// The most combining marks (`is_stackable_mark`) kept on one base
 /// character: 3. A letter with more is stacked-mark noise; the marks past
 /// the third are dropped.
 pub const MAX_STACKED_MARKS: usize = 3;
@@ -900,7 +900,7 @@ const TAG_MAX: usize = 1024;
 /// references decoded. The result still goes through [`clean_text`].
 ///
 /// The work is bounded by the input cap: each `<` looks ahead at most
-/// [`TAG_MAX`] bytes, and the end of a `script` or `style` is found in one
+/// `TAG_MAX` bytes, and the end of a `script` or `style` is found in one
 /// pass.
 pub fn strip_markup(s: &str) -> String {
     reduce_markup(s, false)

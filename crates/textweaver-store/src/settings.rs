@@ -802,7 +802,7 @@ pub const CW_SAME: &str = "same";
 /// into `keying_wpm`, in a parsed `settings.toml` or an import:
 /// `keying_follows = true` makes `keying_wpm = "same"`; false keeps the
 /// number, or, with no number saved, writes the old default
-/// ([`OLD_KEYING_WPM`]) so the file keeps its meaning. The old key is
+/// (`OLD_KEYING_WPM`) so the file keeps its meaning. The old key is
 /// removed. Returns whether it was found.
 pub fn migrate_keying_follows(table: &mut toml::Table) -> bool {
     let Some(cw) = table

@@ -2,18 +2,22 @@
 //! amends them).
 //!
 //! - The place sent: a reflowable book's chapter as
-//!   `/body/DocFragment[N]/body` ([`chapter_progress`]), a paged book's
-//!   page counted from 1 ([`page_progress`]), and for other documents the
-//!   fraction alone, written `tw:0.4231` ([`fraction_progress`]) so it can
+//!   `/body/DocFragment[N]/body`
+//!   ([`chapter_progress`](crate::position::chapter_progress)), a paged
+//!   book's page counted from 1
+//!   ([`page_progress`](crate::position::page_progress)), and for other
+//!   documents the fraction alone, written `tw:0.4231`
+//!   ([`fraction_progress`](crate::position::fraction_progress)) so it can
 //!   never be read as a page. The fraction sent beside it is the share of
 //!   the book's text before the place, cut to four decimals
-//!   ([`Fraction`]).
-//! - A place received ([`land`]): the chapter it names, if this book has
+//!   ([`Fraction`](crate::position::Fraction)).
+//! - A place received ([`land`](crate::position::land)): the chapter it
+//!   names, if this book has
 //!   it; inside that chapter the fraction is used only when the string is
 //!   exactly the form textweaver writes, and never moves to another
 //!   chapter; a page, for a paged book; the fraction alone only when the
 //!   book has no chapters to contradict it; otherwise nothing moves.
-//! - Two places ([`decide`]): further on asks, behind stays silent, this
+//! - Two places ([`decide`](crate::position::decide)): further on asks, behind stays silent, this
 //!   computer's own place is nothing, and an older place is nothing; the
 //!   server's direction setting is applied first.
 //!
