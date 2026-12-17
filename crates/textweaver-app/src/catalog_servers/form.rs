@@ -879,9 +879,8 @@ impl App {
         }
         s.ca_file = ca;
         let folder = text(Field::Folder);
-        if Path::new(&folder)
-            .components()
-            .any(|c| matches!(c, std::path::Component::ParentDir))
+        if !folder.trim().is_empty()
+            && !textweaver_store::catalog_settings::catalog_folder_ok(&folder)
         {
             return Checked::Bad(Field::Folder, self.msg("catalog-form-folder-bad"));
         }

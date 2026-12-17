@@ -668,8 +668,8 @@ impl CatalogServer {
 
 impl CatalogsSettings {
     /// The folder downloads go to: `folder`, or `catalog-books` in the
-    /// data folder when it is empty. A relative `folder` is inside the
-    /// data folder, never the working folder.
+    /// data folder when it is empty or not a full path
+    /// ([`catalog_folder_ok`]).
     pub fn folder_in(&self, paths: &Paths) -> PathBuf {
         in_data_folder(&self.folder, paths)
             .unwrap_or_else(|| paths.data_dir.join(CATALOG_BOOKS_DIR))
@@ -796,7 +796,7 @@ impl CatalogsSettings {
         if leaves_folder(&self.folder) {
             out.push((
                 "catalogs.folder".into(),
-                "holds \"..\", which could lead out of its folder".into(),
+                "is not a full path with a drive or share at its start".into(),
                 "the catalog-books folder".into(),
             ));
             self.folder.clear();
@@ -826,7 +826,7 @@ impl CatalogsSettings {
             if leaves_folder(&server.folder) {
                 out.push((
                     format!("catalogs.servers.{id}.folder"),
-                    "holds \"..\", which could lead out of its folder".into(),
+                    "is not a full path with a drive or share at its start".into(),
                     "its subfolder of the catalogs folder".into(),
                 ));
                 server.folder.clear();
@@ -860,27 +860,76 @@ impl CatalogsSettings {
     }
 }
 
-/// True when `folder` holds a `..` part, which could lead out of the
-/// folder it names.
+/// True when `folder` is set but is not a usable downloads folder
+/// ([`catalog_folder_ok`]).
 fn leaves_folder(folder: &str) -> bool {
-    Path::new(folder.trim())
-        .components()
-        .any(|c| c == Component::ParentDir)
+    !folder.trim().is_empty() && !catalog_folder_ok(folder)
 }
 
-/// `folder` as a path: absolute as it is, relative inside the data folder;
-/// `None` when it is empty or holds `..` ([`leaves_folder`]).
-fn in_data_folder(folder: &str, paths: &Paths) -> Option<PathBuf> {
-    let folder = folder.trim();
-    if folder.is_empty() || leaves_folder(folder) {
-        return None;
+/// Whether `folder` may be a downloads folder: a full path from a root,
+/// with a drive and its root (`D:\Books`) or a share (`\\server\books`)
+/// on Windows, and from `/` elsewhere. Refused: empty; relative
+/// (`books`); drive-relative, which Windows reads as the current folder
+/// of that drive (`C:books`, a bare `C:`); a root with no drive
+/// (`\books`); device and verbatim paths (`\\?\`, `\\.\`); any `.` or
+/// `..` part; control characters. A refused folder is never joined onto
+/// another path: the default is used instead.
+pub fn catalog_folder_ok(folder: &str) -> bool {
+    let f = folder.trim();
+    if f.is_empty() || f.chars().any(char::is_control) {
+        return false;
     }
-    let folder = PathBuf::from(folder);
-    Some(if folder.is_absolute() {
-        folder
-    } else {
-        paths.data_dir.join(folder)
-    })
+    let b = f.as_bytes();
+    // Device and verbatim forms, written either way round.
+    let lead: String = f
+        .chars()
+        .take(4)
+        .map(|c| if c == '/' { '\\' } else { c })
+        .collect();
+    if lead == "\\\\?\\" || lead == "\\\\.\\" {
+        return false;
+    }
+    // A drive letter must be followed by its root.
+    if b.len() >= 2
+        && b[0].is_ascii_alphabetic()
+        && b[1] == b':'
+        && !matches!(b.get(2), Some(b'\\' | b'/'))
+    {
+        return false;
+    }
+    let path = Path::new(f);
+    if !path.is_absolute() {
+        return false;
+    }
+    if path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        let mut parts = path.components();
+        let prefix_ok = match parts.next() {
+            Some(Component::Prefix(p)) => {
+                matches!(p.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+            }
+            _ => false,
+        };
+        if !prefix_ok || parts.next() != Some(Component::RootDir) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `folder` as a path when it is a usable downloads folder
+/// ([`catalog_folder_ok`]); `None` otherwise, and the caller uses its
+/// default. The data folder is no longer a base: a relative folder is
+/// refused, never joined.
+fn in_data_folder(folder: &str, _paths: &Paths) -> Option<PathBuf> {
+    catalog_folder_ok(folder).then(|| PathBuf::from(folder.trim()))
 }
 
 /// A device name as sent: control and other hidden characters removed,
@@ -1501,6 +1550,66 @@ folder = "books/../../../Desktop"
         );
         for path in ["catalogs.folder", "catalogs.servers.home.folder"] {
             assert!(w.iter().any(|x| x.starts_with(path)), "{path} in {w:#?}");
+        }
+    }
+
+    /// A drive-relative folder is the current folder of that drive on
+    /// Windows, which is how a user profile was once lost: it, and every
+    /// other form that is not a full path, is refused and never joined.
+    #[test]
+    fn only_a_full_path_is_a_downloads_folder() {
+        for bad in [
+            "",
+            "   ",
+            "C:",
+            "c:",
+            "C:books",
+            "C:books/inner",
+            "D:..",
+            "books",
+            "books/inner",
+            "./books",
+            "../books",
+            "\\books",
+            "\\\\?\\C:\\books",
+            "\\\\.\\COM1",
+            "//?/C:/books",
+            "//./pipe/x",
+            "C:\\books\\..\\..\\Users",
+            "/books/../etc",
+            "/books/./x",
+            "D:\\books\u{7}",
+        ] {
+            assert!(!catalog_folder_ok(bad), "{bad:?}");
+            if bad.chars().any(char::is_control) {
+                continue;
+            }
+            let toml = format!(
+                "[catalogs]\nfolder = {bad:?}\n\n[catalogs.servers.home]\n\
+                 catalog = \"https://books.example/opds\"\nfolder = {bad:?}\n"
+            );
+            let (s, w) = load(&toml);
+            let paths = Paths::under(std::path::Path::new("root"));
+            let books = paths.data_dir.join("catalog-books");
+            assert_eq!(s.catalogs.folder_in(&paths), books, "{bad:?}");
+            assert_eq!(
+                s.catalogs.server_folder_in(&paths, "home"),
+                Some(books.join("home")),
+                "{bad:?}"
+            );
+            if !bad.trim().is_empty() {
+                for path in ["catalogs.folder", "catalogs.servers.home.folder"] {
+                    assert!(w.iter().any(|x| x.starts_with(path)), "{bad:?}: {w:#?}");
+                }
+            }
+        }
+        #[cfg(windows)]
+        for good in ["D:\\Books", "d:/books/catalog", "\\\\server\\share\\books"] {
+            assert!(catalog_folder_ok(good), "{good:?}");
+        }
+        #[cfg(not(windows))]
+        for good in ["/srv/books", "/home/reader/books"] {
+            assert!(catalog_folder_ok(good), "{good:?}");
         }
     }
 
