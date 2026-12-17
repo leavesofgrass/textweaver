@@ -56,7 +56,7 @@ use textweaver_lexicon::args;
 use textweaver_store::catalog_settings::{SyncAhead, SyncBehind, SyncDirection, SyncMatch};
 
 use crate::app::{App, ListKind};
-use crate::catalog_http::{Cancel, Client, Failure, Secret};
+use crate::catalog_http::{Cancel, Client, Failure};
 use crate::catalog_servers::{Answer, ConfigProblem, Endpoint};
 use crate::command::{Confirm, Effect};
 use crate::nav::ReadAfter;
@@ -95,6 +95,9 @@ struct Job {
     /// A manual send says "Place sent" (not after a place not found,
     /// which was the answer).
     answer: bool,
+    /// The titles switch and the HTTP sign-in it was built with.
+    titles: bool,
+    basic: bool,
     rx: Receiver<Outcome>,
     cancel: Cancel,
 }
@@ -195,6 +198,7 @@ struct Conn {
     naming: Naming,
     direction: Direction,
     titles: bool,
+    basic: bool,
     mark: String,
 }
 
@@ -219,10 +223,6 @@ pub(crate) struct PositionSync {
     reading_since: Option<Instant>,
     /// The tick's clock, while a tick runs.
     clock: Option<Instant>,
-    /// Each server's sync password as read at an epoch, so the credential
-    /// store is read once an epoch, not at every send. Dropped when the
-    /// epoch moves.
-    passwords: BTreeMap<String, (u64, Secret)>,
     /// The file's contents, read once.
     kept: Option<store::Kept>,
     /// Tests only: the server each book was downloaded from.
@@ -359,6 +359,49 @@ impl App {
             self.position_sync.waiting = None;
         }
         self.ps_unkeep_where(|u| u.book == book && !keeps(&u.server));
+        // A send of the book already waiting in its server's gate stops.
+        self.position_sync_recheck();
+    }
+
+    /// Stops every send under way that is no longer allowed as it was
+    /// built: the book no longer syncs with that server, its direction no
+    /// longer sends, its titles switch or HTTP sign-in changed, or its
+    /// sync address is no longer the one saved. Each
+    /// request's cancel flag is read in the gate's wait and before the
+    /// request leaves, so a send waiting in the gate goes nowhere.
+    /// Called when settings change, when a book's choice changes, and at
+    /// every tick.
+    pub(crate) fn position_sync_recheck(&mut self) {
+        let jobs = std::mem::take(&mut self.position_sync.jobs);
+        let mut kept = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            let (titles, basic) = self.catalog_server(&job.server).map_or((None, None), |s| {
+                (Some(s.sync_send_titles), Some(s.sync_basic))
+            });
+            let still = basic == Some(job.basic)
+                && self.catalog_origin_ok(&job.server, Endpoint::Sync)
+                && (job.kind == JobKind::Fetch
+                    || (titles == Some(job.titles) && self.ps_may_send(&job.book, &job.server)));
+            if still {
+                kept.push(job);
+            } else {
+                job.cancel.store(true, Ordering::SeqCst);
+            }
+        }
+        // Jobs made meanwhile (none: nothing here spawns) are kept too.
+        kept.append(&mut self.position_sync.jobs);
+        self.position_sync.jobs = kept;
+    }
+
+    /// Says that an answer came after a change and did nothing.
+    fn ps_changed(&mut self, id: &str) {
+        let m = self.msg(id);
+        self.say_kind(
+            &m,
+            textweaver_a11y::Verbosity::Low,
+            textweaver_a11y::Priority::Polite,
+            textweaver_a11y::Importance::Routine,
+        );
     }
 
     /// What server `id` leaves behind when it is forgotten (R9): its
@@ -378,14 +421,13 @@ impl App {
             ps.question = None;
         }
         ps.said.retain(|(s, _)| s != id);
-        ps.passwords.remove(id);
         self.ps_kept().forget_server(id);
         self.ps_save();
     }
 
     /// Server `id`'s epoch moved (the saved servers call this): every
     /// request, send and question made at an older epoch goes, unsent and
-    /// unasked, and its password is read again at the next request.
+    /// unasked. A question still open from before says so as it goes.
     pub(crate) fn position_sync_epoch_moved(&mut self, id: &str) {
         let now = self.catalog_server_epoch(id);
         let ps = &mut self.position_sync;
@@ -402,7 +444,12 @@ impl App {
         {
             ps.waiting = None;
         }
-        ps.passwords.remove(id);
+        if let Some(q) = ps.question.take_if(|q| stale(q.server(), q.epoch())) {
+            self.ps_changed(match q {
+                Question::Offer(_) => "position-sync-changed-not-moved",
+                _ => "position-sync-changed-not-saved",
+            });
+        }
     }
 
     // ----- Which server, and the request's settings ------------------------
@@ -459,23 +506,6 @@ impl App {
 
     fn ps_epoch_ok(&self, id: &str, epoch: u64) -> bool {
         self.catalog_server_epoch(id) == epoch
-    }
-
-    /// Server `id`'s sync password: read from the saved servers once an
-    /// epoch, while its address still matches.
-    fn ps_password(&mut self, id: &str) -> Option<Secret> {
-        let epoch = self.catalog_server_epoch(id);
-        if let Some((at, secret)) = self.position_sync.passwords.get(id)
-            && *at == epoch
-            && self.catalog_origin_ok(id, Endpoint::Sync)
-        {
-            return Some(secret.clone());
-        }
-        let secret = self.catalog_password(id, Endpoint::Sync)?;
-        self.position_sync
-            .passwords
-            .insert(id.to_owned(), (epoch, secret.clone()));
-        Some(secret)
     }
 
     /// Says `text` as a fault: as an error when the reader asked, politely
@@ -539,7 +569,9 @@ impl App {
             }
             return quiet();
         }
-        let Some(password) = self.ps_password(id) else {
+        // The password the saved servers put in the config (one read of
+        // the credential store a request): the key is made from it.
+        let Some(password) = config.credentials.as_ref().map(|c| c.password().clone()) else {
             if manual {
                 return Err(self.catalog_ask_password(id, Endpoint::Sync, Some(now_after_answer)));
             }
@@ -579,6 +611,7 @@ impl App {
             },
             direction: direction(server.sync_direction),
             titles: server.sync_send_titles,
+            basic: server.sync_basic,
             mark,
             user,
         })
@@ -602,6 +635,7 @@ impl App {
             Op::Resend(..) => JobKind::Resend,
         };
         let client = Arc::clone(&conn.client);
+        let (titles, basic) = (conn.titles, conn.basic);
         let (rx, cancel) = request::start(Work {
             client: conn.client,
             user: conn.user,
@@ -619,6 +653,8 @@ impl App {
             kind,
             manual,
             answer,
+            titles,
+            basic,
             rx,
             cancel,
         });
@@ -902,6 +938,8 @@ impl App {
     }
 
     fn ps_tick(&mut self, now: Instant) -> Vec<Effect> {
+        // Settings changed without update_settings are caught here.
+        self.position_sync_recheck();
         let mut effects = Vec::new();
         let jobs = std::mem::take(&mut self.position_sync.jobs);
         let mut running = Vec::new();
@@ -1094,6 +1132,8 @@ impl App {
     /// otherwise nothing moves and nothing is said.
     fn ps_go(&mut self, o: &Offer) -> Vec<Effect> {
         if !self.ps_offer_holds(o) {
+            // A yes after a change: nothing moves, and it is said.
+            self.ps_changed("position-sync-changed-not-moved");
             return vec![Effect::Redraw];
         }
         let device = self.ps_device_said(&o.device);
@@ -1183,6 +1223,7 @@ impl App {
             return vec![Effect::Redraw];
         };
         if !self.ps_epoch_ok(&id, epoch) {
+            self.ps_changed("position-sync-changed-not-saved");
             return vec![Effect::Redraw];
         }
         self.catalog_save_answer(&id, Endpoint::Sync, answer);

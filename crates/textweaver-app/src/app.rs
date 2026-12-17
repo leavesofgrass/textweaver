@@ -1722,6 +1722,10 @@ impl App {
     pub fn update_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Result<(), AppError> {
         change(&mut self.settings);
         self.settings_dirty = true;
+        // A send waiting in a server's gate stops if sending is no
+        // longer allowed as it was built (crate::position_sync).
+        #[cfg(feature = "catalogs")]
+        self.position_sync_recheck();
         self.save_settings()
     }
 

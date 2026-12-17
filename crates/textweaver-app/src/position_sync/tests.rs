@@ -1204,6 +1204,11 @@ fn an_open_offer_answered_yes_after_a_change_moves_nothing() {
     r.answer(Confirm::Yes);
     assert_eq!(r.cursor(), CharPos(0));
     assert!(!r.any("At 60 percent"), "{:?}", r.texts());
+    assert!(
+        r.any("Sync settings changed. Nothing moved."),
+        "{:?}",
+        r.texts()
+    );
 }
 
 #[test]
@@ -1331,21 +1336,165 @@ fn a_book_pinned_to_a_server_without_sync_syncs_with_none() {
 }
 
 #[test]
-fn the_password_is_read_once_an_epoch() {
-    let s = server_with(|_| (404, String::new()));
-    let mut r = Rig::new("ps-pw-cache", &s, |_| {});
+fn an_open_question_from_before_a_change_goes_and_says_so() {
+    let s = server_with(|_| (200, record("tw:0.6000", 0.6, "kobo-1")));
+    let mut r = Rig::new("ps-q-stale", &s, |_| {});
     r.open_text();
     r.settle();
-    let epoch = r.app.catalog_server_epoch("ps-pw-cache");
-    assert_eq!(
-        r.app
-            .position_sync
-            .passwords
-            .get("ps-pw-cache")
-            .map(|(e, _)| *e),
-        Some(epoch)
+    assert!(r.app.confirmation_pending());
+    let _ = r.app.catalog_sign_out();
+    assert!(!r.app.confirmation_pending(), "{}", status(&r));
+    assert!(
+        r.any("Sync settings changed. Nothing moved."),
+        "{:?}",
+        r.texts()
     );
+    assert_eq!(r.cursor(), CharPos(0));
+}
+
+#[test]
+fn a_consent_answered_after_a_change_saves_nothing_and_says_so() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-consent-late", &s, |c| c.sync_plain_http_allowed = false);
+    r.open_text();
+    r.settle();
+    r.sync_now();
+    assert!(r.app.confirmation_pending(), "{}", status(&r));
+    // The question is from an older epoch: put it back after the move,
+    // as a key press racing the change would find it.
+    let q = r.app.position_sync.question.clone();
     r.app
-        .catalog_password_refused("ps-pw-cache", Endpoint::Sync);
-    assert!(!r.app.position_sync.passwords.contains_key("ps-pw-cache"));
+        .catalog_password_refused("ps-consent-late", Endpoint::Sync);
+    r.app.position_sync.question = q;
+    r.answer(Confirm::Yes);
+    assert!(!r.app.settings.catalogs.servers["ps-consent-late"].sync_plain_http_allowed);
+    assert!(
+        r.any("Sync settings changed. Nothing saved."),
+        "{:?}",
+        r.texts()
+    );
+}
+
+/// What changed while a send waited in the server's gate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum InGate {
+    Nothing,
+    ReceiveOnly,
+    BookOff,
+    Titles,
+    SignOut,
+    Edit,
+}
+
+/// Runs `path` with a send held in the server's gate behind a fetch the
+/// stand-in holds, makes `change`, frees the gate, and gives the places
+/// the stand-ins received after the change.
+fn left_in_gate(path: Path, change: InGate) -> usize {
+    let hold = Arc::new(Mutex::new(false));
+    let flag = Arc::clone(&hold);
+    let arrived = Arc::new(Mutex::new(0usize));
+    let count = Arc::clone(&arrived);
+    let s = StandIn::start(move |seen| {
+        if seen.method == "PUT" {
+            return (200, format!(r#"{{"timestamp":{}}}"#, now()));
+        }
+        *count.lock().unwrap() += 1;
+        while *flag.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (404, String::new())
+    });
+    let elsewhere = server_with(|_| (404, String::new()));
+    let id = format!("ps-gate-{path:?}-{change:?}").to_lowercase();
+    let mut r = Rig::new(&id, &s, |_| {});
+    r.open_text();
+    r.settle();
+    let t0 = Instant::now();
+    let secs = |n: u64| t0 + Duration::from_secs(n);
+    if matches!(path, Path::Gap) {
+        r.set_cursor(30);
+        r.pause_send(secs(60));
+        r.set_cursor(50);
+        r.pause_send(secs(65));
+    }
+    // A fetch takes the gate and is held at the server.
+    *hold.lock().unwrap() = true;
+    let gets = *arrived.lock().unwrap();
+    r.app.position_sync_opened();
+    let wait = Instant::now();
+    while *arrived.lock().unwrap() == gets {
+        assert!(wait.elapsed() < Duration::from_secs(20), "no fetch");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let before = s.puts().len();
+    r.set_cursor(80);
+    match path {
+        Path::Pause => {
+            r.app.playback = Playback::Reading;
+            r.app.tick(secs(70));
+            r.app.playback = Playback::Paused { resume_at: None };
+            r.app.tick(secs(70));
+        }
+        Path::Timer => {
+            r.app.playback = Playback::Reading;
+            r.app.tick(secs(70));
+            r.app.tick(secs(70 + 5 * 60 + 1));
+        }
+        _ => {
+            r.app.tick(secs(100));
+        }
+    }
+    let sends = r
+        .app
+        .position_sync
+        .jobs
+        .iter()
+        .filter(|j| j.kind != super::JobKind::Fetch)
+        .count();
+    assert_eq!(sends, 1, "{path:?} {change:?}: a send waits in the gate");
+    match change {
+        InGate::Nothing => {}
+        InGate::ReceiveOnly => apply(&mut r, &id, Change::ReceiveOnly, &elsewhere),
+        InGate::BookOff => apply(&mut r, &id, Change::BookOff, &elsewhere),
+        InGate::SignOut => apply(&mut r, &id, Change::SignOut, &elsewhere),
+        InGate::Edit => apply(&mut r, &id, Change::Edit, &elsewhere),
+        InGate::Titles => {
+            let id = id.clone();
+            let _ = r.app.update_settings(|st| {
+                if let Some(c) = st.catalogs.servers.get_mut(&id) {
+                    c.sync_send_titles = true;
+                }
+            });
+        }
+    }
+    *hold.lock().unwrap() = false;
+    r.app.playback = Playback::Paused { resume_at: None };
+    r.settle_at(secs(500));
+    s.puts().len() - before + elsewhere.puts().len()
+}
+
+#[test]
+fn a_send_waiting_in_the_gate_stops_when_sending_is_no_longer_allowed() {
+    let mut wrong = Vec::new();
+    for path in [Path::Pause, Path::Timer, Path::Gap] {
+        for change in [
+            InGate::Nothing,
+            InGate::ReceiveOnly,
+            InGate::BookOff,
+            InGate::Titles,
+            InGate::SignOut,
+            InGate::Edit,
+        ] {
+            let n = left_in_gate(path, change);
+            let ok = if change == InGate::Nothing {
+                n > 0
+            } else {
+                n == 0
+            };
+            if !ok {
+                wrong.push(format!("{path:?}, {change:?} while in the gate: {n} left"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
