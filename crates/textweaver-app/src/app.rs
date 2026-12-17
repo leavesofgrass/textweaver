@@ -369,6 +369,10 @@ pub(crate) enum ListKind {
     /// (crate::catalog_servers).
     #[cfg(feature = "catalogs")]
     CatalogServers(crate::catalog_servers::ServerList),
+    /// Position sync for this book: its servers, none, or as other books
+    /// (crate::position_sync).
+    #[cfg(feature = "catalogs")]
+    PositionSync(Vec<crate::position_sync::Pick>),
 }
 
 /// The application: the only owner of mutable state.
@@ -677,6 +681,10 @@ pub struct App {
     /// request under way (crate::catalog_browse).
     #[cfg(feature = "catalogs")]
     pub(crate) catalog_browse: crate::catalog_browse::Browser,
+    /// Reading position sync: requests, the question, places waiting
+    /// (crate::position_sync).
+    #[cfg(feature = "catalogs")]
+    pub(crate) position_sync: crate::position_sync::PositionSync,
     /// Relations between notes: the filter and the library's notes
     /// (crate::relations, B1-g1).
     pub(crate) relations: crate::relations::RelationsState,
@@ -854,6 +862,8 @@ impl App {
             updates: crate::updates::UpdatesState::default(),
             #[cfg(feature = "catalogs")]
             catalog_browse: crate::catalog_browse::Browser::default(),
+            #[cfg(feature = "catalogs")]
+            position_sync: crate::position_sync::PositionSync::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
         };
@@ -902,7 +912,7 @@ impl App {
     pub fn confirmation_pending(&self) -> bool {
         #[cfg(feature = "catalogs")]
         {
-            if self.catalog_browse.question.is_some() {
+            if self.catalog_browse.question.is_some() || self.position_sync.question.is_some() {
                 return true;
             }
         }
@@ -948,8 +958,9 @@ impl App {
         use crate::disk::DiskQuestion;
         #[cfg(feature = "catalogs")]
         {
-            // A catalog's question destroys nothing.
-            if self.catalog_browse.question.is_some() {
+            // A catalog's question destroys nothing, nor does position
+            // sync's.
+            if self.catalog_browse.question.is_some() || self.position_sync.question.is_some() {
                 return None;
             }
         }
@@ -1030,6 +1041,9 @@ impl App {
         {
             if self.catalog_browse.question.is_some() {
                 return self.catalog_confirm(answer);
+            }
+            if self.position_sync.question.is_some() {
+                return self.confirm_position_sync(answer);
             }
         }
         if self.pending_disk.is_some() {
@@ -1469,6 +1483,9 @@ impl App {
         }
         // Its sync id, and with sync on, what other computers have of it.
         self.sync_document_opened(path, Some(rope), details);
+        // Its place on a position sync server, in the background.
+        #[cfg(feature = "catalogs")]
+        self.position_sync_opened();
         effects
     }
 
@@ -1505,6 +1522,8 @@ impl App {
             self.flush_library_sync();
             self.stats_flush();
             self.sync_leave_document();
+            #[cfg(feature = "catalogs")]
+            self.position_sync_leave();
         }
         self.stop_speech();
         self.rsvp = None;
@@ -1703,6 +1722,10 @@ impl App {
     pub fn update_settings(&mut self, change: impl FnOnce(&mut Settings)) -> Result<(), AppError> {
         change(&mut self.settings);
         self.settings_dirty = true;
+        // A send waiting in a server's gate stops if sending is no
+        // longer allowed as it was built (crate::position_sync).
+        #[cfg(feature = "catalogs")]
+        self.position_sync_recheck();
         self.save_settings()
     }
 
@@ -1770,6 +1793,8 @@ impl App {
         self.stats_flush();
         self.flush_library_sync();
         self.sync_leave_document();
+        #[cfg(feature = "catalogs")]
+        self.position_sync_shutdown();
         self.stop_speech();
         self.close_preview();
         self.cw_practice_shutdown();
@@ -2058,6 +2083,7 @@ impl App {
         #[cfg(feature = "catalogs")]
         {
             effects.extend(self.catalog_tick(now));
+            effects.extend(self.position_sync_tick(now));
         }
         effects.extend(self.spell_count_tick());
         effects.extend(self.restart_tick());
@@ -2394,6 +2420,8 @@ impl App {
             Some(ListKind::Catalog) => {}
             #[cfg(feature = "catalogs")]
             Some(ListKind::CatalogServers(l)) => return self.choose_catalog_servers(l, n),
+            #[cfg(feature = "catalogs")]
+            Some(ListKind::PositionSync(l)) => return self.choose_position_sync(&l, n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]

@@ -238,6 +238,8 @@ pub mod panels;
 pub mod path_complete;
 pub mod path_prompt;
 mod playback;
+#[cfg(feature = "catalogs")]
+mod position_sync;
 #[cfg(feature = "publish")]
 pub mod preview_server;
 #[cfg(not(feature = "publish"))]

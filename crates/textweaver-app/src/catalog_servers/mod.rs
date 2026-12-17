@@ -812,6 +812,9 @@ impl App {
             .epochs
             .entry(id.to_owned())
             .or_insert(0) += 1;
+        // Position sync's requests, waiting sends and questions made at
+        // the old number go, unsent and unasked.
+        self.position_sync_epoch_moved(id);
     }
 
     /// Saves what `client`, of server `id`'s `end`, learned: Digest used
@@ -919,6 +922,8 @@ impl App {
         // saved place. A question or prompt has the screen: no list to
         // show again.
         let _ = self.catalog_server_forgotten(id);
+        // Position sync: its places waiting and the books' choices of it.
+        self.position_sync_forget_server(id);
     }
 
     // ----- Asking for a password -------------------------------------------
