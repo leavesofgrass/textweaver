@@ -143,7 +143,20 @@ fn position_sync_for_this_book_is_a_list_of_words_with_the_focus() {
             },
         );
     });
-    let book = dir.path().join("notes.txt");
+    // A book downloaded from the shelf: only such a book keeps a choice
+    // of its own, in its download record.
+    let folder = app
+        .settings()
+        .catalogs
+        .server_folder_in(app.paths().expect("paths"), "shelf")
+        .expect("the shelf's folder");
+    std::fs::create_dir_all(folder.join(".textweaver")).unwrap();
+    std::fs::write(
+        folder.join(".textweaver").join("catalog-record.json"),
+        r#"{"version":1,"books":{"notes.txt":{"server":"shelf","entry":"urn:example:notes","link":"https://example.org/get/notes.txt","title":"Notes"}}}"#,
+    )
+    .unwrap();
+    let book = folder.join("notes.txt");
     std::fs::write(&book, "Words to read.").unwrap();
     let _ = app.open(&book).unwrap();
     let p = Palette::galaxy();

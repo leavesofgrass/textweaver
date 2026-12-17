@@ -271,6 +271,11 @@ catalog-new-books =
        *[other] { $count } new books
     } in { $server }.
 catalog-new-books-none = No new books in { $server }.
+catalog-newer-copies =
+    { $count ->
+        [one] 1 newer copy
+       *[other] { $count } newer copies
+    } in { $server }. Download from its row.
 catalog-shelves-changed =
     { $count ->
         [one] 1 shelf
@@ -342,6 +347,8 @@ position-sync-pending =
     } to be sent.
 position-sync-book-set = { $title } syncs with { $server }.
 position-sync-book-none = { $title } syncs with no server.
+position-sync-book-sample = No sync for a sample. Download the whole book to sync it.
+position-sync-book-not-kept = Choice not kept: the download record of { $title } could not be written.
 position-sync-not-matched = Book not on { $server } by its content. Try matching by file name in Edit a server.
 position-sync-receive-only = Sending is off for { $server }: it only receives.
 position-sync-ahead-page-ask = Go to page { $page }, as on { $device }? y or n

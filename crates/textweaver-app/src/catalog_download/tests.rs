@@ -1586,6 +1586,164 @@ fn a_records_sync_choice_is_checked_when_read() {
     }
 }
 
+/// The newer copy keeps the book's own sync choice: off, or a book pinned
+/// to another saved server.
+#[test]
+fn a_newer_copy_keeps_the_books_own_sync_choice() {
+    for choice in ["off", "lib2"] {
+        let s = one_book("Moby-Dick", "text/plain", None, |req| {
+            file(req, "text/plain", &text_body(3000), None)
+        });
+        let mut lib = server("Example Library", &s.url("/opds"));
+        // A sync address on the same stand-in: nothing may ask it.
+        lib.sync = s.url("/sync");
+        lib.sync_username = "reader".into();
+        lib.sync_plain_http_allowed = true;
+        let (mut app, dir) = app_with(&[
+            ("lib", lib),
+            // On this computer only: nothing here fetches it.
+            ("lib2", server("Second shelf", "http://127.0.0.1:9/opds")),
+        ]);
+        open_book(&mut app, "Example Library", "Moby-Dick");
+        enter_on(&mut app, "Download for later");
+        settle(&mut app);
+        let folder = folder_of(&dir, "lib");
+        let old = folder.join("melville-moby-dick.txt");
+        assert!(app.catalog_set_book_sync(&old, choice), "{choice}");
+        record::update(&folder, |r| {
+            r.books.get_mut("melville-moby-dick.txt").unwrap().updated =
+                Some("2026-11-01T00:00:00Z".into());
+        })
+        .unwrap();
+        open_book(&mut app, "Example Library", "Newer copy. Moby-Dick");
+        enter_on(&mut app, "Download the newer copy");
+        settle(&mut app);
+        let r = record::load(&folder);
+        assert_eq!(r.books.len(), 2, "{choice}");
+        assert!(
+            r.books.values().all(|b| b.sync == choice),
+            "{choice}: {:?}",
+            r.books
+        );
+        // The newer copy opens with the same choice.
+        until(&mut app, |a| {
+            a.session
+                .as_ref()
+                .and_then(|s| s.doc.meta.path.clone())
+                .is_some_and(|p| p != old)
+        });
+        let key = app.session.as_ref().unwrap().key.0.clone();
+        let want = if choice == "off" {
+            crate::position_sync::Choice::Off
+        } else {
+            crate::position_sync::Choice::Server(choice.into())
+        };
+        assert_eq!(app.position_sync_book_choice(&key), Some(want));
+        app.tick(Instant::now());
+        assert!(
+            s.requests().iter().all(|q| !q.path.starts_with("/sync")),
+            "{choice}: {:?}",
+            s.requests()
+                .iter()
+                .map(|q| q.path.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+/// The rows of the level open now that begin with `title` or hold it
+/// after a state word.
+fn rows_for(app: &App, title: &str) -> Vec<String> {
+    items(app)
+        .into_iter()
+        .filter(|t| t.contains(title))
+        .collect()
+}
+
+/// Sets the date kept for the book `file` in `folder`'s record.
+fn record_date(folder: &Path, file: &str, updated: Option<&str>) {
+    record::update(folder, |r| {
+        r.books.get_mut(file).unwrap().updated = updated.map(str::to_owned);
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_newer_copy_is_shown_by_entry_id_and_downloads_beside_the_old() {
+    // Two entries with the same title; only the first was downloaded.
+    let entries = format!(
+        "{}{}",
+        entry(
+            1,
+            "Moby-Dick",
+            "Herman Melville",
+            "/get/1",
+            "text/plain",
+            None
+        ),
+        entry(2, "Moby-Dick", "Ada Example", "/get/2", "text/plain", None)
+    );
+    let s = StandIn::start(move |req| match req.path.as_str() {
+        "/opds" => Some(feed(&entries)),
+        "/get/1" | "/get/2" => Some(file(req, "text/plain", &text_body(3000), None)),
+        _ => None,
+    });
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Moby-Dick, Herman");
+    enter_on(&mut app, "Download for later");
+    settle(&mut app);
+    let folder = folder_of(&dir, "lib");
+    let old = "melville-moby-dick.txt";
+    assert_eq!(books_in(&folder), [old]);
+    std::fs::write(folder.join(old), b"the old copy").unwrap();
+
+    // Kept with an older date than the catalog's: the row says so first,
+    // and only for the entry with the same id.
+    record_date(&folder, old, Some("2026-11-01T00:00:00Z"));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Example Library");
+    let rows = rows_for(&app, "Moby-Dick");
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows[0].starts_with("Newer copy. Moby-Dick"), "{rows:?}");
+    assert!(rows[1].starts_with("Moby-Dick"), "{rows:?}");
+
+    // A date that does not parse, or none, is never newer.
+    for kept in [Some("not a date"), None] {
+        record_date(&folder, old, kept);
+        app.dispatch(Command::Action(ActionId::Catalogs));
+        enter_on(&mut app, "Example Library");
+        let rows = rows_for(&app, "Moby-Dick");
+        assert!(
+            rows[0].starts_with("Downloaded. Moby-Dick"),
+            "{kept:?} {rows:?}"
+        );
+        enter_on(&mut app, "Downloaded. Moby-Dick");
+        assert!(
+            !items(&app).iter().any(|t| t == "Download the newer copy"),
+            "{:?}",
+            items(&app)
+        );
+    }
+
+    // Older again: its actions offer the newer copy first.
+    record_date(&folder, old, Some("2026-11-01T00:00:00Z"));
+    open_book(&mut app, "Example Library", "Newer copy. Moby-Dick");
+    assert_eq!(items(&app)[0], "Download the newer copy");
+    let gets = s.gets().len();
+    enter_on(&mut app, "Download the newer copy");
+    settle(&mut app);
+    assert_eq!(s.gets().len(), gets + 1);
+    // The old file is kept as it was; the new one is beside it.
+    assert_eq!(std::fs::read(folder.join(old)).unwrap(), b"the old copy");
+    let files = books_in(&folder);
+    assert_eq!(files.len(), 2, "{files:?}");
+    // The newest copy matches the catalog: the row says Downloaded.
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Example Library");
+    let rows = rows_for(&app, "Moby-Dick");
+    assert!(rows[0].starts_with("Downloaded. Moby-Dick"), "{rows:?}");
+}
+
 /// The downloads folder setting refuses a drive or share alone, in words.
 #[test]
 fn a_whole_drive_is_never_the_downloads_folder() {

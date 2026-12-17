@@ -181,6 +181,7 @@ catalog-more-loading
 catalog-name-taken
 catalog-new-books
 catalog-new-books-none
+catalog-newer-copies
 catalog-no-address
 catalog-no-reload
 catalog-no-server
@@ -433,6 +434,7 @@ name-catalog-details
 name-catalog-details-title
 name-catalog-download-clear
 name-catalog-download-later
+name-catalog-download-newer
 name-catalog-download-read
 name-catalog-download-row-asking
 name-catalog-download-row-choose-again
@@ -543,6 +545,8 @@ position-sync-behind-ask
 position-sync-behind-page-ask
 position-sync-behind-percent-ask
 position-sync-book-none
+position-sync-book-not-kept
+position-sync-book-sample
 position-sync-book-set
 position-sync-changed-not-moved
 position-sync-changed-not-saved

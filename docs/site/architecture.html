@@ -332,7 +332,9 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-text"
    ],
    "description": "textweaver maintenance tasks: keyboard.md generation, star parity report, engine hosts, benchmarks, release packages",
-   "dev_deps": [],
+   "dev_deps": [
+    "textweaver-components"
+   ],
    "job": "Maintenance tasks run with cargo xtask: keyboard.md, benchmarks and the soak test, engine hosts, release packages and the AppImage, the dependency check, licence notices, and the star parity report.",
    "layer": "tools",
    "name": "xtask",
@@ -374,7 +376,9 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-theme"
    ],
    "description": "textweaver terminal UI: self-voicing ratatui frontend (a library; the program is `tw`, in textweaver-cli)",
-   "dev_deps": [],
+   "dev_deps": [
+    "textweaver-components"
+   ],
    "job": "The textweaver terminal frontend: a self-voicing ratatui reader.",
    "layer": "frontends",
    "name": "textweaver-tui",
@@ -430,6 +434,7 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
    ],
    "description": "tw: textweaver's terminal program, the terminal reader and the command line (extract, search, speak, convert, export audio, cite, library, vault, dictate, settings, JSON-RPC), as a library that the textweaver program runs, with a terminal-only binary for development",
    "dev_deps": [
+    "textweaver-components",
     "textweaver-enginehost",
     "textweaver-espeak"
    ],
@@ -464,7 +469,9 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-theme"
    ],
    "description": "textweaver, the one program: the app, its all-Rust GUI on Masonry (Xilem's widget layer), Vello, Parley, AccessKit, and winit (ADR-0027), with the terminal program behind --tw",
-   "dev_deps": [],
+   "dev_deps": [
+    "textweaver-components"
+   ],
    "job": "Builds textweaver, the one program: the all-Rust app on Masonry, Vello, Parley, AccessKit, and winit, with its own screen-reader document view, and the terminal program with --tw.",
    "layer": "frontends",
    "name": "textweaver-xilem",
@@ -1906,7 +1913,9 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
     "textweaver-core"
    ],
    "description": "textweaver's optional components: files pinned by size and SHA-256, one downloader (a .part file, the hash, then a rename), install from a zip or a folder, and a mirror's manifest",
-   "dev_deps": [],
+   "dev_deps": [
+    "textweaver-components"
+   ],
    "job": "Optional components: the models, fonts, and voices textweaver can use but does not ship, and the one way they are fetched, checked, and installed (Wave 8, W8a-d).",
    "layer": "foundation",
    "name": "textweaver-components",

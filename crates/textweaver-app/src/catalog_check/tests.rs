@@ -1441,3 +1441,86 @@ fn turning_the_check_on_asks_once_before_anything_is_sent() {
     assert!(rig.app.settings.catalogs.servers["kept-shelf"].check_new);
     assert!(rig.app.catalog_check_consented("kept-shelf"));
 }
+
+/// Puts book `n`, downloaded from server `id` with the date `updated`
+/// (and the title `title`), in its downloads folder and record.
+fn downloaded(rig: &Rig, id: &str, n: usize, title: &str, updated: &str) {
+    let folder = rig
+        .app
+        .settings
+        .catalogs
+        .server_folder_in(&Paths::under(rig.tmp.path()), id)
+        .unwrap();
+    let own = folder.join(crate::catalog_download::OWN_DIR);
+    std::fs::create_dir_all(&own).unwrap();
+    let file = format!("book-{n}.epub");
+    std::fs::write(folder.join(&file), b"kept").unwrap();
+    let path = own.join("catalog-record.json");
+    let mut record: serde_json::Value = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_else(|| serde_json::json!({ "version": 1, "books": {} }));
+    record["books"][file] = serde_json::json!({
+        "server": id,
+        "entry": format!("urn:example:book{n}"),
+        "link": format!("https://example.org/get/{n}.epub"),
+        "title": title,
+        "updated": updated,
+    });
+    std::fs::write(&path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+}
+
+#[test]
+fn a_newer_copy_of_a_downloaded_book_is_said_and_nothing_more_is_fetched() {
+    let s = StandIn::start(Shelf {
+        books: vec![1, 2, 3, 4],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("home", checked("Home shelf", &s.url("/opds")))]);
+    // The catalog dates every book 2026-12-01. Book 1 was downloaded at an
+    // older date; book 2 at the same date; book 3's date does not parse;
+    // book 9, not in the catalog, carries book 4's title.
+    downloaded(&rig, "home", 1, "Book 1", "2026-11-01T00:00:00Z");
+    downloaded(&rig, "home", 2, "Book 2", "2026-12-01T00:00:00Z");
+    downloaded(&rig, "home", 3, "Book 3", "not a date");
+    downloaded(&rig, "home", 9, "Book 4", "2026-01-01T00:00:00Z");
+    rig.run();
+    // The first check only takes note, of book 1's newer copy too.
+    assert!(!rig.any("newer cop"), "{}", rig.all());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(!rig.any("newer cop"), "said once only: {}", rig.all());
+    // Book 2's kept copy is now older: one newer copy, said once.
+    downloaded(&rig, "home", 2, "Book 2", "2026-11-15T00:00:00Z");
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(rig.any("1 newer copy in Home shelf."), "{}", rig.all());
+    assert!(!rig.any("No new books"), "{}", rig.all());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(!rig.any("newer cop"), "said once only: {}", rig.all());
+    // One request each check, for the first page: no book fetched.
+    assert_eq!(s.paths(), ["/opds", "/opds", "/opds", "/opds"]);
+    let folder = rig
+        .app
+        .settings
+        .catalogs
+        .server_folder_in(&Paths::under(rig.tmp.path()), "home")
+        .unwrap();
+    let mut files: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            ".textweaver",
+            "book-1.epub",
+            "book-2.epub",
+            "book-3.epub",
+            "book-9.epub"
+        ]
+    );
+}

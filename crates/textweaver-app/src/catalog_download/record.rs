@@ -326,8 +326,15 @@ impl Record {
         };
         let then = book.updated.as_deref().and_then(date_seconds);
         let now = updated.and_then(date_seconds);
+        // A date more than a day ahead of this computer's clock is not
+        // believed: it never marks a newer copy.
+        let limit = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_secs()).ok())
+            .map_or(i64::MAX, |s| s.saturating_add(86_400));
         match (then, now) {
-            (Some(t), Some(n)) if n > t => Known::Older,
+            (Some(t), Some(n)) if n > t && n <= limit => Known::Older,
             _ => Known::Here,
         }
     }
@@ -394,6 +401,11 @@ mod tests {
         );
         assert_eq!(
             back.known(dir.path(), "lib", "urn:1", Some("2025-12-01T00:00:00Z")),
+            Known::Here
+        );
+        // A date far ahead of the clock is not believed.
+        assert_eq!(
+            back.known(dir.path(), "lib", "urn:1", Some("2999-01-01T00:00:00Z")),
             Known::Here
         );
         assert_eq!(back.known(dir.path(), "other", "urn:1", None), Known::No);

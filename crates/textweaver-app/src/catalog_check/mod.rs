@@ -782,6 +782,23 @@ impl App {
         }
         rec.take(link, keys, shelves);
         rec.checked = now;
+        // Books downloaded before whose entry on this page is newer
+        // (Part F, quick win 8): by server and entry id, from the download
+        // record; nothing more is fetched or downloaded. Each newer copy
+        // (entry id and date) is said once, keyed as new books are; the
+        // first check only takes note.
+        let now_newer: BTreeSet<String> = page
+            .entries
+            .iter()
+            .filter(|e| {
+                e.kind() == EntryKind::Book
+                    && self.catalog_download_local(id, e) == textweaver_catalog::Local::NewerCopy
+            })
+            .map(record::newer_key)
+            .take(textweaver_catalog::MAX_ROWS)
+            .collect();
+        let newer = now_newer.difference(&rec.newer).count();
+        rec.newer = now_newer;
         let name = self.catalog_server_name(id);
         if first {
             let m = self.msg_args("catalog-check-first", &args!["server" => name]);
@@ -827,7 +844,14 @@ impl App {
             );
             self.catalog_check_say(Said::Routine(m));
         }
-        if n == 0 && changed == 0 && job.asked {
+        if newer > 0 {
+            let m = self.msg_args(
+                "catalog-newer-copies",
+                &args!["count" => newer, "server" => name.as_str()],
+            );
+            self.catalog_check_say(Said::Routine(m));
+        }
+        if n == 0 && changed == 0 && newer == 0 && job.asked {
             let m = self.msg_args("catalog-new-books-none", &args!["server" => name]);
             self.catalog_check_say(Said::Routine(m));
         }

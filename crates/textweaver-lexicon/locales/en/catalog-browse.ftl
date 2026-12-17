@@ -42,6 +42,7 @@ name-catalog-other-formats = Other formats
 name-catalog-details = Details
 name-catalog-web-page = Open the web page
 name-catalog-download-sample = Download the sample
+name-catalog-download-newer = Download the newer copy
 name-catalog-format = { $format }
 name-catalog-format-size = { $format }, { $size } megabytes
 name-catalog-formats-title = Other formats, { $title }

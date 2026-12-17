@@ -2,8 +2,6 @@
 //! folder, `position-sync.json`, on this computer only (R6: never synced
 //! or exported). It holds:
 //!
-//! - each book's own sync choice, until the download record holds it
-//!   (R10; see [`Kept::choice`]);
 //! - places not yet sent, one per book and server, at most
 //!   [`UNSENT_MAX`], each dropped after [`UNSENT_DAYS`];
 //! - the last offer the reader declined for each book.
@@ -20,6 +18,13 @@
 //! not read, and a place that does not hold a 32-digit document, a
 //! position string within the crate's limit and a percentage from 0 to 1
 //! is dropped.
+//!
+//! A book's own sync choice lives in the download record beside the book
+//! (R10, crate::catalog_download). Only a book whose record cannot hold
+//! it keeps a choice here ([`Kept::own`]): a book with no record keeps
+//! "off", and a book whose record is no longer trusted keeps "off" or
+//! "as other books". Older files held other choices here; only "off" is
+//! read from them.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -33,18 +38,33 @@ use textweaver_catalog::position::MAX_PROGRESS_BYTES;
 /// The file's name in the state folder.
 const FILE: &str = "position-sync.json";
 
-/// The largest file read back: far above 200 places and the choices of a
-/// large library.
+/// The largest file read back: far above 200 places and the declined
+/// offers of a large library.
 pub(crate) const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
-/// A book's own sync choice, made with "Position sync for this book".
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// A book's own sync choice, made with "Position sync for this book" and
+/// kept in the book's download record.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Choice {
     /// Sync with this server, by id.
     Server(String),
     /// No sync for this book.
     Off,
+}
+
+/// The words for [`Own`] in the file.
+const OFF: &str = "off";
+const AS_OTHER_BOOKS: &str = "as_other_books";
+
+/// A book's own choice kept in this file, for a book whose download
+/// record cannot hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Own {
+    /// No sync for this book.
+    Off,
+    /// As other books: only for a book whose record is no longer trusted,
+    /// which would otherwise sync with no server.
+    AsOtherBooks,
 }
 
 /// The last offer the reader declined for a book: the same place from the
@@ -105,9 +125,11 @@ impl Unsent {
 /// Everything in the file.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Kept {
-    /// Each book's own choice, by library key.
+    /// The own choices of books whose download record cannot hold one,
+    /// by library key ([`Kept::own`]). Read as plain values, so a choice
+    /// of an older file that is not understood is ignored, never an error.
     #[serde(default)]
-    pub choices: BTreeMap<String, Choice>,
+    pub choices: BTreeMap<String, serde_json::Value>,
     /// The last offer declined, by library key.
     #[serde(default)]
     pub declined: BTreeMap<String, Declined>,
@@ -117,9 +139,28 @@ pub(crate) struct Kept {
 }
 
 impl Kept {
-    /// Book `book`'s own choice, if it has one.
-    pub fn choice(&self, book: &str) -> Option<&Choice> {
-        self.choices.get(book)
+    /// Book `book`'s own choice kept here, if it is one understood.
+    pub fn own(&self, book: &str) -> Option<Own> {
+        match self.choices.get(book)?.as_str()? {
+            OFF => Some(Own::Off),
+            AS_OTHER_BOOKS => Some(Own::AsOtherBooks),
+            _ => None,
+        }
+    }
+
+    /// Sets book `book`'s own choice kept here; `None` clears it.
+    pub fn set_own(&mut self, book: &str, own: Option<Own>) {
+        match own {
+            Some(Own::Off) => {
+                self.choices.insert(book.to_owned(), OFF.into());
+            }
+            Some(Own::AsOtherBooks) => {
+                self.choices.insert(book.to_owned(), AS_OTHER_BOOKS.into());
+            }
+            None => {
+                self.choices.remove(book);
+            }
+        }
     }
 
     /// Keeps `place`: it replaces the one waiting for the same book and
@@ -140,12 +181,9 @@ impl Kept {
             .retain(|u| u.sound() && now.saturating_sub(u.kept) <= limit);
     }
 
-    /// Drops everything kept for server `id`: its places, and the books'
-    /// choices naming it.
+    /// Drops everything kept for server `id`: its places.
     pub fn forget_server(&mut self, id: &str) {
         self.unsent.retain(|u| u.server != id);
-        self.choices
-            .retain(|_, c| !matches!(c, Choice::Server(s) if s == id));
     }
 }
 
@@ -245,15 +283,30 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_a_server_drops_its_places_and_choices() {
+    fn an_older_files_off_choices_are_read_and_the_rest_ignored() {
+        let k: Kept = serde_json::from_str(
+            r#"{"choices":{"a":{"server":"s"},"b":"off","c":"elsewhere","d":7}}"#,
+        )
+        .unwrap();
+        assert_eq!(k.own("a"), None);
+        assert_eq!(k.own("b"), Some(Own::Off));
+        assert_eq!(k.own("c"), None);
+        assert_eq!(k.own("d"), None);
+        let mut k = k;
+        k.set_own("a", Some(Own::AsOtherBooks));
+        k.set_own("b", None);
+        assert_eq!(k.own("a"), Some(Own::AsOtherBooks));
+        assert_eq!(k.own("b"), None);
+    }
+
+    #[test]
+    fn forgetting_a_server_drops_its_places() {
         let mut k = Kept::default();
         k.keep(place("a", "s", 0));
         k.keep(place("a", "t", 0));
-        k.choices.insert("a".into(), Choice::Server("s".into()));
-        k.choices.insert("b".into(), Choice::Off);
         k.forget_server("s");
         assert_eq!(k.unsent.len(), 1);
-        assert_eq!(k.choices.len(), 1);
+        assert_eq!(k.unsent[0].server, "t");
     }
 
     #[test]

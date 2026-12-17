@@ -167,6 +167,7 @@ mod cards;
 mod catalog_browse;
 #[cfg(feature = "catalogs")]
 mod catalog_check;
+#[cfg(feature = "catalogs")]
 mod catalog_download;
 #[cfg(feature = "catalogs")]
 pub mod catalog_http;
