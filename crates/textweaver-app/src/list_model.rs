@@ -698,6 +698,9 @@ impl App {
             if let Some(effects) = self.catalog_list_key(key) {
                 return effects;
             }
+            if let Some(effects) = self.catalog_downloads_list_key(key) {
+                return effects;
+            }
         }
         if let Some(effects) = self.queue_list_key(key) {
             return effects;

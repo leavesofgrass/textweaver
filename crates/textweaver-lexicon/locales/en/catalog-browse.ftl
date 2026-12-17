@@ -103,7 +103,6 @@ name-catalog-conformance = EPUB Accessibility { $epub }, WCAG { $wcag } Level { 
 name-catalog-conformance-unknown = a standard textweaver does not know
 
 ## Browsing.
-catalog-download-not-built = Downloading is not built yet; it comes in a later version. Use Open the web page meanwhile.
 catalog-too-long = Too long to show whole: { $title }. Use search.
 catalog-place-gone = Saved place gone: back at { $title }.
 catalog-server-changed = { $server } changed: opened afresh.

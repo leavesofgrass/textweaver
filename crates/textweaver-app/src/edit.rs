@@ -2103,6 +2103,11 @@ impl App {
         if self.is_dirty() {
             return self.leave_edit(None, None, AfterLeave::Quit);
         }
+        // A book still downloading: asked first (crate::catalog_download).
+        #[cfg(feature = "catalogs")]
+        if let Some(effects) = self.catalog_downloads_quit_ask() {
+            return effects;
+        }
         // A save during this session changed the file: rebuild the reading
         // view from it, so the positions saved on the way out match what
         // will be loaded next time (the September 2026 audit, finding D1).

@@ -526,28 +526,29 @@ impl App {
         Ok((Arc::clone(&s.client), s.prefix.clone()))
     }
 
-    /// Whether a book of server `id` is on this computer (R8): lane 4b
-    /// answers from its download record; until then, never.
-    pub(crate) fn catalog_local(&self, _server: &str, _entry: &Entry) -> Local {
-        Local::None
+    /// Whether a book of server `id` is on this computer (R8), from the
+    /// download record beside the books (crate::catalog_download).
+    pub(crate) fn catalog_local(&self, server: &str, entry: &Entry) -> Local {
+        self.catalog_download_local(server, entry)
     }
 
     /// A book's download, chosen from its actions: `link` is the index
     /// of one of [`Entry::downloads`] (or of [`Entry::samples`] when
-    /// `sample`), `None` for the best format; `read` opens it when done.
-    /// Lane 4b replaces this body; for now it says downloading is not
-    /// built yet and the list stays.
+    /// `sample`), `None` for the best format; `read` opens it when done
+    /// (crate::catalog_download). The list stays unless a question or the
+    /// book takes its place.
     pub(crate) fn catalog_download(
         &mut self,
-        _server: &str,
-        _entry: &Entry,
-        _link: Option<usize>,
-        _sample: bool,
-        _read: bool,
+        server: &str,
+        entry: &Entry,
+        link: Option<usize>,
+        sample: bool,
+        read: bool,
     ) -> Vec<Effect> {
-        let m = self.msg("catalog-download-not-built");
-        self.tell(&m);
-        self.catalog_reshow_quiet()
+        match self.catalog_download_chosen(server, entry, link, sample, read) {
+            Some(effects) => effects,
+            None => self.catalog_reshow_quiet(),
+        }
     }
 
     // ---- Commands ----
@@ -925,7 +926,7 @@ impl App {
 
     /// The view shown again as it was, without a word: after a request
     /// starts, a question, or a message that said what happened.
-    fn catalog_reshow_quiet(&mut self) -> Vec<Effect> {
+    pub(crate) fn catalog_reshow_quiet(&mut self) -> Vec<Effect> {
         if self.catalog_browse.view == View::Level
             && !self.catalog_browse.level().is_some_and(|l| l.loaded)
         {
@@ -1526,6 +1527,7 @@ impl App {
     /// in their place.
     pub(crate) fn catalog_server_changed(&mut self, id: &str) -> Vec<Effect> {
         self.catalog_drop_server(id);
+        self.catalog_downloads_server_changed(id);
         let shown = self.catalog_browse.current.as_deref() == Some(id)
             && !matches!(self.catalog_browse.view, View::Servers { .. });
         if self.catalog_browse.current.as_deref() == Some(id) {

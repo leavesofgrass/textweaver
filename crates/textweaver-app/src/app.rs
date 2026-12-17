@@ -369,6 +369,9 @@ pub(crate) enum ListKind {
     /// (crate::catalog_servers).
     #[cfg(feature = "catalogs")]
     CatalogServers(crate::catalog_servers::ServerList),
+    /// Book downloads, each led by its state (crate::catalog_download).
+    #[cfg(feature = "catalogs")]
+    CatalogDownloads,
 }
 
 /// The application: the only owner of mutable state.
@@ -677,6 +680,10 @@ pub struct App {
     /// request under way (crate::catalog_browse).
     #[cfg(feature = "catalogs")]
     pub(crate) catalog_browse: crate::catalog_browse::Browser,
+    /// Book downloads: the queue, the questions, the records read
+    /// (crate::catalog_download).
+    #[cfg(feature = "catalogs")]
+    pub(crate) catalog_downloads: crate::catalog_download::Downloads,
     /// Relations between notes: the filter and the library's notes
     /// (crate::relations, B1-g1).
     pub(crate) relations: crate::relations::RelationsState,
@@ -854,6 +861,8 @@ impl App {
             updates: crate::updates::UpdatesState::default(),
             #[cfg(feature = "catalogs")]
             catalog_browse: crate::catalog_browse::Browser::default(),
+            #[cfg(feature = "catalogs")]
+            catalog_downloads: crate::catalog_download::Downloads::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
         };
@@ -902,7 +911,7 @@ impl App {
     pub fn confirmation_pending(&self) -> bool {
         #[cfg(feature = "catalogs")]
         {
-            if self.catalog_browse.question.is_some() {
+            if self.catalog_browse.question.is_some() || self.catalog_download_question_open() {
                 return true;
             }
         }
@@ -948,8 +957,8 @@ impl App {
         use crate::disk::DiskQuestion;
         #[cfg(feature = "catalogs")]
         {
-            // A catalog's question destroys nothing.
-            if self.catalog_browse.question.is_some() {
+            // A catalog's question destroys nothing, nor a download's.
+            if self.catalog_browse.question.is_some() || self.catalog_download_question_open() {
                 return None;
             }
         }
@@ -1030,6 +1039,9 @@ impl App {
         {
             if self.catalog_browse.question.is_some() {
                 return self.catalog_confirm(answer);
+            }
+            if self.catalog_download_question_open() {
+                return self.catalog_download_confirm(answer);
             }
         }
         if self.pending_disk.is_some() {
@@ -2058,6 +2070,7 @@ impl App {
         #[cfg(feature = "catalogs")]
         {
             effects.extend(self.catalog_tick(now));
+            effects.extend(self.catalog_downloads_tick(now));
         }
         effects.extend(self.spell_count_tick());
         effects.extend(self.restart_tick());
@@ -2394,6 +2407,8 @@ impl App {
             Some(ListKind::Catalog) => {}
             #[cfg(feature = "catalogs")]
             Some(ListKind::CatalogServers(l)) => return self.choose_catalog_servers(l, n),
+            #[cfg(feature = "catalogs")]
+            Some(ListKind::CatalogDownloads) => return self.catalog_downloads_choose(n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]

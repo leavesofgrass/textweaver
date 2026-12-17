@@ -490,8 +490,10 @@ fn a_book_offers_its_actions_formats_and_details() {
     assert!(facts.iter().all(|f| !f.contains("/opds")), "{facts:?}");
     key(&mut app, ListKey::Backspace);
     enter_on(&mut app, "Download and read");
-    let not_built = app.msg("catalog-download-not-built");
-    assert!(app.status_text().contains(&not_built));
+    // This test app has no data folder, so no book can be saved
+    // (crate::catalog_download).
+    let no_folder = app.msg("catalog-download-no-folder");
+    assert!(app.status_text().contains(&no_folder));
     // Nothing was fetched for the book.
     assert_eq!(s.paths(), ["/opds"]);
 }
