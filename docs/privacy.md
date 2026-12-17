@@ -55,6 +55,7 @@ A catalog server or a position sync server is one that you added. textweaver tal
 - **Check for new books now** does the same at your press, for every saved catalog, including those whose quiet check is off.
 - **Your answers stay with you.** The answers to the plain HTTP and own-network questions are not carried by an export, an import or a server file.
 - **Only the neutral User-Agent** described above is sent, and a device name you can change, which is never the computer's own name.
+- **From the command line,** `tw catalog` and `tw position` make only the requests you ask for: no quiet check runs, and opening a book sends nothing. Each question the app would ask is answered yes only by the flag made for that question and that address, and otherwise the command stops, sends nothing and changes nothing. A password is never an argument and never read from the environment: it is typed at a hidden prompt or given as a line on standard input. An address that holds a key goes on standard input too, so it stays out of the process list and the shell's history. `tw catalog forget` removes the server's passwords and keys, its saved place, the new-book record, places waiting to be sent, waiting downloads and the books' sync choices. A command run by a schedule counts as your press, so it may read a remembered password from the credential store. See [The command line](command-line.md#catalogs-and-position-sync).
 
 See [Book catalogs](catalogs.md) and [Position sync](position-sync.md).
 

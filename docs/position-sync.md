@@ -85,6 +85,10 @@ The settings are in [Settings](settings.md#catalogs): the direction, the match, 
 - Making an account on a sync server. Make it on the server.
 - The extras of the owner's own sync server.
 
+## From the command line
+
+`tw position status`, `pull` and `push` do from a script what Sync my place now does for one book, with the same server, direction and answers. They fetch and send nothing by themselves when a book is opened. `push` fetches first, and stops before it goes over another device's place further on unless you say so. The commands, their flags and their exit statuses are in [The command line](command-line.md#catalogs-and-position-sync).
+
 ## If something goes wrong
 
 - **A place does not move you.** Check the direction, the match setting, and whether the book is the same file on both devices.

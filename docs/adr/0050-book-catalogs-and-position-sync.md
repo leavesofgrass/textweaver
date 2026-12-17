@@ -45,7 +45,7 @@ Every command is in Tools, Catalogs and the command palette, with no shortcut ke
 - A reader can use a home server with no encryption, but only after being told, and the answer stays with that address.
 - The chapter numbering of a place has not been checked against a real KOReader device. Until it is, a place from KOReader may land on a neighboring chapter. The owner's test is the gate.
 - The tests of this feature reach no outside network (they use stand-in servers on this computer) and no real credential store.
-- A command line counterpart is intended to follow the same rules. It is not described here.
+- The command line follows the same rules, through the same code as the app. A question is answered yes only by a flag made for that question and that address, and otherwise the command stops and sends nothing. A password is never an argument. An address that holds a key is given on standard input. The commands are described in [The command line](../command-line.md#catalogs-and-position-sync).
 - If the owner rejects the quiet check, it can be removed without changing the rest: it is one switch for each server.
 
 ## Fallbacks

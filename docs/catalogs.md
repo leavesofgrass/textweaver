@@ -178,6 +178,10 @@ For a folder of books on a home server with a sign-in over plain HTTP (an addres
 
 The catalog settings are in [Settings](settings.md#catalogs) and in the [settings reference](settings-reference.md#catalogs). The servers, the downloads folder, the device name and identity and the server for other books stay on this computer; the formats, the largest download and the check hours sync between computers.
 
+## From the command line
+
+`tw catalog` does from a script what this page describes: it lists, adds and forgets servers, browses, searches, downloads, checks for new books and tests a server. It uses the same saved servers and answers, asks a question only through a flag made for it, and never puts a password or an address with a key in the argument list. The commands, their flags and their exit statuses are in [The command line](command-line.md#catalogs-and-position-sync).
+
 ## If something goes wrong
 
 - **A server does not open.** Say status or the message on the status line names the reason. Check the address, and whether a plain HTTP or own-network question was answered No.
