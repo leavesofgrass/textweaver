@@ -1,0 +1,19 @@
+Accessibility tree in the textweaver app: a book's details in a catalog. One node per line.
+Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+- Dialog "Details, Moby-Dick" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Details, Moby-Dick" [focused, active item "Title: Moby-Dick"]
+      - ListBoxOption "Title: Moby-Dick" [selected]
+      - ListBoxOption "Author: Herman Melville"
+      - ListBoxOption "Formats: EPUB, 1.2 megabytes"
+      - ListBoxOption "Language: en"
+      - ListBoxOption "Protection: None stated."
+      - ListBoxOption "Accessibility: No information is available."
+      - ListBoxOption "Catalog: Home shelf, 127.0.0.1"
+    - GenericContainer
+      - Label [hidden]
+      - Button "Close"
+        - Label [hidden]
+        - Label [hidden]
