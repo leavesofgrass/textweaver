@@ -529,54 +529,54 @@ impl CatalogServer {
         self.sync_basic = false;
         self.ca_file.clear();
         self.sync_send_titles = false;
+        // Sends the catalog's password to the sync address.
+        self.sync_same_login = false;
         self.catalog_origin.clear();
         self.sync_origin.clear();
     }
 
-    /// Takes this computer's own values from `kept` (its entry for the
-    /// same id), so an imported settings file changes none of them: every
-    /// consent, the two origin fingerprints, whether each address is
-    /// secret, and where its key sits (a secret address itself is never in
-    /// a file). A server `kept` lacks gets no consent, no fingerprint, no
-    /// secret address and no key place. `digest_used` is kept when either
-    /// says so.
+    /// What an imported settings file may set for a server, as an
+    /// allow-list (R3): the name, the two addresses (not a secret one,
+    /// which is the credential store's), "search all", the wait between
+    /// requests and how sync matches a book, and, for a server this
+    /// computer does not have, the two user names. Everything else is this
+    /// computer's own and is taken from `kept`, its entry for the same id:
+    /// every consent (home network and plain HTTP for each address, the
+    /// quiet check, the certificate file, sending titles, sending as Basic,
+    /// and "same sign-in", which sends the catalog's password to the sync
+    /// address), the user names of a saved server, "remember the
+    /// password", the fingerprints, the secret flags and key places, the
+    /// folder, "prefer JSON", which way sync goes, and any key this version
+    /// does not know.
     ///
-    /// An import may still change an address: the fingerprint kept then
-    /// no longer matches it, and the app turns that address's consents off
-    /// and holds its saved password back until the reader answers.
+    /// A server `kept` lacks starts from the defaults with every consent
+    /// off and "same sign-in" off. `digest_used` is kept when either says
+    /// so (it only refuses more). An import may still move an address: the
+    /// fingerprint kept then no longer matches it, and the app turns that
+    /// address's consents off and holds its saved password back until the
+    /// reader answers.
     pub fn take_consents_from(&mut self, kept: Option<&CatalogServer>) {
-        let Some(k) = kept else {
-            self.clear_consents();
-            self.address_is_secret = false;
-            self.sync_address_is_secret = false;
-            self.key_segment = 0;
-            self.sync_key_segment = 0;
-            return;
-        };
-        self.check_new = k.check_new;
-        self.plain_http_allowed = k.plain_http_allowed;
-        self.sync_plain_http_allowed = k.sync_plain_http_allowed;
-        self.home = k.home;
-        self.sync_home = k.sync_home;
-        self.sync_basic = k.sync_basic;
-        self.ca_file.clone_from(&k.ca_file);
-        self.sync_send_titles = k.sync_send_titles;
-        self.digest_used |= k.digest_used;
-        self.sync_digest_used |= k.sync_digest_used;
-        self.catalog_origin.clone_from(&k.catalog_origin);
-        self.sync_origin.clone_from(&k.sync_origin);
-        self.address_is_secret = k.address_is_secret;
-        self.sync_address_is_secret = k.sync_address_is_secret;
-        self.key_segment = k.key_segment;
-        self.sync_key_segment = k.sync_key_segment;
-        // A secret address stays the one in the credential store: a file
-        // cannot put another beside it.
-        if k.address_is_secret {
-            self.catalog.clone_from(&k.catalog);
+        let file = std::mem::take(self);
+        match kept {
+            Some(k) => *self = k.clone(),
+            None => {
+                self.clear_consents();
+                self.username = file.username;
+                self.sync_username = file.sync_username;
+            }
         }
-        if k.sync_address_is_secret {
-            self.sync.clone_from(&k.sync);
+        self.name = file.name;
+        if !self.address_is_secret {
+            self.catalog = file.catalog;
         }
+        if !self.sync_address_is_secret {
+            self.sync = file.sync;
+        }
+        self.search_all = file.search_all;
+        self.gap_ms = file.gap_ms;
+        self.sync_match = file.sync_match;
+        self.digest_used |= file.digest_used;
+        self.sync_digest_used |= file.sync_digest_used;
     }
 
     /// For a catalog address that no longer matches its fingerprint: every
@@ -607,6 +607,15 @@ impl CatalogServer {
         self.sync_digest_used = true;
         self.sync_address_is_secret = false;
         self.sync_key_segment = 0;
+        // "Same sign-in" sends the catalog's password to the sync address:
+        // a consent like the others. Sync keeps the user name and asks for
+        // a password of its own.
+        if self.sync_same_login {
+            self.sync_same_login = false;
+            if self.sync_username.is_empty() {
+                self.sync_username.clone_from(&self.username);
+            }
+        }
     }
 
     /// Forgets what was learned about the catalog address, for a new one:
@@ -1675,6 +1684,7 @@ sync_key_segment = 99
         h.sync_send_titles = true;
         h.catalog_origin = "print-of-books".into();
         h.sync_origin = "print-of-sync".into();
+        h.sync_same_login = false;
         h.sync.clear();
         h.sync_address_is_secret = true;
         h.sync_key_segment = 3;
@@ -1686,12 +1696,15 @@ sync_key_segment = 99
     /// adds a new server claiming a secret address.
     const MOVED: &str = r#"{"settings": {"catalogs": {"servers": {
         "home-shelf": {"name": "Home shelf", "catalog": "http://shelf.example.org/opds",
-            "username": "reader", "sync": "http://shelf.example.org/kosync",
+            "username": "visitor-name", "sync": "http://shelf.example.org/kosync",
+            "sync_same_login": true, "sync_username": "other", "remember_password": false,
+            "sync_direction": "send_only", "gap_ms": 900,
             "sync_address_is_secret": false, "sync_key_segment": 1,
             "home": true, "plain_http_allowed": true,
             "catalog_origin": "print-of-shelf", "sync_origin": "print-of-shelf"},
         "visitor": {"catalog": "", "address_is_secret": true, "key_segment": 2,
-            "home": true, "catalog_origin": "print-of-visitor"}
+            "home": true, "catalog_origin": "print-of-visitor", "username": "guest",
+            "sync_same_login": true}
     }}}}"#;
 
     fn check_moved(plan_settings: &Settings, mode: &str) {
@@ -1711,9 +1724,23 @@ sync_key_segment = 99
             h.home && h.plain_http_allowed && h.sync_send_titles,
             "{mode}"
         );
+        // Which password goes where is this computer's: never the file's.
+        assert!(!h.sync_same_login, "{mode}: same sign-in is a consent");
+        assert_eq!(h.username, "reader", "{mode}");
+        assert!(h.sync_username.is_empty(), "{mode}");
+        assert!(h.remember_password, "{mode}");
+        assert_eq!(
+            h.sync_direction,
+            SyncDirection::ReceiveOnly,
+            "{mode}: this computer's, not the file's send only"
+        );
+        // What a file may set.
+        assert_eq!(h.gap_ms, 900, "{mode}");
         let v = &plan_settings.catalogs.servers["visitor"];
         assert!(!v.address_is_secret && v.key_segment == 0, "{mode}");
         assert!(!v.home && v.catalog_origin.is_empty(), "{mode}");
+        assert_eq!(v.username, "guest", "{mode}");
+        assert!(!v.sync_same_login, "{mode}: never on from a file");
     }
 
     #[test]
@@ -1779,7 +1806,11 @@ sync_key_segment = 99
             s.sync_home && s.sync_send_titles,
             "the other address keeps its own"
         );
+        s.username = "ada".into();
+        s.sync_same_login = true;
         s.sync_origin_lost();
         assert!(!s.sync_home && !s.sync_send_titles && s.sync_digest_used);
+        assert!(!s.sync_same_login, "the catalog's password stays home");
+        assert_eq!(s.sync_username, "ada");
     }
 }
