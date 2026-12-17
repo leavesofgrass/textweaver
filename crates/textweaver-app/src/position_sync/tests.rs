@@ -548,6 +548,18 @@ impl Rig {
             self.app.tick(at);
         }
     }
+
+    /// Reading aloud starts and pauses at `at`: the automatic send.
+    fn pause_send(&mut self, at: Instant) {
+        self.app.playback = Playback::Reading;
+        self.app.tick(at);
+        self.app.playback = Playback::Paused { resume_at: None };
+        self.app.tick(at);
+        self.settle_at(at);
+        self.app.playback = Playback::Idle;
+        self.app.tick(at);
+        self.settle_at(at);
+    }
 }
 
 #[test]
@@ -564,10 +576,15 @@ fn this_computers_own_place_is_nothing_and_two_devices_ask() {
     // Another device: asked.
     assert!(r.app.confirmation_pending());
     r.answer(Confirm::No);
-    // Asked for by the reader, a no sends this place.
+    // Asked for by the reader, it is asked again; a no sends nothing.
     r.sync_now();
     assert!(r.app.confirmation_pending());
     r.answer(Confirm::No);
+    assert!(s.puts().is_empty(), "{:?}", s.puts());
+    // This place goes at its next ordinary occasion.
+    r.set_cursor(30);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert_eq!(s.puts().len(), 1);
     let own = r.app.settings.catalogs.device_id.clone();
     assert_eq!(own.len(), 32, "made once, on the first send");
     *mine.lock().unwrap() = own;
@@ -626,7 +643,7 @@ fn a_server_away_keeps_the_place_says_so_once_and_sends_it_later() {
         }
     });
     let mut r = Rig::new("ps-away", &s, |_| {});
-    r.open_text();
+    let path = r.open_text();
     r.settle();
     assert_eq!(r.count("Home shelf sync cannot be reached."), 1);
     r.set_cursor(100);
@@ -638,12 +655,32 @@ fn a_server_away_keeps_the_place_says_so_once_and_sends_it_later() {
     r.settle();
     assert_eq!(r.unsent(), 1, "kept");
     assert_eq!(r.count("cannot be reached"), 1, "said once");
-    // Back: the next answer from the server sends what waited.
+    // Back: opened again, the server holds nothing for the book, and the
+    // place that waited goes, made anew.
     *up.lock().unwrap() = true;
-    r.sync_now();
+    let before = s.puts().len();
+    r.app.open(&path).unwrap();
     r.settle();
     assert_eq!(r.unsent(), 0);
-    assert!(s.puts().iter().any(|p| p.body.contains("tw:0.5000")));
+    assert_eq!(s.puts().len(), before + 1);
+    assert!(
+        s.puts().last().unwrap().body.contains("tw:0.5000"),
+        "{:?}",
+        s.puts()
+    );
+}
+
+#[test]
+fn a_manual_sync_that_cannot_fetch_sends_nothing() {
+    let s = StandIn::start(|_| (503, String::new()));
+    let mut r = Rig::new("ps-fetch-fails", &s, |_| {});
+    r.open_text();
+    r.settle();
+    r.set_cursor(80);
+    r.sync_now();
+    assert!(s.puts().is_empty(), "{:?}", s.puts());
+    assert!(r.any("Home shelf sync cannot be reached."));
+    assert_eq!(r.unsent(), 0);
 }
 
 #[test]
@@ -652,7 +689,8 @@ fn forgetting_the_server_drops_its_places_and_book_choices() {
     let mut r = Rig::new("ps-forget", &s, |_| {});
     r.open_text();
     r.settle();
-    r.sync_now();
+    r.set_cursor(50);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
     assert_eq!(r.unsent(), 1);
     let book = r.book();
     r.app
@@ -668,7 +706,8 @@ fn a_place_for_a_moved_address_is_never_sent_there() {
     let mut r = Rig::new("ps-moved", &s, |_| {});
     r.open_text();
     r.settle();
-    r.sync_now();
+    r.set_cursor(50);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
     assert_eq!(r.unsent(), 1);
     let other = server_with(|_| (404, String::new()));
     let url = other.url();
@@ -858,4 +897,455 @@ fn a_book_from_a_server_syncs_with_it_before_the_setting() {
     r.settle();
     assert!(s.seen().is_empty());
     assert_eq!(other.gets().len(), 1);
+}
+
+/// A record like [`record`] stored at `time`.
+fn record_at(progress: &str, pct: f64, time: i64) -> String {
+    format!(
+        r#"{{"progress":"{progress}","percentage":{pct},"device":"Kobo","device_id":"kobo-1","timestamp":{time}}}"#
+    )
+}
+
+/// A server that holds nothing for any book, and stores a place unless
+/// `down` is set.
+fn server_down_when(down: &Arc<Mutex<bool>>) -> StandIn {
+    let flag = Arc::clone(down);
+    StandIn::start(move |seen| {
+        if seen.method != "PUT" {
+            (404, String::new())
+        } else if *flag.lock().unwrap() {
+            (503, String::new())
+        } else {
+            (200, format!(r#"{{"timestamp":{}}}"#, now()))
+        }
+    })
+}
+
+/// Each way a place leaves.
+#[derive(Clone, Copy, Debug)]
+enum Path {
+    /// Closing the book.
+    Close,
+    /// A pause in reading aloud.
+    Pause,
+    /// The timer while reading.
+    Timer,
+    /// A send waiting for the 25 seconds.
+    Gap,
+    /// Quitting.
+    Quit,
+    /// A place kept earlier, sent again.
+    Resend,
+    /// "Sync my place now".
+    Manual,
+}
+
+/// What changed before the moment of sending.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Change {
+    /// Nothing: the control, where a place leaves.
+    Nothing,
+    ReceiveOnly,
+    /// Receiving turned off (for offers only).
+    SendOnly,
+    BookOff,
+    SignOut,
+    PasswordHeld,
+    Edit,
+}
+
+fn apply(r: &mut Rig, id: &str, change: Change, elsewhere: &StandIn) {
+    match change {
+        Change::Nothing => {}
+        Change::ReceiveOnly | Change::SendOnly => {
+            let id = id.to_owned();
+            let direction = if change == Change::SendOnly {
+                SyncDirection::SendOnly
+            } else {
+                SyncDirection::ReceiveOnly
+            };
+            let _ = r.app.update_settings(|st| {
+                if let Some(c) = st.catalogs.servers.get_mut(&id) {
+                    c.sync_direction = direction;
+                }
+            });
+        }
+        Change::BookOff => {
+            let book = r.book();
+            r.app
+                .position_sync_set_book_choice(&book, Some(Choice::Off));
+        }
+        Change::SignOut => {
+            let _ = r.app.catalog_sign_out();
+        }
+        Change::PasswordHeld => r.app.catalog_password_refused(id, Endpoint::Sync),
+        Change::Edit => {
+            let (id, url) = (id.to_owned(), elsewhere.url());
+            let _ = r.app.update_settings(|st| {
+                if let Some(c) = st.catalogs.servers.get_mut(&id) {
+                    c.sync = url;
+                }
+            });
+        }
+    }
+}
+
+/// Runs `path` with `change` made after anything was queued and before
+/// the moment of sending; gives the places that left after the change,
+/// or were kept to leave at the next run.
+fn left(path: Path, change: Change) -> usize {
+    let down = Arc::new(Mutex::new(false));
+    let s = server_down_when(&down);
+    let elsewhere = server_with(|_| (404, String::new()));
+    let id = format!("ps-table-{path:?}-{change:?}").to_lowercase();
+    let mut r = Rig::new(&id, &s, |_| {});
+    let file = r.open_text();
+    r.settle();
+    let t0 = Instant::now();
+    let secs = |n: u64| t0 + Duration::from_secs(n);
+    let before;
+    match path {
+        Path::Close => {
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            r.set_cursor(50);
+            let other = r.tmp.path().join("other.txt");
+            std::fs::write(&other, "y".repeat(50)).unwrap();
+            r.app.open(&other).unwrap();
+            r.settle_at(secs(1));
+            r.app.tick(secs(60));
+            r.settle_at(secs(60));
+        }
+        Path::Pause => {
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            r.set_cursor(50);
+            r.pause_send(secs(60));
+        }
+        Path::Timer => {
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            r.set_cursor(50);
+            r.app.playback = Playback::Reading;
+            r.app.tick(secs(60));
+            r.app.tick(secs(60 + 5 * 60 + 1));
+            r.settle_at(secs(60 + 5 * 60 + 1));
+        }
+        Path::Gap | Path::Quit => {
+            r.set_cursor(30);
+            r.pause_send(secs(60));
+            assert_eq!(s.puts().len(), 1, "{path:?} {change:?}");
+            r.set_cursor(50);
+            r.pause_send(secs(65));
+            assert!(r.app.position_sync.due.contains_key(&r.book()));
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            if matches!(path, Path::Gap) {
+                r.app.tick(secs(100));
+                r.settle_at(secs(100));
+            } else {
+                r.app.shutdown();
+            }
+        }
+        Path::Resend => {
+            *down.lock().unwrap() = true;
+            r.set_cursor(50);
+            r.pause_send(secs(60));
+            assert_eq!(r.unsent(), 1, "{path:?} {change:?}");
+            *down.lock().unwrap() = false;
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            r.app.open(&file).unwrap();
+            r.settle_at(secs(61));
+        }
+        Path::Manual => {
+            before = s.puts().len();
+            apply(&mut r, &id, change, &elsewhere);
+            r.set_cursor(50);
+            r.sync_now();
+        }
+    }
+    // At quitting, a place waiting for the gap is kept for the next run.
+    let kept_now = if matches!(path, Path::Quit) {
+        r.unsent()
+    } else {
+        0
+    };
+    s.puts().len() - before + elsewhere.puts().len() + kept_now
+}
+
+#[test]
+fn no_place_leaves_on_any_path_once_sending_is_not_allowed() {
+    let paths = [
+        Path::Close,
+        Path::Pause,
+        Path::Timer,
+        Path::Gap,
+        Path::Quit,
+        Path::Resend,
+        Path::Manual,
+    ];
+    let changes = [
+        Change::Nothing,
+        Change::ReceiveOnly,
+        Change::BookOff,
+        Change::SignOut,
+        Change::PasswordHeld,
+        Change::Edit,
+    ];
+    let mut wrong = Vec::new();
+    for path in paths {
+        for change in changes {
+            let n = left(path, change);
+            let ok = if change == Change::Nothing {
+                n > 0
+            } else {
+                n == 0
+            };
+            if !ok {
+                wrong.push(format!("{path:?} after {change:?}: {n} left"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn no_sync_for_this_book_drops_its_kept_places() {
+    let down = Arc::new(Mutex::new(true));
+    let s = server_down_when(&down);
+    let mut r = Rig::new("ps-off-drops", &s, |_| {});
+    r.open_text();
+    r.settle();
+    r.set_cursor(50);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert_eq!(r.unsent(), 1);
+    let book = r.book();
+    r.app
+        .position_sync_set_book_choice(&book, Some(Choice::Off));
+    assert_eq!(r.unsent(), 0);
+}
+
+#[test]
+fn an_answer_to_a_request_made_before_a_change_is_thrown_away() {
+    let release = Arc::new(Mutex::new(false));
+    let gate = Arc::clone(&release);
+    let s = StandIn::start(move |_| {
+        while !*gate.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        (200, record("tw:0.7000", 0.7, "kobo-1"))
+    });
+    let mut r = Rig::new("ps-stale", &s, |c| c.sync_basic = true);
+    r.open_text();
+    assert_eq!(r.app.position_sync.jobs.len(), 1);
+    let _ = r.app.catalog_sign_out();
+    *release.lock().unwrap() = true;
+    r.settle();
+    assert!(r.app.position_sync.jobs.is_empty());
+    assert!(!r.app.confirmation_pending(), "{}", status(&r));
+    assert!(r.app.position_sync.waiting.is_none());
+    assert_eq!(r.cursor(), CharPos(0));
+    assert!(
+        r.app
+            .catalog_signed_in_as("ps-stale", Endpoint::Sync)
+            .is_none()
+    );
+}
+
+#[test]
+fn a_waiting_offer_is_checked_again_before_it_acts() {
+    for (n, (go, change)) in [
+        (true, Change::SendOnly),
+        (true, Change::BookOff),
+        (true, Change::PasswordHeld),
+        (false, Change::SendOnly),
+        (false, Change::BookOff),
+        (false, Change::SignOut),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let s = server_with(|_| (200, record("tw:0.6000", 0.6, "kobo-1")));
+        let elsewhere = server_with(|_| (404, String::new()));
+        let id = format!("ps-wait-check-{n}");
+        let mut r = Rig::new(&id, &s, |_| {});
+        if go {
+            let _ = r
+                .app
+                .update_settings(|st| st.catalogs.sync_ahead = SyncAhead::Always);
+        }
+        r.open_text();
+        r.app.playback = Playback::Reading;
+        let t0 = Instant::now();
+        r.settle_at(t0);
+        assert!(r.app.position_sync.waiting.is_some(), "{n}");
+        apply(&mut r, &id, change, &elsewhere);
+        r.app.playback = Playback::Idle;
+        r.app.tick(t0 + Duration::from_secs(1));
+        assert_eq!(r.cursor(), CharPos(0), "{n}");
+        assert!(!r.app.confirmation_pending(), "{n}: {}", status(&r));
+        assert!(!r.any("as on Kobo"), "{n}: {:?}", r.texts());
+    }
+}
+
+#[test]
+fn an_open_offer_answered_yes_after_a_change_moves_nothing() {
+    let s = server_with(|_| (200, record("tw:0.6000", 0.6, "kobo-1")));
+    let mut r = Rig::new("ps-yes-late", &s, |_| {});
+    r.open_text();
+    r.settle();
+    assert!(r.app.confirmation_pending());
+    let _ = r.app.update_settings(|st| {
+        if let Some(c) = st.catalogs.servers.get_mut("ps-yes-late") {
+            c.sync_direction = SyncDirection::SendOnly;
+        }
+    });
+    r.answer(Confirm::Yes);
+    assert_eq!(r.cursor(), CharPos(0));
+    assert!(!r.any("At 60 percent"), "{:?}", r.texts());
+}
+
+#[test]
+fn no_to_an_offer_sends_nothing_then() {
+    let s = server_with(|_| (200, record("tw:0.6000", 0.6, "kobo-1")));
+    let mut r = Rig::new("ps-no-quiet", &s, |_| {});
+    r.open_text();
+    r.settle();
+    assert!(r.app.confirmation_pending());
+    r.answer(Confirm::No);
+    assert!(r.any("Kept this place."));
+    assert!(s.puts().is_empty(), "{:?}", s.puts());
+}
+
+#[test]
+fn a_kept_place_older_than_the_servers_is_dropped_never_sent() {
+    let down = Arc::new(Mutex::new(true));
+    let flag = Arc::clone(&down);
+    let s = StandIn::start(move |seen| {
+        if seen.method == "PUT" {
+            if *flag.lock().unwrap() {
+                return (503, String::new());
+            }
+            return (200, format!(r#"{{"timestamp":{}}}"#, now()));
+        }
+        // The server's place was stored after the place kept here.
+        (200, record_at("tw:0.8000", 0.8, now() + 600))
+    });
+    let mut r = Rig::new("ps-kept-older", &s, |_| {});
+    let path = r.open_text();
+    r.settle();
+    if r.app.confirmation_pending() {
+        r.answer(Confirm::No);
+    }
+    r.set_cursor(50);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert_eq!(r.unsent(), 1);
+    *down.lock().unwrap() = false;
+    let before = s.puts().len();
+    r.app.open(&path).unwrap();
+    r.settle();
+    assert_eq!(r.unsent(), 0, "dropped");
+    assert_eq!(s.puts().len(), before, "{:?}", s.puts());
+}
+
+#[test]
+fn a_kept_place_newer_than_the_servers_goes_again() {
+    let down = Arc::new(Mutex::new(true));
+    let flag = Arc::clone(&down);
+    let s = StandIn::start(move |seen| {
+        if seen.method == "PUT" {
+            if *flag.lock().unwrap() {
+                return (503, String::new());
+            }
+            return (200, format!(r#"{{"timestamp":{}}}"#, now()));
+        }
+        // The server's place is a day old.
+        (200, record_at("tw:0.1000", 0.1, now() - 86_400))
+    });
+    let mut r = Rig::new("ps-kept-newer", &s, |_| {});
+    let path = r.open_text();
+    r.settle();
+    if r.app.confirmation_pending() {
+        r.answer(Confirm::No);
+    }
+    r.set_cursor(50);
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert_eq!(r.unsent(), 1);
+    *down.lock().unwrap() = false;
+    let before = s.puts().len();
+    r.app.open(&path).unwrap();
+    r.settle();
+    if r.app.confirmation_pending() {
+        r.answer(Confirm::No);
+    }
+    assert_eq!(r.unsent(), 0);
+    assert_eq!(s.puts().len(), before + 1, "{:?}", s.puts());
+    assert!(s.puts().last().unwrap().body.contains("tw:0.2500"));
+}
+
+#[test]
+fn a_place_not_found_is_said_once_for_automatic_fetches() {
+    let s = server_with(|_| (200, record("/body/DocFragment[9]/body", 0.95, "kobo-1")));
+    let mut r = Rig::new("ps-not-found-once", &s, |_| {});
+    r.open_epub();
+    r.settle();
+    r.open_epub();
+    r.settle();
+    assert!(s.gets().len() >= 2);
+    assert_eq!(r.count("not found here"), 1, "{:?}", r.texts());
+}
+
+#[test]
+fn a_user_name_that_cannot_be_sent_is_said_as_such() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-user-bad", &s, |c| c.sync_username = "a:b".into());
+    r.open_text();
+    r.settle();
+    r.sync_now();
+    assert!(s.seen().is_empty());
+    assert!(
+        r.any("Sync user name of Home shelf cannot be sent."),
+        "{:?}",
+        r.texts()
+    );
+    assert!(!r.any("refused"), "{:?}", r.texts());
+}
+
+#[test]
+fn a_book_pinned_to_a_server_without_sync_syncs_with_none() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-pin-lost", &s, |_| {});
+    r.open_text();
+    r.settle();
+    let book = r.book();
+    r.app
+        .position_sync_set_book_choice(&book, Some(Choice::Server("ps-pin-lost".into())));
+    let _ = r.app.update_settings(|st| {
+        if let Some(c) = st.catalogs.servers.get_mut("ps-pin-lost") {
+            c.sync = String::new();
+        }
+    });
+    r.sync_now();
+    assert!(r.any("No sync server for this book."), "{:?}", r.texts());
+}
+
+#[test]
+fn the_password_is_read_once_an_epoch() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-pw-cache", &s, |_| {});
+    r.open_text();
+    r.settle();
+    let epoch = r.app.catalog_server_epoch("ps-pw-cache");
+    assert_eq!(
+        r.app
+            .position_sync
+            .passwords
+            .get("ps-pw-cache")
+            .map(|(e, _)| *e),
+        Some(epoch)
+    );
+    r.app
+        .catalog_password_refused("ps-pw-cache", Endpoint::Sync);
+    assert!(!r.app.position_sync.passwords.contains_key("ps-pw-cache"));
 }

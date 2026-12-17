@@ -2,7 +2,10 @@
 //! reflowable book by its chapters (the EPUB loader's table), a PDF by
 //! its pages, anything else by the fraction alone. The forms and the
 //! landing are textweaver_catalog's own ([`position`]); this only reads
-//! the document.
+//! the document. In a reflowable book, `land` uses the percentage only
+//! when the position string is exactly textweaver's own form for a
+//! chapter and the place falls inside that chapter; any other device's
+//! string for a chapter lands at that chapter's start.
 
 use textweaver_catalog::position::{
     self, Book, ChapterStart, Chapters, Fraction, Landing, Spot, chapter_progress,

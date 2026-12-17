@@ -4,17 +4,33 @@
 //!
 //! Every rule about places lives in textweaver_catalog and is only called
 //! here: the forms and the landing ([`place`], over
-//! `textweaver_catalog::position::land`), the direction and the decision
-//! between two places (`position::decide`), the reading of every answer
+//! `textweaver_catalog::position::land`, which lands textweaver's own
+//! position string exactly and any other device's string at the start of
+//! the chapter it names), the direction and the decision between two
+//! places (`position::decide`), the reading of every answer
 //! (`kosync::read_fetch`, `kosync::read_send`). Every request is built
 //! through the saved servers (crate::catalog_servers): the sync address's
 //! config and the shared gate at the server's epoch, every time; its
 //! consents, password and "same sign-in" only through their functions.
 //!
+//! Everything that waits is bound to what allowed it, and checked again
+//! at the moment it would act:
+//!
+//! - a request, a send waiting for the gap, and a question carry the
+//!   server's epoch; when it moves (Sign out, an edit, a consent taken
+//!   back, a refused or new password, Forget) they go, unsent and unasked,
+//!   and an answer that comes for an old epoch is thrown away whole;
+//! - every send asks, at the moment of sending, which server the book
+//!   syncs with now and whether that server's direction sends;
+//! - an offer asks, at the moment it would move the reader, whether the
+//!   same book is open, still syncs with that server, and the server
+//!   still receives.
+//!
 //! Requests run on threads of their own ([`request`]); opening a book and
 //! reading never wait for one. Nothing a server sent, and no address, user
 //! name or key, reaches a message or a log: words name a server by its
-//! name and a host only.
+//! name and a host only. Messages from automatic requests are polite, so
+//! they never speak over reading aloud.
 
 mod place;
 mod request;
@@ -33,14 +49,14 @@ use textweaver_catalog::kosync::{
     self, AUTOMATIC_GAP_SECS, Fetched, OFFER_WAIT_SECS, PlaceReceived, PlaceSent, Sent, UserKey,
 };
 use textweaver_catalog::position::{
-    self as pos, Ahead, Behind, Decision, Direction, Landing, Rules, Stay, Way,
+    self as pos, Ahead, Behind, Decision, Direction, Fraction, Landing, Rules, Stay, Way,
 };
 use textweaver_core::CharPos;
 use textweaver_lexicon::args;
 use textweaver_store::catalog_settings::{SyncAhead, SyncBehind, SyncDirection, SyncMatch};
 
 use crate::app::{App, ListKind};
-use crate::catalog_http::{Cancel, Client, Failure};
+use crate::catalog_http::{Cancel, Client, Failure, Secret};
 use crate::catalog_servers::{Answer, ConfigProblem, Endpoint};
 use crate::command::{Confirm, Effect};
 use crate::nav::ReadAfter;
@@ -69,6 +85,7 @@ enum JobKind {
 struct Job {
     server: String,
     book: String,
+    /// The server's epoch when the request was made.
     epoch: u64,
     mark: String,
     client: Arc<Client>,
@@ -86,6 +103,7 @@ struct Job {
 #[derive(Clone, Debug)]
 struct Due {
     server: String,
+    epoch: u64,
     path: PathBuf,
     here: place::Here,
     at: Instant,
@@ -96,6 +114,8 @@ struct Due {
 pub(crate) struct Offer {
     book: String,
     server: String,
+    /// The server's epoch when the place came.
+    epoch: u64,
     way: Way,
     /// Go without asking (always go, further on).
     go: bool,
@@ -116,11 +136,32 @@ pub(crate) enum Question {
     /// Is the sync server on your own network?
     Home {
         server: String,
+        epoch: u64,
         host: String,
         manual: bool,
     },
     /// Sign in to sync without encryption?
-    PlainHttp { server: String, manual: bool },
+    PlainHttp {
+        server: String,
+        epoch: u64,
+        manual: bool,
+    },
+}
+
+impl Question {
+    fn server(&self) -> &str {
+        match self {
+            Question::Offer(o) => &o.server,
+            Question::Home { server, .. } | Question::PlainHttp { server, .. } => server,
+        }
+    }
+
+    fn epoch(&self) -> u64 {
+        match self {
+            Question::Offer(o) => o.epoch,
+            Question::Home { epoch, .. } | Question::PlainHttp { epoch, .. } => *epoch,
+        }
+    }
 }
 
 /// A row of "Position sync for this book".
@@ -176,6 +217,12 @@ pub(crate) struct PositionSync {
     was_reading: bool,
     /// When this reading aloud began.
     reading_since: Option<Instant>,
+    /// The tick's clock, while a tick runs.
+    clock: Option<Instant>,
+    /// Each server's sync password as read at an epoch, so the credential
+    /// store is read once an epoch, not at every send. Dropped when the
+    /// epoch moves.
+    passwords: BTreeMap<String, (u64, Secret)>,
     /// The file's contents, read once.
     kept: Option<store::Kept>,
     /// Tests only: the server each book was downloaded from.
@@ -248,6 +295,16 @@ impl App {
         }
     }
 
+    /// Drops the kept places that `keep` refuses, and saves when any went.
+    fn ps_unkeep_where(&mut self, drop: impl Fn(&store::Unsent) -> bool) {
+        let kept = self.ps_kept();
+        let before = kept.unsent.len();
+        kept.unsent.retain(|u| !drop(u));
+        if kept.unsent.len() != before {
+            self.ps_save();
+        }
+    }
+
     /// The server book `book` (a library key) was downloaded from, by
     /// id. The download record keeps it (R10, the downloads lane); until
     /// that is joined, none (tests set one).
@@ -269,7 +326,9 @@ impl App {
         self.ps_kept().choice(book).cloned()
     }
 
-    /// Sets book `book`'s own sync choice; `None` clears it.
+    /// Sets book `book`'s own sync choice; `None` clears it. What waits
+    /// for the book and no longer has its server goes: its send waiting
+    /// for the gap, its kept places, and an offer waiting for a pause.
     pub(crate) fn position_sync_set_book_choice(&mut self, book: &str, choice: Option<Choice>) {
         let kept = self.ps_kept();
         match choice {
@@ -281,6 +340,25 @@ impl App {
             }
         }
         self.ps_save();
+        let target = self.ps_target(book);
+        let keeps = |server: &str| target == Target::Server(server.to_owned());
+        if self
+            .position_sync
+            .due
+            .get(book)
+            .is_some_and(|d| !keeps(&d.server))
+        {
+            self.position_sync.due.remove(book);
+        }
+        if self
+            .position_sync
+            .waiting
+            .as_ref()
+            .is_some_and(|(q, _)| matches!(q, Question::Offer(o) if o.book == book))
+        {
+            self.position_sync.waiting = None;
+        }
+        self.ps_unkeep_where(|u| u.book == book && !keeps(&u.server));
     }
 
     /// What server `id` leaves behind when it is forgotten (R9): its
@@ -293,19 +371,38 @@ impl App {
         }
         ps.jobs.retain(|j| j.server != id);
         ps.due.retain(|_, d| d.server != id);
-        let names = |q: &Question| match q {
-            Question::Offer(o) => o.server == id,
-            Question::Home { server, .. } | Question::PlainHttp { server, .. } => server == id,
-        };
-        if ps.waiting.as_ref().is_some_and(|(q, _)| names(q)) {
+        if ps.waiting.as_ref().is_some_and(|(q, _)| q.server() == id) {
             ps.waiting = None;
         }
-        if ps.question.as_ref().is_some_and(names) {
+        if ps.question.as_ref().is_some_and(|q| q.server() == id) {
             ps.question = None;
         }
         ps.said.retain(|(s, _)| s != id);
+        ps.passwords.remove(id);
         self.ps_kept().forget_server(id);
         self.ps_save();
+    }
+
+    /// Server `id`'s epoch moved (the saved servers call this): every
+    /// request, send and question made at an older epoch goes, unsent and
+    /// unasked, and its password is read again at the next request.
+    pub(crate) fn position_sync_epoch_moved(&mut self, id: &str) {
+        let now = self.catalog_server_epoch(id);
+        let ps = &mut self.position_sync;
+        let stale = |server: &str, epoch: u64| server == id && epoch != now;
+        for job in ps.jobs.iter().filter(|j| stale(&j.server, j.epoch)) {
+            job.cancel.store(true, Ordering::SeqCst);
+        }
+        ps.jobs.retain(|j| !stale(&j.server, j.epoch));
+        ps.due.retain(|_, d| !stale(&d.server, d.epoch));
+        if ps
+            .waiting
+            .as_ref()
+            .is_some_and(|(q, _)| stale(q.server(), q.epoch()))
+        {
+            ps.waiting = None;
+        }
+        ps.passwords.remove(id);
     }
 
     // ----- Which server, and the request's settings ------------------------
@@ -320,13 +417,19 @@ impl App {
         self.catalog_server(id).is_some_and(|s| s.has_sync())
     }
 
+    fn ps_direction(&self, id: &str) -> Option<Direction> {
+        self.catalog_server(id).map(|s| direction(s.sync_direction))
+    }
+
     /// The server book `book` syncs with (H2): its own choice, else the
-    /// server it came from, else the setting for other books.
+    /// server it came from, else the setting for other books. A book
+    /// pinned to a server that has no sync address now syncs with none.
     fn ps_target(&mut self, book: &str) -> Target {
         match self.position_sync_book_choice(book) {
             Some(Choice::Off) => return Target::Off,
             Some(Choice::Server(id)) if self.ps_synced(&id) => return Target::Server(id),
-            _ => {}
+            Some(Choice::Server(_)) => return Target::None,
+            None => {}
         }
         if let Some(id) = self.position_sync_book_origin(book)
             && self.ps_synced(&id)
@@ -338,6 +441,50 @@ impl App {
             Target::Server(other)
         } else {
             Target::None
+        }
+    }
+
+    /// True when book `book`'s place may go to server `id` now: the book
+    /// syncs with it and its direction sends.
+    fn ps_may_send(&mut self, book: &str, id: &str) -> bool {
+        self.ps_target(book) == Target::Server(id.to_owned())
+            && self.ps_direction(id).is_some_and(|d| d.sends())
+    }
+
+    /// True when server `id` may move the reader in book `book` now.
+    fn ps_may_receive(&mut self, book: &str, id: &str) -> bool {
+        self.ps_target(book) == Target::Server(id.to_owned())
+            && self.ps_direction(id).is_some_and(|d| d.receives())
+    }
+
+    fn ps_epoch_ok(&self, id: &str, epoch: u64) -> bool {
+        self.catalog_server_epoch(id) == epoch
+    }
+
+    /// Server `id`'s sync password: read from the saved servers once an
+    /// epoch, while its address still matches.
+    fn ps_password(&mut self, id: &str) -> Option<Secret> {
+        let epoch = self.catalog_server_epoch(id);
+        if let Some((at, secret)) = self.position_sync.passwords.get(id)
+            && *at == epoch
+            && self.catalog_origin_ok(id, Endpoint::Sync)
+        {
+            return Some(secret.clone());
+        }
+        let secret = self.catalog_password(id, Endpoint::Sync)?;
+        self.position_sync
+            .passwords
+            .insert(id.to_owned(), (epoch, secret.clone()));
+        Some(secret)
+    }
+
+    /// Says `text` as a fault: as an error when the reader asked, politely
+    /// otherwise, so it never speaks over reading aloud.
+    fn ps_fault(&mut self, manual: bool, text: &str) {
+        if manual {
+            self.error(text);
+        } else {
+            self.tell(text);
         }
     }
 
@@ -364,9 +511,14 @@ impl App {
                 }
                 return quiet();
             }
-            Err(_) => {
+            Err(problem) => {
                 if manual {
-                    let m = self.msg_args("position-sync-no-address", &args!["server" => name]);
+                    let id_msg = match problem {
+                        ConfigProblem::SecretMissing => "position-sync-secret-unreadable",
+                        ConfigProblem::AddressBad => "position-sync-address-bad",
+                        _ => "position-sync-no-address",
+                    };
+                    let m = self.msg_args(id_msg, &args!["server" => name]);
                     self.error(&m);
                 }
                 return quiet();
@@ -382,12 +534,12 @@ impl App {
         }
         if kosync::check_user_name(&user).is_err() {
             if manual {
-                let m = self.msg_args("position-sync-refused", &args!["server" => name]);
+                let m = self.msg_args("position-sync-user-bad", &args!["server" => name]);
                 self.error(&m);
             }
             return quiet();
         }
-        let Some(password) = self.catalog_password(id, Endpoint::Sync) else {
+        let Some(password) = self.ps_password(id) else {
             if manual {
                 return Err(self.catalog_ask_password(id, Endpoint::Sync, Some(now_after_answer)));
             }
@@ -404,12 +556,8 @@ impl App {
         // Places kept for another address or user of this server are
         // dropped here, never sent (R9).
         let mark = store::mark(&server.sync_origin, &user);
-        let kept = self.ps_kept();
-        let before = kept.unsent.len();
-        kept.unsent.retain(|u| u.server != id || u.mark == mark);
-        if kept.unsent.len() != before {
-            self.ps_save();
-        }
+        let id_owned = id.to_owned();
+        self.ps_unkeep_where(|u| u.server == id_owned && u.mark != mark);
         let gate = self.catalog_gate(id);
         let client = match Client::with_gate(config, gate) {
             Ok(c) => Arc::new(c),
@@ -451,7 +599,7 @@ impl App {
         let kind = match op {
             Op::Fetch => JobKind::Fetch,
             Op::Send(_) => JobKind::Send,
-            Op::Resend(_) => JobKind::Resend,
+            Op::Resend(..) => JobKind::Resend,
         };
         let client = Arc::clone(&conn.client);
         let (rx, cancel) = request::start(Work {
@@ -483,9 +631,10 @@ impl App {
         Some(Shape::of(&s.doc).here(at))
     }
 
-    /// The body's fields for `here`: the device's name and id (made once,
-    /// Machine scope), and titles only with the server's switch on.
-    fn ps_new_place(&mut self, here: &place::Here, titles: bool) -> NewPlace {
+    /// A body's fields for `progress` and `fraction`: this computer's
+    /// device name and id (the id made once, Machine scope), and the open
+    /// book's titles only with the server's switch on now.
+    fn ps_new_place(&mut self, progress: String, fraction: Fraction, titles: bool) -> NewPlace {
         let mut catalogs = self.settings.catalogs.clone();
         if catalogs.ensure_device_id() {
             let made = catalogs.device_id.clone();
@@ -507,33 +656,38 @@ impl App {
                     authors: s.doc.meta.author.clone(),
                 });
         NewPlace {
-            progress: here.progress.clone(),
-            fraction: here.fraction,
+            progress,
+            fraction,
             device: self.settings.catalogs.device_name.clone(),
             device_id: self.settings.catalogs.device_id.clone(),
             metadata,
         }
     }
 
+    fn ps_clock(&self) -> Instant {
+        self.position_sync.clock.unwrap_or_else(Instant::now)
+    }
+
     // ----- When --------------------------------------------------------------
 
     /// A book was opened: its place on the server is fetched in the
-    /// background (H7). Opening never waits for it.
+    /// background (H7). Opening never waits for it. With a server that
+    /// only sends, nothing is fetched, and a place kept for the book goes.
     pub(crate) fn position_sync_opened(&mut self) {
         let Some((book, path)) = self.ps_book() else {
             return;
         };
-        self.position_sync
-            .last_auto
-            .insert(book.clone(), Instant::now());
+        let now = self.ps_clock();
+        self.position_sync.last_auto.insert(book.clone(), now);
         let Target::Server(id) = self.ps_target(&book) else {
             return;
         };
         let Ok(conn) = self.ps_connect(&id, false) else {
             return;
         };
-        // A server set to send only moves no reader: nothing to fetch.
         if !conn.direction.receives() {
+            drop(conn);
+            self.ps_resend_kept(&id, &book);
             return;
         }
         self.ps_spawn(&id, &book, path, conn, Op::Fetch, false, false);
@@ -542,7 +696,7 @@ impl App {
     /// The open book is being closed: its place is sent, and a fetch for
     /// it still under way is stopped.
     pub(crate) fn position_sync_leave(&mut self) {
-        let now = Instant::now();
+        let now = self.ps_clock();
         if let Some((book, _)) = self.ps_book() {
             for job in &self.position_sync.jobs {
                 if job.book == book && job.kind == JobKind::Fetch {
@@ -582,12 +736,17 @@ impl App {
         }
     }
 
-    /// A send waiting for the gap, at quitting: kept for the next run.
+    /// A send waiting for the gap, at quitting: kept for the next run,
+    /// when the book still syncs with that server, its direction sends,
+    /// and the server's epoch has not moved.
     fn ps_keep_due(&mut self, book: &str, d: Due) {
+        if !self.ps_epoch_ok(&d.server, d.epoch) || !self.ps_may_send(book, &d.server) {
+            return;
+        }
         let Ok(conn) = self.ps_connect(&d.server, false) else {
             return;
         };
-        if !conn.direction.sends() {
+        if !conn.direction.sends() || conn.epoch != d.epoch {
             return;
         }
         let doc = match conn.naming {
@@ -597,15 +756,8 @@ impl App {
         let Some(doc) = doc else {
             return;
         };
-        let p = self.ps_new_place(&d.here, conn.titles);
-        let body = PlaceSent::new(
-            doc,
-            p.progress,
-            p.fraction,
-            &p.device,
-            &p.device_id,
-            p.metadata,
-        );
+        let p = self.ps_new_place(d.here.progress.clone(), d.here.fraction, false);
+        let body = PlaceSent::new(doc, p.progress, p.fraction, &p.device, &p.device_id, None);
         let place = store::Unsent::of(book, &d.server, &conn.mark, unix_now(), &body);
         self.ps_kept().keep(place);
         self.ps_save();
@@ -632,10 +784,12 @@ impl App {
         if let Some(&last) = self.position_sync.last_auto.get(&book)
             && now.saturating_duration_since(last) < gap
         {
+            let epoch = self.catalog_server_epoch(&id);
             self.position_sync.due.insert(
                 book,
                 Due {
                     server: id,
+                    epoch,
                     path,
                     here,
                     at: last + gap,
@@ -647,7 +801,8 @@ impl App {
         self.ps_send(&id, &book, path, here, now, false, false);
     }
 
-    /// Sends `here` for book `book` to server `id`. An automatic send
+    /// Sends `here` for book `book` to server `id`, when the book syncs
+    /// with that server now and its direction sends. An automatic send
     /// counts toward the gap.
     #[allow(clippy::too_many_arguments)]
     fn ps_send(
@@ -660,6 +815,9 @@ impl App {
         manual: bool,
         answer: bool,
     ) -> Vec<Effect> {
+        if self.ps_target(book) != Target::Server(id.to_owned()) {
+            return vec![Effect::Redraw];
+        }
         let conn = match self.ps_connect(id, manual) {
             Ok(c) => c,
             Err(e) => return e,
@@ -678,36 +836,41 @@ impl App {
         self.position_sync
             .last_sent
             .insert(book.to_owned(), sent_key(&here));
-        let place = self.ps_new_place(&here, conn.titles);
+        let place = self.ps_new_place(here.progress.clone(), here.fraction, conn.titles);
         self.ps_spawn(id, book, path, conn, Op::Send(place), manual, answer);
         vec![Effect::Redraw]
     }
 
-    /// The next place waiting for server `id`, after an answer from it.
-    /// A place made for another address or user is dropped, never sent.
-    fn ps_flush(&mut self, id: &str) {
+    /// Sends again the place kept for the open book `book` and server
+    /// `id`, when the book still syncs with it and its direction sends.
+    /// The body is made anew with this computer's device name and id, and
+    /// goes only when the book's file is still the document it was kept
+    /// for and the mark is this address's and user's.
+    fn ps_resend_kept(&mut self, id: &str, book: &str) {
         if self
             .position_sync
             .jobs
             .iter()
-            .any(|j| j.server == id && j.kind != JobKind::Fetch)
+            .any(|j| j.server == id && j.book == book && j.kind != JobKind::Fetch)
         {
             return;
         }
-        let Some(server) = self.catalog_server(id).cloned() else {
+        let Some((open, path)) = self.ps_book() else {
             return;
         };
-        let user = self.catalog_user(id, Endpoint::Sync);
-        let mark = store::mark(&server.sync_origin, &user);
-        let kept = self.ps_kept();
-        let before = kept.unsent.len();
-        kept.drop_old(unix_now());
-        kept.unsent.retain(|u| u.server != id || u.mark == mark);
-        let next = kept.unsent.iter().find(|u| u.server == id).cloned();
-        if kept.unsent.len() != before {
-            self.ps_save();
+        if open != book || !self.ps_may_send(book, id) {
+            return;
         }
+        let next = self
+            .ps_kept()
+            .unsent
+            .iter()
+            .find(|u| u.server == id && u.book == book)
+            .cloned();
         let Some(next) = next else {
+            return;
+        };
+        let Some(fraction) = Fraction::from_f64(next.percentage) else {
             return;
         };
         let Ok(conn) = self.ps_connect(id, false) else {
@@ -716,13 +879,13 @@ impl App {
         if !conn.direction.sends() || conn.mark != next.mark {
             return;
         }
-        let body = next.body(conn.titles);
+        let place = self.ps_new_place(next.progress.clone(), fraction, conn.titles);
         self.ps_spawn(
             id,
-            &next.book,
-            PathBuf::new(),
+            book,
+            path,
             conn,
-            Op::Resend(Box::new(body)),
+            Op::Resend(place, next.document.clone()),
             false,
             false,
         );
@@ -732,11 +895,23 @@ impl App {
     /// the timer while reading, sends waiting for the gap, and a question
     /// waiting for a pause.
     pub(crate) fn position_sync_tick(&mut self, now: Instant) -> Vec<Effect> {
+        self.position_sync.clock = Some(now);
+        let effects = self.ps_tick(now);
+        self.position_sync.clock = None;
+        effects
+    }
+
+    fn ps_tick(&mut self, now: Instant) -> Vec<Effect> {
         let mut effects = Vec::new();
         let jobs = std::mem::take(&mut self.position_sync.jobs);
         let mut running = Vec::new();
         let mut done = Vec::new();
         for job in jobs {
+            if !self.ps_epoch_ok(&job.server, job.epoch) {
+                // Made before Sign out, an edit or a consent taken back.
+                job.cancel.store(true, Ordering::SeqCst);
+                continue;
+            }
             match job.rx.try_recv() {
                 Ok(outcome) => done.push((job, outcome)),
                 Err(TryRecvError::Empty) => running.push(job),
@@ -782,7 +957,9 @@ impl App {
             .map(|(b, _)| b.clone())
             .collect();
         for book in ready {
-            if let Some(d) = self.position_sync.due.remove(&book) {
+            if let Some(d) = self.position_sync.due.remove(&book)
+                && self.ps_epoch_ok(&d.server, d.epoch)
+            {
                 let _ = self.ps_send(&d.server, &book, d.path, d.here, now, false, false);
             }
         }
@@ -790,15 +967,34 @@ impl App {
         effects
     }
 
+    /// True when offer `o` may still move the reader: the same book is
+    /// open, it still syncs with that server, the server still receives,
+    /// and its epoch has not moved.
+    fn ps_offer_holds(&mut self, o: &Offer) -> bool {
+        self.ps_book().is_some_and(|(b, _)| b == o.book)
+            && self.ps_epoch_ok(&o.server, o.epoch)
+            && self.ps_may_receive(&o.book, &o.server)
+    }
+
     /// A question waiting is asked at a pause in reading aloud, when no
     /// other question, prompt or list has the screen. An offer waits at
-    /// most ten minutes.
+    /// most ten minutes, and is checked again before it acts.
     fn ps_ask_waiting(&mut self, now: Instant, reading: bool) -> Vec<Effect> {
-        let Some((q, since)) = self.position_sync.waiting.as_ref() else {
+        let Some((q, since)) = self.position_sync.waiting.clone() else {
             return Vec::new();
         };
-        if let Question::Offer(o) = q
-            && now.saturating_duration_since(*since) > Duration::from_secs(OFFER_WAIT_SECS)
+        if let Question::Offer(o) = &q
+            && !self.ps_offer_holds(o)
+        {
+            self.position_sync.waiting = None;
+            return Vec::new();
+        }
+        if !self.ps_epoch_ok(q.server(), q.epoch()) {
+            self.position_sync.waiting = None;
+            return Vec::new();
+        }
+        if let Question::Offer(o) = &q
+            && now.saturating_duration_since(since) > Duration::from_secs(OFFER_WAIT_SECS)
         {
             let device = self.ps_device_said(&o.device);
             self.position_sync.waiting = None;
@@ -814,9 +1010,7 @@ impl App {
         {
             return Vec::new();
         }
-        let Some((q, _)) = self.position_sync.waiting.take() else {
-            return Vec::new();
-        };
+        self.position_sync.waiting = None;
         if let Question::Offer(o) = &q
             && o.go
         {
@@ -839,7 +1033,8 @@ impl App {
         if manual && !reading && self.position_sync.question.is_none() {
             return self.ps_ask(q);
         }
-        self.position_sync.waiting = Some((q, Instant::now()));
+        let now = self.ps_clock();
+        self.position_sync.waiting = Some((q, now));
         vec![Effect::Redraw]
     }
 
@@ -895,9 +1090,10 @@ impl App {
     }
 
     /// Moves to another device's place, through the jump history, so the
-    /// old place is one "go back" away (H8).
+    /// old place is one "go back" away (H8), when the offer still holds;
+    /// otherwise nothing moves and nothing is said.
     fn ps_go(&mut self, o: &Offer) -> Vec<Effect> {
-        if self.ps_book().map(|(b, _)| b) != Some(o.book.clone()) {
+        if !self.ps_offer_holds(o) {
             return vec![Effect::Redraw];
         }
         let device = self.ps_device_said(&o.device);
@@ -938,7 +1134,9 @@ impl App {
                 if yes {
                     return self.ps_go(&o);
                 }
-                // Not asked again by itself for the same place (H8).
+                // No, or Escape: this place is kept, nothing is sent now,
+                // and the same place is not offered again by itself (H8).
+                // This place goes at its next ordinary occasion.
                 self.ps_kept().declined.insert(
                     o.book.clone(),
                     store::Declined {
@@ -948,72 +1146,61 @@ impl App {
                     },
                 );
                 self.ps_save();
-                // The reader keeps this place: it is the one sent.
-                if o.manual {
-                    return self.ps_send_here(&o.server, &o.book, true);
-                }
                 let m = self.msg("sync-kept-place");
                 self.tell(&m);
-                let _ = self.ps_send_here_as(&o.server, &o.book, false, false);
                 vec![Effect::Redraw]
             }
-            Question::Home { server, manual, .. } => {
-                self.ps_consent(server, manual, yes.then_some(Answer::Home))
-            }
-            Question::PlainHttp { server, manual } => {
-                self.ps_consent(server, manual, yes.then_some(Answer::PlainHttp))
-            }
+            Question::Home {
+                server,
+                epoch,
+                manual,
+                ..
+            } => self.ps_consent(server, epoch, manual, yes.then_some(Answer::Home)),
+            Question::PlainHttp {
+                server,
+                epoch,
+                manual,
+            } => self.ps_consent(server, epoch, manual, yes.then_some(Answer::PlainHttp)),
         }
     }
 
     /// The reader's answer to a question of consent for server `id`'s
     /// sync address: a yes is saved for that address (the saved servers'
     /// own function), then the request is made again; a no sends nothing
-    /// more there this session.
-    fn ps_consent(&mut self, id: String, manual: bool, yes: Option<Answer>) -> Vec<Effect> {
+    /// more there this session. An answer to a question asked before the
+    /// server changed saves nothing.
+    fn ps_consent(
+        &mut self,
+        id: String,
+        epoch: u64,
+        manual: bool,
+        yes: Option<Answer>,
+    ) -> Vec<Effect> {
         let Some(answer) = yes else {
             self.position_sync.said.insert((id, "consent"));
             let m = self.msg("catalog-stopped");
             self.tell(&m);
             return vec![Effect::Redraw];
         };
+        if !self.ps_epoch_ok(&id, epoch) {
+            return vec![Effect::Redraw];
+        }
         self.catalog_save_answer(&id, Endpoint::Sync, answer);
         if manual {
             return self.position_sync_now();
         }
-        // The place kept goes after the next answer from the server.
         if let Some((book, path)) = self.ps_book()
-            && self.ps_target(&book) == Target::Server(id.clone())
+            && self.ps_may_receive(&book, &id)
             && let Ok(conn) = self.ps_connect(&id, false)
-            && conn.direction.receives()
         {
             self.ps_spawn(&id, &book, path, conn, Op::Fetch, false, false);
-        } else {
-            self.ps_flush(&id);
         }
         vec![Effect::Redraw]
-    }
-
-    /// After "Sync my place now" could not fetch: the place here is still
-    /// sent, quietly (what failed was said), so it is kept to send later
-    /// when the server cannot take it.
-    fn ps_send_after_fetch_failed(&mut self, job: &Job) {
-        if !job.manual || job.kind != JobKind::Fetch {
-            return;
-        }
-        self.position_sync
-            .said
-            .insert((job.server.clone(), "unreachable"));
-        let _ = self.ps_send_here_as(&job.server, &job.book, false, false);
     }
 
     /// Sends the place here for book `book`, when it is still open, as
     /// the reader's own request.
     fn ps_send_here(&mut self, id: &str, book: &str, answer: bool) -> Vec<Effect> {
-        self.ps_send_here_as(id, book, true, answer)
-    }
-
-    fn ps_send_here_as(&mut self, id: &str, book: &str, manual: bool, answer: bool) -> Vec<Effect> {
         let Some((open, path)) = self.ps_book() else {
             return vec![Effect::Redraw];
         };
@@ -1023,7 +1210,8 @@ impl App {
         let Some(here) = self.ps_here() else {
             return vec![Effect::Redraw];
         };
-        self.ps_send(id, book, path, here, Instant::now(), manual, answer)
+        let now = self.ps_clock();
+        self.ps_send(id, book, path, here, now, true, answer)
     }
 
     // ----- Answers -------------------------------------------------------------
@@ -1034,9 +1222,14 @@ impl App {
     }
 
     fn ps_outcome(&mut self, job: Job, outcome: Outcome) -> Vec<Effect> {
+        // An answer to a request made before the server changed is
+        // thrown away whole: nothing learned, moved, asked or said.
+        if !self.ps_epoch_ok(&job.server, job.epoch) {
+            return vec![Effect::Redraw];
+        }
         if !matches!(
             outcome,
-            Outcome::NoFingerprint | Outcome::Failed(_, Failure::Stopped)
+            Outcome::NoFingerprint | Outcome::OtherFile | Outcome::Failed(_, Failure::Stopped)
         ) {
             self.catalog_learned(&job.server, Endpoint::Sync, &job.client);
         }
@@ -1048,9 +1241,25 @@ impl App {
                 }
                 vec![Effect::Redraw]
             }
+            Outcome::OtherFile => {
+                // The book's file changed since: its old place is no
+                // place in it.
+                self.ps_unkeep_job(&job);
+                vec![Effect::Redraw]
+            }
             Outcome::Fetched(f) => self.ps_fetched(&job, f),
             Outcome::Sent(body, sent) => self.ps_sent(&job, &body, sent),
             Outcome::Failed(body, f) => self.ps_failed(&job, body, f),
+        }
+    }
+
+    /// "Cannot be reached": said once a session for automatic requests,
+    /// every time for the reader's own, in one fixed sentence.
+    fn ps_unreachable(&mut self, job: &Job) {
+        if job.manual || self.ps_once(&job.server, "unreachable") {
+            let name = self.catalog_server_name(&job.server);
+            let m = self.msg_args("position-sync-unreachable", &args!["server" => name]);
+            self.ps_fault(job.manual, &m);
         }
     }
 
@@ -1058,19 +1267,15 @@ impl App {
         let name = self.catalog_server_name(&job.server);
         match fetched {
             Fetched::Place(p) => {
-                let effects = self.ps_offer(job, &p);
-                self.ps_flush(&job.server);
-                effects
+                self.ps_weigh_kept(job, &p);
+                self.ps_offer(job, &p)
             }
             Fetched::NothingStored => {
-                self.ps_flush(&job.server);
                 if !job.manual {
+                    self.ps_resend_kept(&job.server, &job.book);
                     return vec![Effect::Redraw];
                 }
-                if self
-                    .catalog_server(&job.server)
-                    .is_some_and(|s| direction(s.sync_direction).sends())
-                {
+                if self.ps_may_send(&job.book, &job.server) {
                     return self.ps_send_here(&job.server, &job.book, true);
                 }
                 let m = self.msg_args("position-sync-none", &args!["server" => name]);
@@ -1079,21 +1284,72 @@ impl App {
             }
             Fetched::SignInRefused => self.ps_refused(job),
             Fetched::Refused(kosync::Reason::BookRefused) => self.ps_not_matched(job),
-            Fetched::Refused(r) | Fetched::Away(r) => {
-                if job.manual {
-                    let reason = self.msg(r.message_id());
-                    let m = self.msg_args(
-                        "catalog-unreachable",
-                        &args!["server" => name, "reason" => reason],
-                    );
-                    self.error(&m);
-                } else if self.ps_once(&job.server, "unreachable") {
-                    let m = self.msg_args("position-sync-unreachable", &args!["server" => name]);
-                    self.warn(&m);
-                }
-                self.ps_send_after_fetch_failed(job);
+            Fetched::Refused(_) | Fetched::Away(_) => {
+                // Nothing is sent: the place here goes at its next
+                // occasion.
+                self.ps_unreachable(job);
                 vec![Effect::Redraw]
             }
+        }
+    }
+
+    /// A place kept for the fetched book is weighed against the place the
+    /// server holds now, through the crate's decide: it goes again only
+    /// when it is newer; otherwise it is dropped, never sent over a newer
+    /// place.
+    fn ps_weigh_kept(&mut self, job: &Job, p: &PlaceReceived) {
+        let kept = self
+            .ps_kept()
+            .unsent
+            .iter()
+            .find(|u| u.server == job.server && u.book == job.book)
+            .cloned();
+        let Some(kept) = kept else {
+            return;
+        };
+        let newer = self.session.as_ref().is_some_and(|s| {
+            if s.key.0 != job.book {
+                return false;
+            }
+            let shape = Shape::of(&s.doc);
+            let Some(fraction) = Fraction::from_f64(kept.percentage) else {
+                return false;
+            };
+            let mine = shape
+                .land(&kept.progress, Some(fraction))
+                .spot(shape.book());
+            let theirs = shape.land(&p.progress, p.fraction).spot(shape.book());
+            let (Some(mine), Some(theirs)) = (mine, theirs) else {
+                return false;
+            };
+            let own = &self.settings.catalogs.device_id;
+            let decision = pos::decide(
+                &pos::Here {
+                    spot: mine,
+                    moved_at: kept.kept,
+                    device_id: own,
+                },
+                &pos::Offer {
+                    spot: theirs,
+                    device_id: &p.device_id,
+                    time: p.time,
+                },
+                Rules {
+                    direction: Direction::Both,
+                    ahead: Ahead::Ask,
+                    behind: Behind::Ask,
+                },
+            );
+            match decision {
+                Decision::Stay(Stay::Older) => true,
+                Decision::Stay(Stay::OwnPlace) => p.time.is_some_and(|t| t < kept.kept),
+                _ => false,
+            }
+        });
+        if newer {
+            self.ps_resend_kept(&job.server, &job.book);
+        } else {
+            self.ps_unkeep_job(job);
         }
     }
 
@@ -1113,20 +1369,23 @@ impl App {
         let Some(server) = self.catalog_server(&job.server).cloned() else {
             return vec![Effect::Redraw];
         };
+        if self.ps_book().map(|(b, _)| b) != Some(job.book.clone()) {
+            return vec![Effect::Redraw];
+        }
+        if !self.ps_may_receive(&job.book, &job.server) {
+            return self.ps_after_stay(job);
+        }
         let Some(s) = self.session.as_ref() else {
             return vec![Effect::Redraw];
         };
-        if s.key.0 != job.book {
-            return vec![Effect::Redraw];
-        }
         let rules = Rules {
             direction: direction(server.sync_direction),
             ahead: ahead(self.settings.catalogs.sync_ahead),
             behind: behind(self.settings.catalogs.sync_behind),
         };
         let own = self.settings.catalogs.device_id.clone();
-        if !rules.direction.receives() || (!p.device_id.is_empty() && p.device_id == own) {
-            return self.ps_after_stay(job, Stay::OwnPlace);
+        if !p.device_id.is_empty() && p.device_id == own {
+            return self.ps_after_stay(job);
         }
         let shape = Shape::of(&s.doc);
         let moved_at = s.saved.ts;
@@ -1136,10 +1395,12 @@ impl App {
         let (Some(spot), Some((target, label))) =
             (landing.spot(shape.book()), shape.target(landing))
         else {
-            let device = self.ps_device_said(&p.device);
-            let m = self.msg_args("position-sync-not-found", &args!["device" => device]);
-            self.tell(&m);
-            if job.manual && rules.direction.sends() {
+            if job.manual || self.ps_once(&job.book, "not-found") {
+                let device = self.ps_device_said(&p.device);
+                let m = self.msg_args("position-sync-not-found", &args!["device" => device]);
+                self.tell(&m);
+            }
+            if job.manual {
                 // The reader asked: this place is sent, quietly.
                 return self.ps_send_here(&job.server, &job.book, false);
             }
@@ -1164,7 +1425,7 @@ impl App {
         });
         let (way, go) = match decision {
             Decision::Stay(Stay::SamePlace) => return up_to_date(self),
-            Decision::Stay(stay) => return self.ps_after_stay(job, stay),
+            Decision::Stay(_) => return self.ps_after_stay(job),
             Decision::Ask(_) | Decision::Go(_) if declined && !job.manual => {
                 return vec![Effect::Redraw];
             }
@@ -1174,6 +1435,7 @@ impl App {
         let offer = Offer {
             book: job.book.clone(),
             server: job.server.clone(),
+            epoch: job.epoch,
             way,
             go,
             target,
@@ -1188,21 +1450,20 @@ impl App {
             if job.manual && !matches!(self.playback, Playback::Reading) {
                 return self.ps_go(&offer);
             }
-            self.position_sync.waiting = Some((Question::Offer(Box::new(offer)), Instant::now()));
+            let now = self.ps_clock();
+            self.position_sync.waiting = Some((Question::Offer(Box::new(offer)), now));
             return vec![Effect::Redraw];
         }
         self.ps_question(Question::Offer(Box::new(offer)), job.manual)
     }
 
-    /// Nothing moves: a manual sync sends the place here.
-    fn ps_after_stay(&mut self, job: &Job, _stay: Stay) -> Vec<Effect> {
+    /// Nothing moves: a manual sync sends the place here, when the book's
+    /// server takes it.
+    fn ps_after_stay(&mut self, job: &Job) -> Vec<Effect> {
         if !job.manual {
             return vec![Effect::Redraw];
         }
-        let sends = self
-            .catalog_server(&job.server)
-            .is_some_and(|s| direction(s.sync_direction).sends());
-        if sends {
+        if self.ps_may_send(&job.book, &job.server) {
             return self.ps_send_here(&job.server, &job.book, true);
         }
         let name = self.catalog_server_name(&job.server);
@@ -1214,15 +1475,13 @@ impl App {
     /// The server refused the sign-in: said once, nothing kept, and the
     /// password is not used again this session.
     fn ps_refused(&mut self, job: &Job) -> Vec<Effect> {
-        // A refusal of a password since replaced says nothing of the new.
-        if job.epoch == self.catalog_server_epoch(&job.server) {
-            self.catalog_password_refused(&job.server, Endpoint::Sync);
-        }
         if job.manual || self.ps_once(&job.server, "refused") {
             let name = self.catalog_server_name(&job.server);
             let m = self.msg_args("position-sync-refused", &args!["server" => name]);
-            self.error(&m);
+            self.ps_fault(job.manual, &m);
         }
+        // Moves the epoch: every other request with that password goes.
+        self.catalog_password_refused(&job.server, Endpoint::Sync);
         vec![Effect::Redraw]
     }
 
@@ -1231,26 +1490,28 @@ impl App {
         if job.manual || self.ps_once(&key, "not-matched") {
             let name = self.catalog_server_name(&job.server);
             let m = self.msg_args("position-sync-not-matched", &args!["server" => name]);
-            self.warn(&m);
+            self.ps_fault(job.manual, &m);
         }
         vec![Effect::Redraw]
     }
 
     /// Drops the place waiting for `job`'s book and server.
-    fn ps_unkeep(&mut self, job: &Job) {
-        let kept = self.ps_kept();
-        let before = kept.unsent.len();
-        kept.unsent
-            .retain(|u| !(u.book == job.book && u.server == job.server));
-        if kept.unsent.len() != before {
-            self.ps_save();
-        }
+    fn ps_unkeep_job(&mut self, job: &Job) {
+        let (book, server) = (job.book.clone(), job.server.clone());
+        self.ps_unkeep_where(|u| u.book == book && u.server == server);
     }
 
     /// Keeps `body` to send later (H7), for the address and user it was
-    /// made for.
+    /// made for, when the book still syncs with that server and its
+    /// direction sends.
     fn ps_keep(&mut self, job: &Job, body: &PlaceSent) {
+        if !self.ps_may_send(&job.book, &job.server) {
+            return;
+        }
         let place = store::Unsent::of(&job.book, &job.server, &job.mark, unix_now(), body);
+        if !place.sound() {
+            return;
+        }
         self.ps_kept().keep(place);
         self.ps_save();
     }
@@ -1259,53 +1520,43 @@ impl App {
         let name = self.catalog_server_name(&job.server);
         match sent {
             Sent::Stored { .. } => {
-                // A newer place for the book may wait since: only the
-                // one sent goes.
-                let kept = self.ps_kept();
-                let before = kept.unsent.len();
-                kept.unsent.retain(|u| {
-                    !(u.book == job.book
-                        && u.server == job.server
-                        && u.progress == body.progress
-                        && u.percentage.to_bits() == body.percentage.to_bits())
-                });
-                if kept.unsent.len() != before {
-                    self.ps_save();
-                }
+                // The server holds the book's newest place: anything kept
+                // for it there is older.
+                self.ps_unkeep_job(job);
                 if job.manual && job.answer {
                     let m = self.msg_args("position-sync-sent", &args!["server" => name]);
                     self.tell(&m);
+                    let id = job.server.clone();
                     let waiting = self
                         .ps_kept()
                         .unsent
                         .iter()
-                        .filter(|u| u.server == job.server)
+                        .filter(|u| u.server == id)
                         .count();
                     if waiting > 0 {
                         let m = self.msg_args("position-sync-pending", &args!["count" => waiting]);
                         self.note(&m);
                     }
                 }
-                self.ps_flush(&job.server);
                 vec![Effect::Redraw]
             }
             Sent::SignInRefused => {
-                self.ps_unkeep(job);
+                self.ps_unkeep_job(job);
                 self.ps_refused(job)
             }
             Sent::Final(kosync::Reason::BookRefused) => {
-                self.ps_unkeep(job);
+                self.ps_unkeep_job(job);
                 self.ps_not_matched(job)
             }
             Sent::Final(r) => {
-                self.ps_unkeep(job);
+                self.ps_unkeep_job(job);
                 if job.manual || self.ps_once(&job.server, "rejected") {
                     let reason = self.msg(r.message_id());
                     let m = self.msg_args(
                         "position-sync-rejected",
                         &args!["server" => name, "reason" => reason],
                     );
-                    self.error(&m);
+                    self.ps_fault(job.manual, &m);
                 }
                 vec![Effect::Redraw]
             }
@@ -1318,9 +1569,8 @@ impl App {
                         &args!["server" => name, "reason" => reason],
                     );
                     self.error(&m);
-                } else if self.ps_once(&job.server, "unreachable") {
-                    let m = self.msg_args("position-sync-unreachable", &args!["server" => name]);
-                    self.warn(&m);
+                } else {
+                    self.ps_unreachable(job);
                 }
                 vec![Effect::Redraw]
             }
@@ -1352,6 +1602,7 @@ impl App {
                 self.ps_question(
                     Question::Home {
                         server: job.server.clone(),
+                        epoch: job.epoch,
                         host,
                         manual: job.manual,
                     },
@@ -1366,6 +1617,7 @@ impl App {
                 self.ps_question(
                     Question::PlainHttp {
                         server: job.server.clone(),
+                        epoch: job.epoch,
                         manual: job.manual,
                     },
                     job.manual,
@@ -1374,21 +1626,19 @@ impl App {
             Failure::SignInRefused | Failure::SignInNeeded(_) => self.ps_refused(job),
             f if request::passing(&f) => {
                 keep(self);
-                let certificate = request::reason(&f).is_some_and(|r| r.is_certificate());
-                if job.manual || self.ps_once(&job.server, "unreachable") {
-                    let m = match request::reason(&f) {
-                        Some(r) if certificate => {
+                match request::reason(&f) {
+                    Some(r) if r.is_certificate() => {
+                        if job.manual || self.ps_once(&job.server, "certificate") {
                             let reason = self.msg(r.message_id());
-                            self.msg_args(
+                            let m = self.msg_args(
                                 "catalog-certificate-bad",
                                 &args!["server" => name, "reason" => reason],
-                            )
+                            );
+                            self.ps_fault(job.manual, &m);
                         }
-                        _ => self.msg_args("position-sync-unreachable", &args!["server" => name]),
-                    };
-                    self.warn(&m);
+                    }
+                    _ => self.ps_unreachable(job),
                 }
-                self.ps_send_after_fetch_failed(job);
                 vec![Effect::Redraw]
             }
             f => {
@@ -1403,7 +1653,7 @@ impl App {
                         "position-sync-rejected",
                         &args!["server" => name, "reason" => reason],
                     );
-                    self.error(&m);
+                    self.ps_fault(job.manual, &m);
                 }
                 vec![Effect::Redraw]
             }
@@ -1413,7 +1663,8 @@ impl App {
     // ----- The commands ------------------------------------------------------
 
     /// "Sync my place now": fetches the other devices' place and sends
-    /// this one, and always answers in words (H7).
+    /// this one, and always answers in words (H7). When the fetch cannot
+    /// be made, nothing is sent: the place goes at its next occasion.
     pub(crate) fn position_sync_now(&mut self) -> Vec<Effect> {
         let Some((book, path)) = self.ps_book() else {
             let m = self.msg("common-no-document");
@@ -1442,7 +1693,8 @@ impl App {
                 return vec![Effect::Redraw];
             };
             drop(conn);
-            return self.ps_send(&id, &book, path, here, Instant::now(), true, true);
+            let now = self.ps_clock();
+            return self.ps_send(&id, &book, path, here, now, true, true);
         }
         if !conn.direction.sends() {
             let name = self.catalog_server_name(&id);

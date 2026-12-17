@@ -44,8 +44,10 @@ pub(crate) enum Op {
     Fetch,
     /// This place, named on the thread.
     Send(NewPlace),
-    /// A place kept earlier, already named.
-    Resend(Box<PlaceSent>),
+    /// A place kept earlier, sent again: rebuilt from its fields, named
+    /// on the thread from the open book's file, and sent only when that
+    /// name is still the document it was kept for (lower-case hex).
+    Resend(NewPlace, String),
 }
 
 /// Everything a request needs.
@@ -63,6 +65,9 @@ pub(crate) struct Work {
 pub(crate) enum Outcome {
     /// The book could not be read for its fingerprint: nothing was sent.
     NoFingerprint,
+    /// A kept place's book is no longer the file it was kept for: nothing
+    /// was sent.
+    OtherFile,
     /// A fetch's answer.
     Fetched(Fetched),
     /// A send's answer, with the body sent.
@@ -100,27 +105,32 @@ fn name(path: &std::path::Path, naming: Naming) -> Option<Fingerprint> {
 
 /// The request itself.
 pub(crate) fn run(work: &Work, cancel: &Cancel) -> Outcome {
-    let (route, body) = match &work.op {
-        Op::Resend(body) => (Route::Send, Some(body.as_ref().clone())),
-        op => {
-            let Some(doc) = name(&work.path, work.naming) else {
-                return Outcome::NoFingerprint;
-            };
-            match op {
-                Op::Send(p) => (
-                    Route::Send,
-                    Some(PlaceSent::new(
-                        doc,
-                        p.progress.clone(),
-                        p.fraction,
-                        &p.device,
-                        &p.device_id,
-                        p.metadata.clone(),
-                    )),
-                ),
-                _ => (Route::Fetch(doc), None),
+    let Some(doc) = name(&work.path, work.naming) else {
+        return Outcome::NoFingerprint;
+    };
+    let place = match &work.op {
+        Op::Fetch => None,
+        Op::Send(p) => Some(p),
+        Op::Resend(p, kept_for) => {
+            if !kept_for.eq_ignore_ascii_case(&doc.to_hex()) {
+                return Outcome::OtherFile;
             }
+            Some(p)
         }
+    };
+    let (route, body) = match place {
+        Some(p) => (
+            Route::Send,
+            Some(PlaceSent::new(
+                doc,
+                p.progress.clone(),
+                p.fraction,
+                &p.device,
+                &p.device_id,
+                p.metadata.clone(),
+            )),
+        ),
+        None => (Route::Fetch(doc), None),
     };
     let server = work.client.server();
     let whole = route.address(&server.expose());

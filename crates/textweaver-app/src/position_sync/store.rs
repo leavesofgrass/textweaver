@@ -8,20 +8,34 @@
 //!   [`UNSENT_MAX`], each dropped after [`UNSENT_DAYS`];
 //! - the last offer the reader declined for each book.
 //!
-//! Books are named by their library key. No address, user name, key or
-//! password is written: a waiting place is bound to its server's sync
-//! address and user by a mark (a hash, [`mark`]), and a place whose mark
-//! no longer matches is dropped, never sent to a moved address.
+//! Books are named by their library key. No address, user name, key,
+//! password, device name or title is written: a waiting place keeps only
+//! its document, position string and percentage, and is bound to its
+//! server's sync address and user by a mark (a hash, [`mark`]); a place
+//! whose mark no longer matches is dropped, never sent to a moved address.
+//! When a place is sent again, its body is made anew with this computer's
+//! device name and id and the titles switch as they are then.
+//!
+//! The file is not trusted when read back: over [`MAX_FILE_BYTES`] it is
+//! not read, and a place that does not hold a 32-digit document, a
+//! position string within the crate's limit and a percentage from 0 to 1
+//! is dropped.
 
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use textweaver_catalog::kosync::{Metadata, PlaceSent, UNSENT_DAYS, UNSENT_MAX};
+use textweaver_catalog::kosync::{PlaceSent, UNSENT_DAYS, UNSENT_MAX};
+use textweaver_catalog::position::MAX_PROGRESS_BYTES;
 
 /// The file's name in the state folder.
 const FILE: &str = "position-sync.json";
+
+/// The largest file read back: far above 200 places and the choices of a
+/// large library.
+pub(crate) const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
 /// A book's own sync choice, made with "Position sync for this book".
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,25 +67,16 @@ pub(crate) struct Unsent {
     pub mark: String,
     /// When it was kept, in seconds since 1970.
     pub kept: i64,
-    /// The body's fields.
+    /// The document it was named as (32 hex digits).
     pub document: String,
+    /// The position string and the percentage.
     pub progress: String,
     pub percentage: f64,
-    pub device: String,
-    pub device_id: String,
-    /// Titles, only when the server's titles switch was on.
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub filename: Option<String>,
-    #[serde(default)]
-    pub authors: Option<String>,
 }
 
 impl Unsent {
     /// A place kept from `body`.
     pub fn of(book: &str, server: &str, mark: &str, kept: i64, body: &PlaceSent) -> Unsent {
-        let m = body.metadata.clone().unwrap_or_default();
         Unsent {
             book: book.to_owned(),
             server: server.to_owned(),
@@ -80,29 +85,20 @@ impl Unsent {
             document: body.document.clone(),
             progress: body.progress.clone(),
             percentage: body.percentage,
-            device: body.device.clone(),
-            device_id: body.device_id.clone(),
-            title: m.title,
-            filename: m.filename,
-            authors: m.authors,
         }
     }
 
-    /// The body to send now; titles only with the switch on now as well.
-    pub fn body(&self, titles: bool) -> PlaceSent {
-        let has = self.title.is_some() || self.filename.is_some() || self.authors.is_some();
-        PlaceSent {
-            document: self.document.clone(),
-            progress: self.progress.clone(),
-            percentage: self.percentage,
-            device: self.device.clone(),
-            device_id: self.device_id.clone(),
-            metadata: (titles && has).then(|| Metadata {
-                filename: self.filename.clone(),
-                title: self.title.clone(),
-                authors: self.authors.clone(),
-            }),
-        }
+    /// True when every field is one a sent place could hold.
+    pub fn sound(&self) -> bool {
+        self.document.len() == 32
+            && self
+                .document
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && !self.progress.is_empty()
+            && self.progress.len() <= MAX_PROGRESS_BYTES
+            && self.percentage.is_finite()
+            && (0.0..=1.0).contains(&self.percentage)
     }
 }
 
@@ -136,10 +132,12 @@ impl Kept {
         self.unsent.drain(..over);
     }
 
-    /// Drops places older than [`UNSENT_DAYS`] at `now`.
+    /// Drops places older than [`UNSENT_DAYS`] at `now`, and any that is
+    /// not sound.
     pub fn drop_old(&mut self, now: i64) {
         let limit = i64::try_from(UNSENT_DAYS * 86_400).unwrap_or(i64::MAX);
-        self.unsent.retain(|u| now.saturating_sub(u.kept) <= limit);
+        self.unsent
+            .retain(|u| u.sound() && now.saturating_sub(u.kept) <= limit);
     }
 
     /// Drops everything kept for server `id`: its places, and the books'
@@ -168,12 +166,25 @@ fn path(state_dir: &Path) -> PathBuf {
     state_dir.join(FILE)
 }
 
-/// The file's contents; empty when there is none or it cannot be read.
+/// The file's contents; empty when there is none, it cannot be read, or
+/// it is larger than [`MAX_FILE_BYTES`]. Unsound places are dropped.
 pub(crate) fn read(state_dir: &Path) -> Kept {
-    std::fs::read(path(state_dir))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let Ok(file) = std::fs::File::open(path(state_dir)) else {
+        return Kept::default();
+    };
+    let mut bytes = Vec::new();
+    if file
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() as u64 > MAX_FILE_BYTES
+    {
+        log::warn!("position sync state not read");
+        return Kept::default();
+    }
+    let mut kept: Kept = serde_json::from_slice(&bytes).unwrap_or_default();
+    kept.unsent.retain(Unsent::sound);
+    kept
 }
 
 /// Writes the file whole.
@@ -199,13 +210,8 @@ mod tests {
             mark: "m".into(),
             kept,
             document: "0".repeat(32),
-            progress: "1".into(),
+            progress: "tw:0.5000".into(),
             percentage: 0.5,
-            device: "textweaver".into(),
-            device_id: "d".into(),
-            title: Some("A Book".into()),
-            filename: None,
-            authors: None,
         }
     }
 
@@ -239,16 +245,6 @@ mod tests {
     }
 
     #[test]
-    fn titles_go_only_with_the_switch_on_now() {
-        let p = place("a", "s", 0);
-        assert!(p.body(false).metadata.is_none());
-        assert_eq!(
-            p.body(true).metadata.and_then(|m| m.title).as_deref(),
-            Some("A Book")
-        );
-    }
-
-    #[test]
     fn forgetting_a_server_drops_its_places_and_choices() {
         let mut k = Kept::default();
         k.keep(place("a", "s", 0));
@@ -266,5 +262,29 @@ mod tests {
         assert_eq!(m.len(), 40);
         assert!(!m.contains("reader"));
         assert_ne!(m, mark("print-of-address", "other"));
+    }
+
+    #[test]
+    fn a_hostile_file_is_not_trusted() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut k = Kept::default();
+        k.unsent.push(place("good", "s", 0));
+        let mut wide = place("wide", "s", 0);
+        wide.percentage = 7.0;
+        k.unsent.push(wide);
+        let mut odd = place("odd", "s", 0);
+        odd.document = "not a document".into();
+        k.unsent.push(odd);
+        let mut long = place("long", "s", 0);
+        long.progress = "x".repeat(MAX_PROGRESS_BYTES + 1);
+        k.unsent.push(long);
+        write(dir.path(), &k);
+        let back = read(dir.path());
+        assert_eq!(back.unsent.len(), 1);
+        assert_eq!(back.unsent[0].book, "good");
+        // A file over the limit is not read at all.
+        let big = vec![b' '; usize::try_from(MAX_FILE_BYTES).unwrap() + 10];
+        std::fs::write(path(dir.path()), big).unwrap();
+        assert_eq!(read(dir.path()), Kept::default());
     }
 }
