@@ -880,9 +880,16 @@ impl App {
         s.ca_file = ca;
         let folder = text(Field::Folder);
         if !folder.trim().is_empty()
-            && !textweaver_store::catalog_settings::catalog_folder_ok(&folder)
+            && let Some(problem) =
+                textweaver_store::catalog_settings::catalog_folder_problem(&folder)
         {
-            return Checked::Bad(Field::Folder, self.msg("catalog-form-folder-bad"));
+            use textweaver_store::catalog_settings::FolderProblem;
+            let id = match problem {
+                FolderProblem::NotFull => "catalog-form-folder-bad",
+                FolderProblem::Root => "catalog-form-folder-root",
+                FolderProblem::Name => "catalog-form-folder-bad-name",
+            };
+            return Checked::Bad(Field::Folder, self.msg(id));
         }
         s.folder = folder;
         match text(Field::Gap).parse::<u32>() {

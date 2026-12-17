@@ -3669,9 +3669,14 @@ impl App {
         if path == "catalogs.folder"
             && let Some(f) = value.as_str()
             && !f.trim().is_empty()
-            && !textweaver_store::catalog_settings::catalog_folder_ok(f)
+            && let Some(problem) = textweaver_store::catalog_settings::catalog_folder_problem(f)
         {
-            return Err(self.msg("catalog-folder-not-full-path"));
+            use textweaver_store::catalog_settings::FolderProblem;
+            return Err(self.msg(match problem {
+                FolderProblem::NotFull => "catalog-folder-not-full-path",
+                FolderProblem::Root => "catalog-folder-root",
+                FolderProblem::Name => "catalog-folder-bad-name",
+            }));
         }
         let mut tree = json(&self.settings);
         set(&mut tree, path, value);
