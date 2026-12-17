@@ -183,6 +183,29 @@ struct Rig {
     app: App,
     said: Shared<LogAnnouncer>,
     tmp: tempfile::TempDir,
+    id: String,
+    server: CatalogServer,
+}
+
+/// An app over the folders in `tmp`, with server `id` as `server`.
+fn app_in(
+    tmp: &std::path::Path,
+    id: &str,
+    server: &CatalogServer,
+) -> (App, Shared<LogAnnouncer>) {
+    let said = Shared::new(LogAnnouncer::default());
+    let mut app = App::new(AppConfig {
+        announcer: Box::new(said.clone()),
+        paths: Some(Paths::under(tmp)),
+        ..AppConfig::for_tests()
+    });
+    let server = server.clone();
+    let _ = app.update_settings(|st| {
+        st.catalogs.servers.insert(id.to_owned(), server);
+        st.catalogs.sync_other_books = id.to_owned();
+    });
+    app.catalog_bind_addresses(id);
+    (app, said)
 }
 
 impl Rig {
@@ -192,12 +215,6 @@ impl Rig {
     fn new(id: &str, s: &StandIn, change: impl FnOnce(&mut CatalogServer)) -> Rig {
         textweaver_components::fake::memory_credentials();
         let tmp = tempfile::tempdir().unwrap();
-        let said = Shared::new(LogAnnouncer::default());
-        let mut app = App::new(AppConfig {
-            announcer: Box::new(said.clone()),
-            paths: Some(Paths::under(tmp.path())),
-            ..AppConfig::for_tests()
-        });
         let mut server = CatalogServer {
             name: "Home shelf".into(),
             sync: s.url(),
@@ -207,14 +224,90 @@ impl Rig {
             ..CatalogServer::default()
         };
         change(&mut server);
-        let _ = app.update_settings(|st| {
-            st.catalogs.servers.insert(id.to_owned(), server);
-            st.catalogs.sync_other_books = id.to_owned();
-        });
-        app.catalog_bind_addresses(id);
+        let (app, said) = app_in(tmp.path(), id, &server);
         let password = credentials::Password::new(PASSWORD).unwrap();
         credentials::store_catalog_secret(&credential_accounts(id)[2], &password).unwrap();
-        Rig { app, said, tmp }
+        Rig {
+            app,
+            said,
+            tmp,
+            id: id.to_owned(),
+            server,
+        }
+    }
+
+    /// The same folders and server in a new app, as after quitting and
+    /// starting again.
+    fn restart(self) -> Rig {
+        let Rig {
+            app,
+            tmp,
+            id,
+            server,
+            ..
+        } = self;
+        drop(app);
+        let (app, said) = app_in(tmp.path(), &id, &server);
+        Rig {
+            app,
+            said,
+            tmp,
+            id,
+            server,
+        }
+    }
+
+    /// The downloads folder of server `id`.
+    fn download_folder(&self, id: &str) -> PathBuf {
+        self.app
+            .settings
+            .catalogs
+            .server_folder_in(&Paths::under(self.tmp.path()), id)
+            .unwrap()
+    }
+
+    /// Writes the download record of server `id`'s folder: one book,
+    /// "notes.txt", from server `from`, with sync value `sync`.
+    fn write_record(&self, id: &str, from: &str, sync: &str, sample: bool) {
+        let folder = self.download_folder(id);
+        let own = folder.join(crate::catalog_download::OWN_DIR);
+        std::fs::create_dir_all(&own).unwrap();
+        let record = serde_json::json!({
+            "version": 1,
+            "books": {
+                "notes.txt": {
+                    "server": from,
+                    "entry": "urn:example:notes",
+                    "link": "https://example.org/get/notes.txt",
+                    "title": "Notes",
+                    "sample": sample,
+                    "sync": sync,
+                }
+            }
+        });
+        std::fs::write(
+            own.join("catalog-record.json"),
+            serde_json::to_string_pretty(&record).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// A text file of 200 characters downloaded from this rig's server,
+    /// with its record holding `sync`, opened.
+    fn open_downloaded(&mut self, sync: &str) -> PathBuf {
+        let id = self.id.clone();
+        self.open_downloaded_from(&id, sync)
+    }
+
+    /// As [`Rig::open_downloaded`], from server `id`'s folder.
+    fn open_downloaded_from(&mut self, id: &str, sync: &str) -> PathBuf {
+        let folder = self.download_folder(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("notes.txt");
+        std::fs::write(&path, "x".repeat(200)).unwrap();
+        self.write_record(id, id, sync, false);
+        self.app.open(&path).unwrap();
+        path
     }
 
     fn texts(&self) -> Vec<String> {
@@ -687,14 +780,16 @@ fn a_manual_sync_that_cannot_fetch_sends_nothing() {
 fn forgetting_the_server_drops_its_places_and_book_choices() {
     let s = StandIn::start(|_| (503, String::new()));
     let mut r = Rig::new("ps-forget", &s, |_| {});
-    r.open_text();
+    r.open_downloaded("");
     r.settle();
     r.set_cursor(50);
     r.pause_send(Instant::now() + Duration::from_secs(60));
     assert_eq!(r.unsent(), 1);
     let book = r.book();
-    r.app
-        .position_sync_set_book_choice(&book, Some(Choice::Server("ps-forget".into())));
+    assert!(
+        r.app
+            .position_sync_set_book_choice(&book, Some(Choice::Server("ps-forget".into())))
+    );
     r.app.catalog_forget_server_data("ps-forget");
     assert_eq!(r.unsent(), 0);
     assert_eq!(r.app.position_sync_book_choice(&book), None);
@@ -834,7 +929,7 @@ fn without_the_plain_http_answer_it_asks_and_sends_nothing_first() {
 fn the_book_list_turns_sync_on_off_or_back_to_the_default() {
     let s = server_with(|_| (404, String::new()));
     let mut r = Rig::new("ps-list", &s, |_| {});
-    r.open_text();
+    r.open_downloaded("");
     r.settle();
     r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
     let list = r.app.list_model().unwrap().clone();
@@ -865,38 +960,190 @@ fn the_book_list_turns_sync_on_off_or_back_to_the_default() {
     );
 }
 
+impl Rig {
+    /// Adds a second server, `id`, named "Second shelf", whose sync
+    /// address is `s`, with the same sign-in.
+    fn add_second(&mut self, id: &str, s: &StandIn) {
+        let url = s.url();
+        let _ = self.app.update_settings(|st| {
+            st.catalogs.servers.insert(
+                id.to_owned(),
+                CatalogServer {
+                    name: "Second shelf".into(),
+                    sync: url,
+                    sync_username: "reader".into(),
+                    sync_same_login: false,
+                    sync_plain_http_allowed: true,
+                    ..CatalogServer::default()
+                },
+            );
+        });
+        self.app.catalog_bind_addresses(id);
+        let password = credentials::Password::new(PASSWORD).unwrap();
+        credentials::store_catalog_secret(&credential_accounts(id)[2], &password).unwrap();
+    }
+
+    /// No server for books not downloaded from a catalog.
+    fn no_other_books(&mut self) {
+        let _ = self
+            .app
+            .update_settings(|st| st.catalogs.sync_other_books.clear());
+    }
+}
+
 #[test]
 fn a_book_from_a_server_syncs_with_it_before_the_setting() {
     let s = server_with(|_| (404, String::new()));
     let other = server_with(|_| (404, String::new()));
     let mut r = Rig::new("ps-origin", &s, |_| {});
-    let path = r.tmp.path().join("notes.txt");
-    std::fs::write(&path, "x".repeat(200)).unwrap();
-    let key = DocKey::for_path(&path).0;
-    let _ = r.app.update_settings(|st| {
-        st.catalogs.servers.insert(
-            "ps-origin-2".into(),
-            CatalogServer {
-                name: "Second shelf".into(),
-                sync: other.url(),
-                sync_username: "reader".into(),
-                sync_same_login: false,
-                sync_plain_http_allowed: true,
-                ..CatalogServer::default()
-            },
-        );
-    });
-    r.app.catalog_bind_addresses("ps-origin-2");
-    let password = credentials::Password::new(PASSWORD).unwrap();
-    credentials::store_catalog_secret(&credential_accounts("ps-origin-2")[2], &password).unwrap();
-    r.app
-        .position_sync
-        .origins
-        .insert(key, "ps-origin-2".into());
-    r.app.open(&path).unwrap();
+    r.add_second("ps-origin-2", &other);
+    // The setting names the first server; the record, the second.
+    r.open_downloaded_from("ps-origin-2", "");
     r.settle();
     assert!(s.seen().is_empty());
     assert_eq!(other.gets().len(), 1);
+}
+
+#[test]
+fn a_downloaded_book_syncs_with_its_own_server_by_default() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-own", &s, |_| {});
+    r.no_other_books();
+    let book_path = r.open_downloaded("");
+    r.settle();
+    assert_eq!(s.gets().len(), 1);
+    let book = r.book();
+    assert_eq!(
+        r.app.position_sync_book_origin(&book).as_deref(),
+        Some("ps-rec-own")
+    );
+    assert_eq!(r.app.position_sync_book_choice(&book), None);
+    // The same file outside the server's folder has no record.
+    let plain = r.tmp.path().join("notes.txt");
+    std::fs::copy(&book_path, &plain).unwrap();
+    r.app.open(&plain).unwrap();
+    r.settle();
+    assert_eq!(s.gets().len(), 1, "no origin, no setting: nothing asked");
+}
+
+#[test]
+fn no_sync_for_this_book_holds_across_a_restart() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-off", &s, |_| {});
+    r.no_other_books();
+    let path = r.open_downloaded("");
+    r.settle();
+    r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+    r.app.dispatch(Command::Choose(1));
+    let record = std::fs::read_to_string(
+        r.download_folder("ps-rec-off")
+            .join(crate::catalog_download::OWN_DIR)
+            .join("catalog-record.json"),
+    )
+    .unwrap();
+    assert!(record.contains(r#""sync": "off""#), "{record}");
+    let mut r = r.restart();
+    r.no_other_books();
+    let seen = s.seen().len();
+    r.app.open(&path).unwrap();
+    r.settle();
+    let book = r.book();
+    assert_eq!(r.app.position_sync_book_choice(&book), Some(Choice::Off));
+    r.set_cursor(80);
+    r.sync_now();
+    assert!(status(&r).starts_with("Position sync is off for this book."));
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert_eq!(s.seen().len(), seen, "nothing left for this book");
+}
+
+#[test]
+fn a_book_choosing_another_server_syncs_with_it() {
+    let s = server_with(|_| (404, String::new()));
+    let other = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-other", &s, |_| {});
+    r.add_second("ps-rec-other-2", &other);
+    r.no_other_books();
+    let path = r.open_downloaded("ps-rec-other-2");
+    r.settle();
+    assert!(s.seen().is_empty());
+    assert_eq!(other.gets().len(), 1);
+    let mut r = r.restart();
+    r.add_second("ps-rec-other-2", &other);
+    r.no_other_books();
+    r.app.open(&path).unwrap();
+    r.settle();
+    assert!(s.seen().is_empty());
+    assert_eq!(other.gets().len(), 2, "the choice held across a restart");
+}
+
+#[test]
+fn a_record_naming_no_saved_server_or_a_path_is_ignored() {
+    for (n, sync) in ["ps-no-such-server", "../elsewhere", "off;rm"]
+        .into_iter()
+        .enumerate()
+    {
+        let s = server_with(|_| (404, String::new()));
+        let id = format!("ps-rec-bad-{n}");
+        let mut r = Rig::new(&id, &s, |_| {});
+        r.no_other_books();
+        r.open_downloaded(sync);
+        r.settle();
+        let book = r.book();
+        assert_eq!(r.app.position_sync_book_choice(&book), None, "{sync}");
+        // No choice: the book syncs with the server it came from.
+        assert_eq!(s.gets().len(), 1, "{sync}");
+    }
+}
+
+#[test]
+fn a_record_naming_a_forgotten_server_is_no_origin() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-gone", &s, |_| {});
+    r.no_other_books();
+    let folder = r.download_folder("ps-rec-gone");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("notes.txt");
+    std::fs::write(&path, "x".repeat(200)).unwrap();
+    // In this server's folder, naming a server that is not saved.
+    r.write_record("ps-rec-gone", "ps-forgotten", "", false);
+    r.app.open(&path).unwrap();
+    r.settle();
+    let book = r.book();
+    assert_eq!(r.app.position_sync_book_origin(&book), None);
+    assert!(s.seen().is_empty());
+}
+
+#[test]
+fn a_sample_never_syncs_as_the_book() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-sample", &s, |_| {});
+    let folder = r.download_folder("ps-rec-sample");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("notes.txt");
+    std::fs::write(&path, "x".repeat(200)).unwrap();
+    r.write_record("ps-rec-sample", "ps-rec-sample", "", true);
+    r.app.open(&path).unwrap();
+    r.settle();
+    r.sync_now();
+    assert!(s.seen().is_empty(), "{:?}", s.seen());
+}
+
+#[test]
+fn a_book_not_from_a_catalog_keeps_no_choice_and_says_so() {
+    let s = server_with(|_| (404, String::new()));
+    let mut r = Rig::new("ps-rec-none", &s, |_| {});
+    r.open_text();
+    r.settle();
+    r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+    assert!(r.app.list.is_none());
+    assert!(
+        r.any("No own choice: this book is not from a catalog"),
+        "{:?}",
+        r.texts()
+    );
+    let book = r.book();
+    assert!(!r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
+    assert_eq!(r.app.position_sync_book_choice(&book), None);
 }
 
 /// A record like [`record`] stored at `time`.
@@ -972,8 +1219,7 @@ fn apply(r: &mut Rig, id: &str, change: Change, elsewhere: &StandIn) {
         }
         Change::BookOff => {
             let book = r.book();
-            r.app
-                .position_sync_set_book_choice(&book, Some(Choice::Off));
+            assert!(r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
         }
         Change::SignOut => {
             let _ = r.app.catalog_sign_out();
@@ -999,7 +1245,9 @@ fn left(path: Path, change: Change) -> usize {
     let elsewhere = server_with(|_| (404, String::new()));
     let id = format!("ps-table-{path:?}-{change:?}").to_lowercase();
     let mut r = Rig::new(&id, &s, |_| {});
-    let file = r.open_text();
+    // A downloaded book: its server and its own choice ("No sync for this
+    // book", in BookOff) come from its download record.
+    let file = r.open_downloaded("");
     r.settle();
     let t0 = Instant::now();
     let secs = |n: u64| t0 + Duration::from_secs(n);
@@ -1115,14 +1363,13 @@ fn no_sync_for_this_book_drops_its_kept_places() {
     let down = Arc::new(Mutex::new(true));
     let s = server_down_when(&down);
     let mut r = Rig::new("ps-off-drops", &s, |_| {});
-    r.open_text();
+    r.open_downloaded("");
     r.settle();
     r.set_cursor(50);
     r.pause_send(Instant::now() + Duration::from_secs(60));
     assert_eq!(r.unsent(), 1);
     let book = r.book();
-    r.app
-        .position_sync_set_book_choice(&book, Some(Choice::Off));
+    assert!(r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
     assert_eq!(r.unsent(), 0);
 }
 
@@ -1175,7 +1422,7 @@ fn a_waiting_offer_is_checked_again_before_it_acts() {
                 .app
                 .update_settings(|st| st.catalogs.sync_ahead = SyncAhead::Always);
         }
-        r.open_text();
+        r.open_downloaded("");
         r.app.playback = Playback::Reading;
         let t0 = Instant::now();
         r.settle_at(t0);
@@ -1321,11 +1568,13 @@ fn a_user_name_that_cannot_be_sent_is_said_as_such() {
 fn a_book_pinned_to_a_server_without_sync_syncs_with_none() {
     let s = server_with(|_| (404, String::new()));
     let mut r = Rig::new("ps-pin-lost", &s, |_| {});
-    r.open_text();
+    r.open_downloaded("");
     r.settle();
     let book = r.book();
-    r.app
-        .position_sync_set_book_choice(&book, Some(Choice::Server("ps-pin-lost".into())));
+    assert!(
+        r.app
+            .position_sync_set_book_choice(&book, Some(Choice::Server("ps-pin-lost".into())))
+    );
     let _ = r.app.update_settings(|st| {
         if let Some(c) = st.catalogs.servers.get_mut("ps-pin-lost") {
             c.sync = String::new();
@@ -1407,7 +1656,7 @@ fn left_in_gate(path: Path, change: InGate) -> usize {
     let elsewhere = server_with(|_| (404, String::new()));
     let id = format!("ps-gate-{path:?}-{change:?}").to_lowercase();
     let mut r = Rig::new(&id, &s, |_| {});
-    r.open_text();
+    r.open_downloaded("");
     r.settle();
     let t0 = Instant::now();
     let secs = |n: u64| t0 + Duration::from_secs(n);

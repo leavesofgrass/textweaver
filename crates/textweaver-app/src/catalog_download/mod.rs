@@ -481,7 +481,6 @@ impl App {
     /// the folder of the saved server it came from: for position sync
     /// (lane 5), which server it came from and its own sync choice. A
     /// sample says so (`sample`); position sync leaves it alone.
-    #[allow(dead_code)]
     pub(crate) fn catalog_book_record(&self, path: &Path) -> Option<Book> {
         self.catalog_trusted_book(path).map(|(_, _, b)| b)
     }
@@ -490,7 +489,6 @@ impl App {
     /// `off`, or a saved server's id. False when the choice is none of
     /// those, the book has no trusted record ([`Self::catalog_book_record`]),
     /// or it could not be saved.
-    #[allow(dead_code)]
     pub(crate) fn catalog_set_book_sync(&mut self, path: &Path, sync: &str) -> bool {
         let sync = sync.trim();
         if !self.catalog_sync_choice_ok(sync) {

@@ -342,6 +342,8 @@ position-sync-pending =
     } to be sent.
 position-sync-book-set = { $title } syncs with { $server }.
 position-sync-book-none = { $title } syncs with no server.
+position-sync-book-no-record = No own choice: this book is not from a catalog, so it syncs as other books do.
+position-sync-book-not-kept = Choice not kept: the download record of { $title } could not be written.
 position-sync-not-matched = Book not on { $server } by its content. Try matching by file name in Edit a server.
 position-sync-receive-only = Sending is off for { $server }: it only receives.
 position-sync-ahead-page-ask = Go to page { $page }, as on { $device }? y or n
