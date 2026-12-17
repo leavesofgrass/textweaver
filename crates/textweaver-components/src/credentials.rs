@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn a_test_build_has_only_the_memory_store_from_the_start() {
         assert!(!system_store_in_build(), "the system store is compiled out");
-        assert!(MEMORY_ONLY);
+        const { assert!(MEMORY_ONLY) };
         // No call switched anything on: the memory is there already.
         assert!(memory(|_| ()).is_some());
         assert!(has_store());
