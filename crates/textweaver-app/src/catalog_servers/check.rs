@@ -109,6 +109,26 @@ enum SaveAsk {
     CheckNew,
 }
 
+impl SaveQuestion {
+    /// Which question, for the command line (crate::catalog_cli).
+    pub(crate) fn cli_question(&self) -> crate::catalog_cli::CliQuestion {
+        use crate::catalog_cli::CliQuestion as Q;
+        match self.kind {
+            SaveAsk::KeepPassword(_) => Q::KeepPassword,
+            SaveAsk::SameLogin => Q::SameSignIn,
+            SaveAsk::PlainHttp(end) => Q::PlainHttp {
+                sync: end == Endpoint::Sync,
+            },
+            SaveAsk::Home(end) => Q::Home {
+                sync: end == Endpoint::Sync,
+            },
+            SaveAsk::TryHttp(_) => Q::TryHttp,
+            SaveAsk::Untested(_) => Q::SaveUntested,
+            SaveAsk::CheckNew => Q::CheckNew,
+        }
+    }
+}
+
 /// What an address the form moved needs before the save goes on.
 enum KeepNeed {
     /// Nothing: not moved, already answered, or a password typed for it.
