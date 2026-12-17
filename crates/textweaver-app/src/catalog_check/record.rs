@@ -3,8 +3,11 @@
 //! the server's id (plain by the settings' own rule). It holds hashes of
 //! entry ids, shelf dates and the link last read; the "newest" level's
 //! link in its stored form only (R2: never a key), which the next check
-//! asks for; times; and a mark of the address and user name it was taken
-//! under, hashed. No user name, no title, and no address but that link.
+//! asks for, and only when it is on the catalog's own address (never for a
+//! secret address whose key cannot be held back); times; the reader's yes,
+//! hashed with the address's fingerprint; and a mark of the address and
+//! user name it was taken under, hashed. No user name, no title, no key,
+//! and no address but that link.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,9 +48,33 @@ pub(crate) struct Record {
     pub stopped: bool,
     /// When "cannot be reached" was last said, in seconds since 1970.
     pub unreachable_said: u64,
+    /// When a request last left for the server, answered or not (all but
+    /// no network): with `checked`, what the hours count from, so a server
+    /// that fails is not tried at every start.
+    pub tried: u64,
+    /// The reader's yes to the quiet check, given in this app's server
+    /// form ([`consent`]): bound to the server's id and its catalog
+    /// fingerprint. Kept here, in the state folder, never in the settings
+    /// file, so a settings file edited by hand, copied, imported or synced
+    /// cannot turn the check on. Empty: not given.
+    pub consent: String,
+    /// The hours between checks when the reader said yes: a lower setting
+    /// later does not make the checks more frequent than agreed.
+    pub agreed_hours: u32,
 }
 
 impl Record {
+    /// A record under another mark starts over; the reader's yes, which
+    /// is bound to the address by its own hash, stays.
+    pub fn restart(&mut self, mark: String) {
+        *self = Record {
+            mark,
+            consent: std::mem::take(&mut self.consent),
+            agreed_hours: self.agreed_hours,
+            ..Record::default()
+        };
+    }
+
     /// Keeps what was read at `link`: the entries' and shelves' hashes.
     pub fn take(
         &mut self,
@@ -86,15 +113,26 @@ pub(crate) fn mark(where_: &str, user: &str) -> String {
     hash(&["mark", where_, user])
 }
 
+/// The reader's yes to the quiet check of server `id`, bound to its
+/// catalog fingerprint `print`.
+pub(crate) fn consent(id: &str, print: &str) -> String {
+    hash(&["consent", id, print])
+}
+
+/// The largest record file read; a larger one is read as empty.
+const MAX_FILE: u64 = 4 * 1024 * 1024;
+
 /// The record's file, or `None` for an id that is not plain.
 fn path(state_dir: &Path, id: &str) -> Option<PathBuf> {
     catalog_server_id_ok(id).then(|| state_dir.join(format!("catalog-new-{id}.json")))
 }
 
-/// Server `id`'s record; an empty one when there is none or it cannot be
-/// read.
+/// Server `id`'s record; an empty one when there is none, it cannot be
+/// read, or it is larger than any record would be. The file is read as
+/// hostile: what it holds is checked again where it is used.
 pub(crate) fn load(state_dir: &Path, id: &str) -> Record {
     path(state_dir, id)
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE))
         .and_then(|p| std::fs::read(p).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()

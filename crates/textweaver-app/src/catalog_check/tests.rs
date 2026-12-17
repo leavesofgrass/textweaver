@@ -49,6 +49,11 @@ struct Shelf {
     members: bool,
     /// Answer every request with a server fault.
     broken: bool,
+    /// Where the first page is; `None`: `/opds`.
+    first_at: Option<String>,
+    /// Where the first page says the "newest" level is (a path here, or a
+    /// whole address elsewhere); `None`: `/new`.
+    newest_at: Option<String>,
 }
 
 /// The requests seen: each one's path and sign-in header.
@@ -128,12 +133,21 @@ fn shelf_entry(name: &str, date: &str) -> String {
 
 fn page_for(path: &str, shelf: &Shelf) -> Option<String> {
     let books = |list: &[usize]| list.iter().map(|n| book_entry(*n)).collect::<String>();
+    let first_at = shelf.first_at.as_deref().unwrap_or("/opds");
+    let newest_at = shelf.newest_at.as_deref().unwrap_or("/new");
+    let newest_path = if newest_at.starts_with('/') {
+        newest_at
+    } else {
+        "/new"
+    };
     match path {
-        "/opds" => {
+        p if p == first_at => {
             let links = if shelf.newest.is_empty() {
                 String::new()
             } else {
-                r#"<link rel="http://opds-spec.org/sort/new" href="/new" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>"#.to_owned()
+                format!(
+                    r#"<link rel="http://opds-spec.org/sort/new" href="{newest_at}" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>"#
+                )
             };
             let shelves: String = shelf
                 .shelves
@@ -146,7 +160,9 @@ fn page_for(path: &str, shelf: &Shelf) -> Option<String> {
                 &format!("{shelves}{}", books(&shelf.books)),
             ))
         }
-        "/new" if !shelf.newest.is_empty() => Some(feed("Newest", "", &books(&shelf.newest))),
+        p if p == newest_path && !shelf.newest.is_empty() => {
+            Some(feed("Newest", "", &books(&shelf.newest)))
+        }
         _ => None,
     }
 }
@@ -219,6 +235,8 @@ impl Rig {
                 .servers
                 .insert((*id).to_owned(), s.clone());
             rig.app.catalog_bind_addresses(id);
+            // A check on, as the form saves it after the reader's yes.
+            rig.app.catalog_check_saved(id, true);
         }
         rig
     }
@@ -350,7 +368,7 @@ fn the_first_check_only_takes_note_and_a_later_one_says_what_is_new() {
     let row = rig
         .app
         .catalog_check_row("home", "Home shelf, 127.0.0.1".into());
-    assert_eq!(row, "Home shelf, 127.0.0.1. 1 new book.");
+    assert_eq!(row, "Home shelf, 1 new book, 127.0.0.1");
     let (_, found) = rig.app.catalog_found("home").expect("found");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].title, "Book 3");
@@ -365,6 +383,10 @@ fn the_first_check_only_takes_note_and_a_later_one_says_what_is_new() {
         "Home shelf"
     );
     assert!(rig.app.catalog_found("home").is_some());
+    // The server's settings changed (here, a password refused, as after
+    // Sign out): what was found under the old ones is not shown.
+    rig.app.catalog_password_refused("home", Endpoint::Catalog);
+    assert!(rig.app.catalog_found("home").is_none());
     // Nothing new a day later: nothing is said.
     let mut rig = rig.restart(NEXT_DAY);
     rig.run();
@@ -385,9 +407,13 @@ fn a_server_is_checked_once_within_its_hours() {
     let mut rig = rig.restart(23 * 60 * 60);
     rig.run();
     assert_eq!(s.paths().len(), 1, "within 24 hours");
-    // The hours are the reader's: 12.
+    // The setting lowered to 12 after the reader agreed to 24: never more
+    // often than agreed.
     let _ = rig.app.update_settings(|st| st.catalogs.check_hours = 12);
     let mut rig = rig.restart(0);
+    rig.run();
+    assert_eq!(s.paths().len(), 1, "not more often than agreed");
+    let mut rig = rig.restart(2 * 60 * 60);
     rig.run();
     assert_eq!(s.paths().len(), 2);
     // Once a start: ticks later in the same run ask for nothing more.
@@ -495,7 +521,8 @@ fn an_answer_that_comes_after_the_consent_went_is_dropped() {
     rig.set_server("late", |s| s.check_new = false);
     rig.settle();
     assert!(!rig.any("Late"), "{}", rig.all());
-    assert!(!record_file(&rig.state_dir(), "late").exists());
+    let rec = rig.record("late");
+    assert!(rec.checked == 0 && rec.entries.is_empty(), "nothing kept");
 }
 
 #[test]
@@ -523,6 +550,9 @@ fn a_moved_address_sends_nothing_and_starts_over() {
     // starts over, and only takes note.
     rig.app.catalog_bind_addresses("moved");
     rig.set_server("moved", |s| s.check_new = true);
+    // The yes given for the old address does not count for the new one.
+    assert!(!rig.app.catalog_check_consented("moved"));
+    rig.app.catalog_check_saved("moved", true);
     let mut rig = rig.restart(0);
     rig.run();
     assert_eq!(new.paths().len(), 1);
@@ -595,7 +625,7 @@ fn a_password_asked_each_time_is_never_sent() {
     let mut rig = Rig::new(&[(id, entry)]);
     assert_eq!(
         rig.app.catalog_check_gate(id, false).err(),
-        Some(Skip::NeedsPassword)
+        Some(Skip::AskEachTime)
     );
     rig.run();
     assert!(s.paths().is_empty(), "{:?}", s.paths());
@@ -728,13 +758,15 @@ fn cannot_be_reached_is_said_at_most_once_a_day() {
     let mut rig = Rig::new(&[("down", checked("Down", &s.url("/opds")))]);
     rig.run();
     assert!(rig.any("Down cannot be reached."), "{}", rig.all());
-    // Started again an hour later: tried again, said nothing.
+    // Started again an hour later: a failed request counts toward the
+    // hours, so nothing is sent or said.
     let mut rig = rig.restart(60 * 60);
     rig.run();
-    assert_eq!(s.paths().len(), 2);
+    assert_eq!(s.paths().len(), 1, "once in the hours");
     assert!(!rig.any("Down"), "{}", rig.all());
     let mut rig = rig.restart(NEXT_DAY);
     rig.run();
+    assert_eq!(s.paths().len(), 2);
     assert!(rig.any("Down cannot be reached."), "{}", rig.all());
 }
 
@@ -764,12 +796,16 @@ fn check_now_asks_every_catalog_and_says_a_summary() {
     );
     rig.settle();
     assert!(
-        rig.any("Quiet check skipped for Each time: no saved password"),
+        rig.any("Quiet check skipped for Each time: it asks for the password each time."),
         "{}",
         rig.all()
     );
     assert!(rig.any("First check of Open shelf done"), "{}", rig.all());
-    assert!(rig.any("1 catalog checked."), "{}", rig.all());
+    assert!(
+        rig.any("1 catalog checked. 1 skipped: asks for the password each time."),
+        "{}",
+        rig.all()
+    );
     assert!(b.paths().is_empty());
     // Again at once: the reader's press is not held to the hours.
     rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
@@ -811,6 +847,190 @@ fn without_a_state_folder_nothing_is_sent() {
         app.catalog_check_gate("nostate", true).err(),
         Some(Skip::NoState)
     );
+}
+
+#[test]
+fn a_newest_level_on_another_address_is_never_kept_or_asked_for() {
+    let elsewhere = StandIn::start(Shelf {
+        newest: vec![5],
+        ..Shelf::default()
+    });
+    // Another port of the same host is another origin.
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        newest: vec![5],
+        newest_at: Some(elsewhere.url("/new")),
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("other-new", checked("Other", &s.url("/opds")))]);
+    rig.run();
+    assert!(rig.record("other-new").newest.is_empty());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths(), ["/opds", "/opds"], "the first page each time");
+    assert!(elsewhere.paths().is_empty(), "{:?}", elsewhere.paths());
+    // The record file is read as hostile: a link written into it by hand
+    // or by another program is not followed, and is dropped.
+    let mut rec = rig.record("other-new");
+    rec.newest = elsewhere.url("/new");
+    record::save(&rig.state_dir(), "other-new", &rec);
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(elsewhere.paths().is_empty(), "{:?}", elsewhere.paths());
+    assert_eq!(s.paths().len(), 3);
+    assert_eq!(s.paths().last().map(String::as_str), Some("/opds"));
+    assert!(rig.record("other-new").newest.is_empty());
+}
+
+#[test]
+fn a_secret_address_whose_key_cannot_be_held_back_keeps_no_link() {
+    // The key is not the address's last part, so no secret prefix can
+    // hold it back, and any link the catalog gives holds it.
+    let key = "KEYKEYKEY12";
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        newest: vec![5],
+        first_at: Some(format!("/opds/{key}/catalog")),
+        newest_at: Some(format!("/opds/{key}/new")),
+        ..Shelf::default()
+    });
+    let id = "check-secret-nokey";
+    let address = credentials::Password::new(&s.url(&format!("/opds/{key}/catalog"))).unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    let entry = CatalogServer {
+        name: "Secret".into(),
+        address_is_secret: true,
+        key_segment: 2,
+        plain_http_allowed: true,
+        check_new: true,
+        ..CatalogServer::default()
+    };
+    let mut rig = Rig::new(&[(id, entry)]);
+    rig.run();
+    assert_eq!(s.paths().len(), 1, "{}", rig.all());
+    let text = std::fs::read_to_string(record_file(&rig.state_dir(), id)).unwrap();
+    assert!(!text.contains(key) && !text.contains("127.0.0.1"), "{text}");
+    assert!(rig.record(id).newest.is_empty());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(
+        s.paths().last().map(String::as_str),
+        Some(format!("/opds/{key}/catalog").as_str()),
+        "the first page again"
+    );
+    let text = std::fs::read_to_string(record_file(&rig.state_dir(), id)).unwrap();
+    assert!(!text.contains(key), "{text}");
+}
+
+#[test]
+fn a_settings_file_cannot_turn_the_check_on() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[]);
+    // As a settings file edited by hand, copied or imported would have
+    // it: the switch on, the address and its fingerprint right, and no
+    // yes of the reader's in this app.
+    rig.app
+        .settings
+        .catalogs
+        .servers
+        .insert("from-file".into(), checked("From file", &s.url("/opds")));
+    rig.app.catalog_bind_addresses("from-file");
+    assert!(!rig.app.catalog_check_consented("from-file"));
+    assert_eq!(
+        rig.app.catalog_check_gate("from-file", false).err(),
+        Some(Skip::Off)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert!(
+        !rig.app.settings.catalogs.servers["from-file"].check_new,
+        "it reads as off"
+    );
+    // A yes kept for another server does not count for this one.
+    let mut rec = rig.record("from-file");
+    rec.consent = record::consent("another", "v1-print");
+    record::save(&rig.state_dir(), "from-file", &rec);
+    rig.set_server("from-file", |s| s.check_new = true);
+    assert!(!rig.app.catalog_check_consented("from-file"));
+}
+
+#[test]
+fn with_no_press_a_password_store_that_has_not_answered_is_not_read() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        members: true,
+        ..Shelf::default()
+    });
+    let open = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut entry = checked("Members", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    let id = "check-store-quiet";
+    let p = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut rig = Rig::new(&[
+        (id, entry),
+        ("open-shelf", checked("Open", &open.url("/opds"))),
+    ]);
+    // As on a computer whose keyring is locked or whose keychain has not
+    // yet answered this build: it might show a dialog.
+    rig.app.catalog_check.store_quiet = Some(false);
+    assert_eq!(
+        rig.app.catalog_check_gate(id, false).err(),
+        Some(Skip::StoreNotReady)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert!(!rig.any("Members"), "{}", rig.all());
+    // A catalog that needs nothing from the store is still checked.
+    assert_eq!(open.paths().len(), 1);
+}
+
+#[test]
+fn a_request_waiting_for_its_turn_is_stopped_when_the_server_changes() {
+    use crate::catalog_http::{Address, Client, Request, ServerConfig};
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("waiting", checked("Waiting", &s.url("/opds")))]);
+    // Another request of the same server holds its turn: an address that
+    // takes the request and answers nothing for a while.
+    let slow = TcpListener::bind("127.0.0.1:0").unwrap();
+    let slow_port = slow.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        if let Ok((stream, _)) = slow.accept() {
+            std::thread::sleep(Duration::from_millis(1500));
+            drop(stream);
+        }
+    });
+    let at = Address::parse(&format!("http://127.0.0.1:{slow_port}/hold")).unwrap();
+    let holder = Client::with_gate(
+        ServerConfig::new("waiting", at.clone()),
+        rig.app.catalog_gate("waiting"),
+    )
+    .unwrap();
+    let held = std::thread::spawn(move || {
+        let _ = holder.get(&Request::page(at, false));
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(121));
+    assert!(rig.app.catalog_check.job.is_some(), "waiting for its turn");
+    // The reader takes the consent back while it waits.
+    rig.set_server("waiting", |s| s.check_new = false);
+    rig.app.tick(t0 + Duration::from_secs(122));
+    assert!(rig.app.catalog_check.job.is_none(), "stopped");
+    held.join().unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
 }
 
 // ----- The question when the switch is turned on ----------------------------
@@ -861,7 +1081,9 @@ fn turning_the_check_on_asks_once_before_anything_is_sent() {
     let mut rig = Rig::new(&[]);
     add_with_check(&mut rig, "Asked shelf", &s.url("/opds"));
     assert!(
-        rig.any("Let textweaver check Asked shelf daily? y or n"),
+        rig.any(
+            "Let textweaver contact Asked shelf by itself? y or n. One request at most every 24 hours"
+        ),
         "{}",
         rig.all()
     );
@@ -876,4 +1098,5 @@ fn turning_the_check_on_asks_once_before_anything_is_sent() {
     rig.app.dispatch(Command::Confirm(Confirm::Yes));
     wait_for_test(&mut rig.app);
     assert!(rig.app.settings.catalogs.servers["kept-shelf"].check_new);
+    assert!(rig.app.catalog_check_consented("kept-shelf"));
 }

@@ -3,20 +3,27 @@
 //! of the reader's, and only where the reader said yes to it.
 //!
 //! - **When:** once, two minutes after textweaver starts, and not again
-//!   for a server within `catalogs.check_hours`. Never while a document is
+//!   for a server within `catalogs.check_hours` (nor within the hours the
+//!   reader agreed to, when the setting is lowered later) of the last
+//!   request that left for it, answered or not. Never while a document is
 //!   read aloud: the round waits, and so does what it would say.
 //! - **What:** one request a server, through browsing's own request
 //!   ([`crate::catalog_browse`]), the server's gate and its saved settings:
-//!   the catalog's "newest" level when its first page named one at the
-//!   last check, else its first page. No books, no covers, no further
-//!   levels.
+//!   the catalog's "newest" level when its first page named one on the
+//!   catalog's own address at the last check, else its first page. No
+//!   books, no covers, no further levels.
 //! - **Gates, read again at the moment of each request**
-//!   ([`App::catalog_check_gate`]): the server's switch on (its consent,
-//!   bound to its address by the saved servers, off again when the address
-//!   moves); not a catalog that asks for use by people only; the address
-//!   matching its fingerprint; a remembered password only, read from the
-//!   store then; plain HTTP only after its warning was answered yes; not
-//!   stopped by a refused password; not checked within the hours.
+//!   ([`App::catalog_check_gate`]): the server's switch on, with the
+//!   reader's yes given in this app's form for this address
+//!   ([`App::catalog_check_consented`]; a settings file cannot give it);
+//!   the system's password store open to textweaver when the request needs
+//!   it, so no dialog of the system's can open unasked; not a catalog that
+//!   asks for use by people only; the address matching its fingerprint; a
+//!   remembered password only, read from the store then; plain HTTP only
+//!   after its warning was answered yes; not stopped by a refused
+//!   password; not checked within the hours. A request waiting for its
+//!   turn is stopped when any of them no longer holds, or the server's
+//!   settings change.
 //! - **"New"** is an entry id not seen at the last check, kept as a hash
 //!   in the state folder ([`record`]); a first check only takes note, and
 //!   says so. On a first page of shelves, a shelf whose own date changed
@@ -27,7 +34,9 @@
 //!   the next start tries again.
 //!
 //! "Check for new books now" does the same for every saved catalog, at
-//! the reader's press, and says what it found, server by server.
+//! the reader's press, quiet check on or off, and says what it found,
+//! server by server, then how many were checked and how many skipped and
+//! why. It never asks for a password.
 
 mod record;
 #[cfg(test)]
@@ -44,9 +53,10 @@ use textweaver_lexicon::args;
 
 use crate::app::App;
 use crate::catalog_browse::{Fetched, Target, Want, start_fetch};
-use crate::catalog_http::{Cancel, Client, Credentials, Failure, Reason};
+use crate::catalog_http::{Address, Cancel, Client, Credentials, Failure, Reason};
 use crate::catalog_servers::{ConfigProblem, Endpoint, human_use_only};
 use crate::command::Effect;
+use textweaver_components::credentials;
 
 /// How long after the start the check runs.
 const AFTER_START: Duration = Duration::from_secs(120);
@@ -83,14 +93,46 @@ pub(crate) enum Skip {
     /// A refused password stopped the checks until the reader signs in by
     /// hand.
     Stopped,
-    /// It signs in, and no remembered password can be used: asked each
-    /// time, held back, signed out, or not answered by the store.
+    /// It signs in, and asks for the password each time: never prompted
+    /// for by a check.
+    AskEachTime,
+    /// It signs in, and no remembered password can be used: none saved,
+    /// held back, signed out, or not answered by the store.
     NeedsPassword,
     /// Plain HTTP with something to protect, and its warning not answered
     /// yes.
     PlainHttp,
     /// No state folder to keep what it saw in.
     NoState,
+    /// The request needs the system's password store, which has not
+    /// answered in this session, and might show a dialog of its own (a
+    /// locked keyring, a keychain asking about a new build). Unattended
+    /// checks only; the next start tries again.
+    StoreNotReady,
+}
+
+impl Skip {
+    /// The reason in the summary of "Check for new books now", as the
+    /// message `catalog-check-now-skipped` selects it.
+    fn reason(self) -> &'static str {
+        match self {
+            Skip::AskEachTime => "each-time",
+            Skip::NeedsPassword => "password",
+            Skip::HumanUseOnly => "people",
+            Skip::AddressChanged => "address",
+            Skip::Stopped => "stopped",
+            Skip::PlainHttp => "plain",
+            _ => "other",
+        }
+    }
+}
+
+/// "Check for new books now", while it runs: what was read and skipped.
+#[derive(Default)]
+struct Summary {
+    read: usize,
+    /// Servers passed over, by reason ([`Skip::reason`]).
+    skipped: BTreeMap<&'static str, usize>,
 }
 
 /// What a message is.
@@ -111,6 +153,8 @@ struct Job {
     /// At the reader's press ("Check for new books now").
     asked: bool,
     client: Arc<Client>,
+    /// The secret prefix of the address it was sent to, if any.
+    prefix: Option<SecretPrefix>,
     rx: Receiver<Fetched>,
     cancel: Cancel,
 }
@@ -119,6 +163,9 @@ struct Job {
 struct Found {
     link: SecretLink,
     entries: Vec<Entry>,
+    /// The server's settings' number when they were found: under another
+    /// (an edit, Sign out, a moved address) they are not shown.
+    epoch: u64,
 }
 
 /// The quiet check's state, in [`App`].
@@ -131,14 +178,17 @@ pub(crate) struct Checker {
     /// Servers to check, each with whether the reader asked.
     queue: VecDeque<(String, bool)>,
     job: Option<Job>,
-    /// "Check for new books now": the catalogs read so far.
-    summary: Option<usize>,
+    /// "Check for new books now": what was read and skipped so far.
+    summary: Option<Summary>,
     found: BTreeMap<String, Found>,
     /// What waits for reading aloud to stop.
     held: Vec<Said>,
     /// Tests: the wall clock, in seconds since 1970.
     #[cfg(test)]
     wall: Option<u64>,
+    /// Tests: whether the password store answers without a dialog.
+    #[cfg(test)]
+    store_quiet: Option<bool>,
 }
 
 /// The "newest" level a first page names: its own link, else a shelf's.
@@ -153,6 +203,29 @@ fn newest_link(page: &Page) -> Option<&SecretLink> {
                 .find(|l| l.rel == Rel::SortNew && l.is_level())
         })
         .map(|l| &l.href)
+}
+
+/// Whether `link` is on the catalog's own `address`, so the check may keep
+/// it and send its one request there: for a secret address, a link under
+/// its secret prefix (none when the prefix cannot hold the key back, as
+/// such a link would hold the key); else a plain link with the same
+/// scheme, host and port. A link from a page or from the record file,
+/// which is read as hostile, passes this before it is kept or used.
+fn on_own_origin(link: &SecretLink, address: &Address, prefix: Option<&SecretPrefix>) -> bool {
+    let whole = if address.is_secret() {
+        if prefix.is_none() || !link.is_under_secret() {
+            return false;
+        }
+        link.address(prefix)
+    } else {
+        if link.is_under_secret() {
+            return false;
+        }
+        link.address(None)
+    };
+    whole
+        .and_then(|w| Address::parse(&w).ok())
+        .is_some_and(|a| a.origin() == address.origin())
 }
 
 impl App {
@@ -206,7 +279,7 @@ impl App {
         let c = &mut self.catalog_check;
         c.queue.retain(|(id, _)| !ids.contains(id));
         c.queue.extend(ids.iter().map(|id| (id.clone(), true)));
-        c.summary = Some(0);
+        c.summary = Some(Summary::default());
         let m = self.msg_args("catalog-check-now-started", &args!["count" => ids.len()]);
         self.note(&m);
         self.catalog_check_next();
@@ -218,6 +291,18 @@ impl App {
     pub(crate) fn catalog_check_tick(&mut self, now: Instant) -> Vec<Effect> {
         let started = *self.catalog_check.started.get_or_insert(now);
         let mut said = self.catalog_check_flush();
+        // A request still waiting for its turn (behind a page or a book of
+        // the same server) is stopped once its server changed: Sign out,
+        // an edit, a consent taken back, a moved address.
+        if self
+            .catalog_check
+            .job
+            .as_ref()
+            .is_some_and(|job| !self.catalog_check_still(job))
+            && let Some(job) = self.catalog_check.job.take()
+        {
+            job.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         if let Some(job) = self.catalog_check.job.as_ref() {
             let fetched = match job.rx.try_recv() {
                 Ok(f) => Some(f),
@@ -288,24 +373,48 @@ impl App {
         }
         if self.catalog_check.job.is_none()
             && self.catalog_check.queue.is_empty()
-            && let Some(read) = self.catalog_check.summary.take()
+            && let Some(summary) = self.catalog_check.summary.take()
         {
-            let m = if read == 0 {
+            let mut m = if summary.read == 0 {
                 self.msg("catalog-check-now-none")
             } else {
-                self.msg_args("catalog-check-now-done", &args!["count" => read])
+                self.msg_args("catalog-check-now-done", &args!["count" => summary.read])
             };
+            for (reason, count) in summary.skipped {
+                m.push(' ');
+                m.push_str(&self.msg_args(
+                    "catalog-check-now-skipped",
+                    &args!["count" => count, "reason" => reason],
+                ));
+            }
             self.catalog_check_say(Said::Routine(m));
             said = true;
         }
         said
     }
 
+    /// True while `job` may still be sent and its answer kept: its server
+    /// is there with the same settings' number, and, unless the reader
+    /// asked, its quiet check is still on.
+    fn catalog_check_still(&self, job: &Job) -> bool {
+        self.catalog_server(&job.server)
+            .is_some_and(|s| job.asked || s.check_new)
+            && self.catalog_server_epoch(&job.server) == job.epoch
+    }
+
     /// Why server `id` was not checked, in words, at the reader's press.
     fn catalog_check_say_skip(&mut self, id: &str, skip: Skip) {
         let name = self.catalog_server_name(id);
+        if !matches!(skip, Skip::NoCatalog | Skip::Off | Skip::NotDue)
+            && let Some(summary) = self.catalog_check.summary.as_mut()
+        {
+            *summary.skipped.entry(skip.reason()).or_insert(0) += 1;
+        }
         let said = match skip {
             Skip::NoCatalog | Skip::Off | Skip::NotDue => return,
+            Skip::AskEachTime => Said::Routine(
+                self.msg_args("catalog-check-asks-each-time", &args!["server" => name]),
+            ),
             Skip::HumanUseOnly => {
                 Said::Routine(self.msg_args("catalog-check-unavailable", &args!["server" => name]))
             }
@@ -318,7 +427,7 @@ impl App {
             Skip::NeedsPassword => Said::Routine(
                 self.msg_args("catalog-check-needs-password", &args!["server" => name]),
             ),
-            Skip::PlainHttp | Skip::NoState => {
+            Skip::PlainHttp | Skip::NoState | Skip::StoreNotReady => {
                 Said::Routine(self.msg_args("catalog-check-skipped", &args!["server" => name]))
             }
         };
@@ -329,6 +438,7 @@ impl App {
     fn catalog_check_start(&mut self, id: &str, asked: bool) -> Result<(), Skip> {
         let ready = self.catalog_check_gate(id, asked)?;
         let client = Arc::clone(&ready.target.client);
+        let prefix = ready.target.prefix.clone();
         let (rx, cancel) = start_fetch(ready.target, Want::Page(ready.link.clone()));
         self.catalog_check.job = Some(Job {
             server: id.to_owned(),
@@ -338,6 +448,7 @@ impl App {
             first_page: ready.first_page,
             asked,
             client,
+            prefix,
             rx,
             cancel,
         });
@@ -347,17 +458,37 @@ impl App {
     /// Every gate a request of the check passes, read now, and what it
     /// is sent with: the server's own client settings from the saved
     /// servers, with no password but a remembered one. `asked` is the
-    /// reader's press: the switch and the hours are not needed then; every
-    /// other gate is.
+    /// reader's press: the switch and the hours are not needed then, and
+    /// the password store may be read; every other gate is, and no
+    /// password is ever asked for.
     pub(crate) fn catalog_check_gate(&mut self, id: &str, asked: bool) -> Result<Ready, Skip> {
-        // An address moved by an import or a hand edit turns its consents
-        // off here, before they are read.
-        self.catalog_check_origins();
         let server = self.catalog_server(id).cloned().ok_or(Skip::NoCatalog)?;
         if !server.has_catalog() {
             return Err(Skip::NoCatalog);
         }
         if !asked && !server.check_new {
+            return Err(Skip::Off);
+        }
+        let user = self.catalog_user(id, Endpoint::Catalog);
+        if !user.is_empty() && !server.remember_password {
+            return Err(Skip::AskEachTime);
+        }
+        // With no press, the system's password store is read only when it
+        // cannot show a dialog of its own: nothing the reader did would
+        // explain one.
+        let needs_store = server.address_is_secret || !user.is_empty();
+        if asked || self.catalog_check_store_quiet() {
+            // An address moved by an import or a hand edit turns its
+            // consents off here, before they are read.
+            self.catalog_check_origins();
+        } else if needs_store {
+            return Err(Skip::StoreNotReady);
+        } else {
+            // This server's own address is matched below, from the
+            // settings alone; only the consents are swept here.
+            self.catalog_check_consents();
+        }
+        if !asked && !self.catalog_check_consented(id) {
             return Err(Skip::Off);
         }
         let mut config = match self.catalog_server_config(id, Endpoint::Catalog) {
@@ -374,7 +505,6 @@ impl App {
             .as_ref()
             .map(|p| p.state_dir())
             .ok_or(Skip::NoState)?;
-        let user = self.catalog_user(id, Endpoint::Catalog);
         // A secret address is marked by its origin only, never its key.
         let where_ = if address.is_secret() {
             let scheme = if address.is_https() { "https" } else { "http" };
@@ -385,7 +515,7 @@ impl App {
         let mark = record::mark(&where_, &user);
         let mut rec = record::load(&state_dir, id);
         if rec.mark != mark {
-            rec = record::Record::default();
+            rec.restart(mark.clone());
         }
         if rec.stopped {
             // Signed in by hand since: the checks start again.
@@ -397,8 +527,17 @@ impl App {
         }
         if !asked {
             let now = self.catalog_check_wall();
-            let hours = u64::from(self.settings.catalogs.check_hours.max(1));
-            if rec.checked != 0 && now >= rec.checked && now - rec.checked < hours * 3600 {
+            // Never more often than the reader agreed to, nor than the
+            // setting says now; counted from the last request that left,
+            // answered or not.
+            let hours = self
+                .settings
+                .catalogs
+                .check_hours
+                .max(rec.agreed_hours)
+                .max(1);
+            let last = rec.checked.max(rec.tried);
+            if last != 0 && now >= last && now - last < u64::from(hours) * 3600 {
                 return Err(Skip::NotDue);
             }
         }
@@ -425,9 +564,17 @@ impl App {
             .ok()
             .and_then(|c| c.page_link())
             .ok_or(Skip::NoCatalog)?;
+        // The record is read as hostile: a "newest" link that is not on
+        // this address now (edited, or kept for an address since moved)
+        // is dropped, and the first page is read.
         let newest = (!rec.newest.is_empty())
             .then(|| SecretLink::from_stored(&rec.newest))
-            .flatten();
+            .flatten()
+            .filter(|l| on_own_origin(l, &address, prefix.as_ref()));
+        if newest.is_none() && !rec.newest.is_empty() {
+            rec.newest.clear();
+            record::save(&state_dir, id, &rec);
+        }
         let (link, first_page) = match newest {
             Some(l) => (l, false),
             None => (root, true),
@@ -455,10 +602,7 @@ impl App {
         // The server changed while the request ran (an edit, a consent
         // taken back, Sign out, Forget): nothing it brought is kept or
         // said, and nothing is learned from it.
-        let still = self
-            .catalog_server(&id)
-            .is_some_and(|s| job.asked || s.check_new)
-            && self.catalog_server_epoch(&id) == job.epoch;
+        let still = self.catalog_check_still(&job);
         let Some(state_dir) = self.paths.as_ref().map(|p| p.state_dir()) else {
             return;
         };
@@ -467,18 +611,25 @@ impl App {
         }
         let mut rec = record::load(&state_dir, &id);
         if rec.mark != job.mark {
-            rec = record::Record {
-                mark: job.mark.clone(),
-                ..record::Record::default()
-            };
+            rec.restart(job.mark.clone());
         }
         let name = self.catalog_server_name(&id);
         let now = self.catalog_check_wall();
+        // Every request that left counts toward the hours, so a server
+        // that fails is tried once in them, not at every start; with no
+        // network nothing left.
+        let left = !matches!(
+            fetched,
+            Fetched::Failed(Failure::Stopped | Failure::Failed(Reason::NoNetwork))
+        );
+        if left {
+            rec.tried = now;
+        }
         match fetched {
             Fetched::Page(page) => {
                 self.catalog_learned(&id, Endpoint::Catalog, &job.client);
-                if let Some(read) = self.catalog_check.summary.as_mut().filter(|_| job.asked) {
-                    *read += 1;
+                if let Some(summary) = self.catalog_check.summary.as_mut().filter(|_| job.asked) {
+                    summary.read += 1;
                 }
                 self.catalog_check_read(&id, &job, *page, &mut rec, now);
             }
@@ -568,7 +719,11 @@ impl App {
                 .count();
         }
         if job.first_page {
+            // Kept only on the catalog's own address, and never for a
+            // secret address whose key cannot be held back: then the first
+            // page is read each time.
             rec.newest = newest_link(&page)
+                .filter(|l| on_own_origin(l, job.client.server(), job.prefix.as_ref()))
                 .map(SecretLink::stored)
                 .unwrap_or_default();
         }
@@ -597,9 +752,11 @@ impl App {
                 .or_insert_with(|| Found {
                     link: job.link.clone(),
                     entries: Vec::new(),
+                    epoch: job.epoch,
                 });
-            if found.link != job.link {
+            if found.link != job.link || found.epoch != job.epoch {
                 found.link = job.link.clone();
+                found.epoch = job.epoch;
                 found.entries.clear();
             }
             let had: BTreeSet<String> = found.entries.iter().map(record::key).collect();
@@ -633,8 +790,14 @@ impl App {
         if unseen == 0 {
             return row;
         }
+        // The count right after the name, so it stays on a short line:
+        // "Home shelf, 1 new book, books.example".
         let count = self.msg_args("name-catalog-row-new-books", &args!["count" => unseen]);
-        format!("{row}. {count}.")
+        let name = self.catalog_server_name(id);
+        match row.strip_prefix(name.as_str()) {
+            Some(rest) => format!("{name}, {count}{rest}"),
+            None => format!("{count}, {row}"),
+        }
     }
 
     /// The reader opened server `id`: the servers list stops counting its
@@ -651,23 +814,112 @@ impl App {
     }
 
     /// The books the check found new on server `id` in this session, and
-    /// the level they were found in.
+    /// the level they were found in; none once the server's settings
+    /// changed (an edit, Sign out, a moved address).
     pub(crate) fn catalog_found(&self, id: &str) -> Option<(SecretLink, Vec<Entry>)> {
+        self.catalog_found_now(id)
+            .map(|f| (f.link.clone(), f.entries.clone()))
+    }
+
+    fn catalog_found_now(&self, id: &str) -> Option<&Found> {
+        let epoch = self.catalog_server_epoch(id);
         self.catalog_check
             .found
             .get(id)
-            .filter(|f| !f.entries.is_empty())
-            .map(|f| (f.link.clone(), f.entries.clone()))
+            .filter(|f| !f.entries.is_empty() && f.epoch == epoch)
     }
 
     /// "New since my last visit, 3 books".
     pub(crate) fn catalog_new_since_row(&self, id: &str) -> String {
-        let n = self
-            .catalog_check
-            .found
-            .get(id)
-            .map_or(0, |f| f.entries.len());
+        let n = self.catalog_found_now(id).map_or(0, |f| f.entries.len());
         self.msg_args("name-catalog-new-since", &args!["count" => n])
+    }
+
+    /// True when the password store can be read with no press: on
+    /// Windows, whose store never shows a dialog; elsewhere only once it
+    /// has answered in this session (an unlocked keyring, a keychain that
+    /// knows this build). `keyring` cannot promise a silent read on macOS
+    /// or Linux, so until then an unattended check that needs the store
+    /// is skipped.
+    fn catalog_check_store_quiet(&self) -> bool {
+        #[cfg(test)]
+        if let Some(quiet) = self.catalog_check.store_quiet {
+            return quiet;
+        }
+        cfg!(windows) || credentials::store_answered()
+    }
+
+    /// True when server `id`'s quiet check is on with the reader's yes,
+    /// given in this app's form for the catalog address it has now (its
+    /// fingerprint). A switch set any other way (a settings file edited
+    /// by hand, copied, imported or synced) has no yes in this computer's
+    /// state folder, and counts as off.
+    pub(crate) fn catalog_check_consented(&self, id: &str) -> bool {
+        let Some(server) = self.catalog_server(id) else {
+            return false;
+        };
+        let Some(state_dir) = self.paths.as_ref().map(|p| p.state_dir()) else {
+            return false;
+        };
+        if !server.check_new || server.catalog_origin.is_empty() {
+            return false;
+        }
+        let rec = record::load(&state_dir, id);
+        !rec.consent.is_empty() && rec.consent == record::consent(id, &server.catalog_origin)
+    }
+
+    /// Turns off every quiet check that has no yes of the reader's
+    /// ([`App::catalog_check_consented`]), so it reads as off, in the form
+    /// too, until the reader turns it on and answers. Run with the address
+    /// checks (at start, after an import, before a request); reads no
+    /// password store.
+    pub(crate) fn catalog_check_consents(&mut self) {
+        if self.paths.is_none() {
+            return;
+        }
+        let off: Vec<String> = self
+            .settings
+            .catalogs
+            .servers
+            .iter()
+            .filter(|(id, s)| s.check_new && !self.catalog_check_consented(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        if off.is_empty() {
+            return;
+        }
+        let _ = self.update_settings(|s| {
+            for id in &off {
+                if let Some(server) = s.catalogs.servers.get_mut(id) {
+                    server.check_new = false;
+                }
+            }
+        });
+    }
+
+    /// Server `id` was saved from its form. `yes`: the reader answered yes
+    /// to the quiet check's question in this save, which is kept with the
+    /// address's fingerprint and the hours agreed. A check left on with no
+    /// valid yes is turned off; a check turned off drops the yes.
+    pub(crate) fn catalog_check_saved(&mut self, id: &str, yes: bool) {
+        let Some(state_dir) = self.paths.as_ref().map(|p| p.state_dir()) else {
+            return;
+        };
+        let Some(server) = self.catalog_server(id).cloned() else {
+            return;
+        };
+        let mut rec = record::load(&state_dir, id);
+        if server.check_new && yes && !server.catalog_origin.is_empty() {
+            rec.consent = record::consent(id, &server.catalog_origin);
+            rec.agreed_hours = self.settings.catalogs.check_hours;
+            record::save(&state_dir, id, &rec);
+        } else if server.check_new {
+            self.catalog_check_consents();
+        } else if !rec.consent.is_empty() {
+            rec.consent.clear();
+            rec.agreed_hours = 0;
+            record::save(&state_dir, id, &rec);
+        }
     }
 
     /// Server `id` was forgotten (R9): its record goes, with what was

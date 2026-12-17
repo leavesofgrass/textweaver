@@ -42,11 +42,13 @@ catalog-book-sample
 catalog-book-subscribe
 catalog-certificate-bad
 catalog-check-ask
+catalog-check-asks-each-time
 catalog-check-declined
 catalog-check-first
 catalog-check-needs-password
 catalog-check-now-done
 catalog-check-now-none
+catalog-check-now-skipped
 catalog-check-now-started
 catalog-check-skipped
 catalog-check-stopped

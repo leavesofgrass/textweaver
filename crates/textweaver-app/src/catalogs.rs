@@ -95,6 +95,8 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-check-now-started",
     "catalog-check-now-done",
     "catalog-check-now-none",
+    "catalog-check-now-skipped",
+    "catalog-check-asks-each-time",
     // Not yet said by any lane.
     "position-sync-sent",
     "position-sync-up-to-date",

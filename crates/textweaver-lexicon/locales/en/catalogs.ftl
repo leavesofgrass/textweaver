@@ -257,7 +257,11 @@ catalog-download-newer = Newer copy of { $title } in { $server }.
 catalog-download-exists = Already downloaded: { $title }. Opening it.
 
 ## Checking quietly for new books.
-catalog-check-ask = Let textweaver check { $server } daily? y or n. One request a day, for new books.
+catalog-check-ask =
+    Let textweaver contact { $server } by itself? y or n. One request at most every { $hours ->
+        [one] hour
+       *[other] { $hours } hours
+    }, to look for new books.
 catalog-check-first = First check of { $server } done. It only takes note; later checks report new books.
 catalog-new-books =
     { $count ->
@@ -270,10 +274,11 @@ catalog-shelves-changed =
         [one] 1 shelf
        *[other] { $count } shelves
     } changed in { $server }.
-catalog-check-needs-password = Quiet check skipped for { $server }: no saved password. Save one with Edit a server.
+catalog-check-needs-password = Quiet check skipped for { $server }: no saved password in use. Sign in by hand, or save one with Edit a server.
+catalog-check-asks-each-time = Quiet check skipped for { $server }: it asks for the password each time.
 catalog-check-stopped = Quiet checks stopped for { $server }: its password was refused. Sign in by hand to start them again.
 catalog-check-unavailable = No quiet check for { $server }: it asks for use by people only. Browse it with Catalogs instead.
-catalog-check-unreachable = { $server } cannot be reached. The quiet check tries again at the next start.
+catalog-check-unreachable = { $server } cannot be reached. The quiet check tries again later.
 catalog-check-skipped = Quiet check skipped for { $server }. Open it in Catalogs to see why.
 catalog-check-declined = Quiet check off for { $server }.
 catalog-check-now-started =
@@ -287,6 +292,19 @@ catalog-check-now-done =
        *[other] { $count } catalogs checked.
     }
 catalog-check-now-none = No catalog could be checked now.
+catalog-check-now-skipped =
+    { $count ->
+        [one] 1 skipped
+       *[other] { $count } skipped
+    }: { $reason ->
+        [each-time] asks for the password each time
+        [password] no saved password in use
+        [people] for use by people only
+        [address] its address changed
+        [stopped] its password was refused
+        [plain] plain HTTP sign-in not allowed
+       *[other] not ready now
+    }.
 name-catalog-new-since =
     New since my last visit, { $count ->
         [one] 1 book

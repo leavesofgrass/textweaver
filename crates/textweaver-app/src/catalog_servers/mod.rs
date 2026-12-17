@@ -438,6 +438,9 @@ impl App {
                 }
             }
         }
+        // A quiet check with no yes given in this app reads as off
+        // (crate::catalog_check).
+        self.catalog_check_consents();
     }
 
     /// True when server `id`'s sync fingerprint differs from the one its
