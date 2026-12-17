@@ -208,7 +208,9 @@ cw-setup-any-row-dah
 cw-setup-any-row-dit
 cw-setup-any-row-listening
 cw-setup-any-row-uses-dah
+cw-setup-any-row-uses-dah-warn
 cw-setup-any-row-uses-dit
+cw-setup-any-row-uses-dit-warn
 cw-setup-any-stopped
 cw-setup-any-unknown
 cw-setup-any-warn-control

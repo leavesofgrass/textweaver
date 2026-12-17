@@ -574,6 +574,9 @@ cw-setup-any-row-dah = Enter: press any key for the dah
 cw-setup-any-row-listening = Listening for a key. Escape stops
 cw-setup-any-row-uses-dit = Enter uses { $key } as the dit
 cw-setup-any-row-uses-dah = Enter uses { $key } as the dah
+# $warning is one of the cw-setup-any-warn messages, kept on the row.
+cw-setup-any-row-uses-dit-warn = Enter uses { $key } as the dit. { $warning }
+cw-setup-any-row-uses-dah-warn = Enter uses { $key } as the dah. { $warning }
 cw-setup-any-press-dit = Press the key for the dit. Escape stops.
 cw-setup-any-press-dah = Press the key for the dah. Escape stops.
 cw-setup-any-heard = Heard { $key }. Enter uses it.

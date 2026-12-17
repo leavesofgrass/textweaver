@@ -572,7 +572,7 @@ impl App {
             Got::Note { note, .. } => {
                 self.msg_args("cw-setup-what-note", &args!["note" => note as i64])
             }
-            Got::Key(k) => k.as_str().to_owned(),
+            Got::Key(k) => self.key_said(k),
         }
     }
 
@@ -722,10 +722,13 @@ impl App {
                     "cw-setup-row-keys",
                     &args!["keys" => self.msg(keys_word(self.settings.speech.cw.keys_preset))],
                 ),
-                Some(k) if self.setup_key_mapped(k) => {
-                    self.msg_args("cw-setup-row-keys-already", &args!["key" => k.as_str()])
+                Some(k) if self.setup_key_mapped(k) => self.msg_args(
+                    "cw-setup-row-keys-already",
+                    &args!["key" => self.key_said(k)],
+                ),
+                Some(k) => {
+                    self.msg_args("cw-setup-row-keys-learn", &args!["key" => self.key_said(k)])
                 }
-                Some(k) => self.msg_args("cw-setup-row-keys-learn", &args!["key" => k.as_str()]),
             }
         };
         rows.push((RowKey::Keys, keys));
@@ -2014,7 +2017,7 @@ impl App {
                 if !repeat && let Some((row, count)) = self.setup_row_of(&RowKey::Keys) {
                     let mut msg = self.msg_args(
                         "cw-setup-heard-key",
-                        &args!["key" => k.as_str(), "row" => (row + 1) as i64, "count" => count as i64],
+                        &args!["key" => self.key_said(k), "row" => (row + 1) as i64, "count" => count as i64],
                     );
                     if on_row && !self.setup_key_mapped(k) {
                         msg.push(' ');
@@ -2862,7 +2865,7 @@ impl App {
                         }
                         self.msg_args(
                             "cw-setup-saved-keys",
-                            &args!["dit" => d.as_str(), "dah" => a.as_str()],
+                            &args!["dit" => self.key_said(d), "dah" => self.key_said(a)],
                         )
                     }
                     None => {
@@ -2870,7 +2873,10 @@ impl App {
                         calls.push(("speech.cw.keys_dah", Value::from("")));
                         calls.push(("speech.cw.keys_straight", Value::from(d.as_str())));
                         calls.push(("speech.cw.keys_preset", Value::from("custom")));
-                        self.msg_args("cw-setup-saved-straight-key", &args!["key" => d.as_str()])
+                        self.msg_args(
+                            "cw-setup-saved-straight-key",
+                            &args!["key" => self.key_said(d)],
+                        )
                     }
                 };
                 self.setup_save(calls, &line, now)

@@ -436,6 +436,10 @@ fn every_label_and_message_passes_the_check() {
         ("seconds", Arg::Num(60)),
         ("button", Arg::Str("middle mouse".into())),
         (
+            "warning",
+            Arg::Str("It also stops a screen reader speaking.".into()),
+        ),
+        (
             "ways",
             Arg::Str("a MIDI key, a keyboard key, a mouse button".into()),
         ),
@@ -1293,7 +1297,7 @@ fn hearable_key_is_taken_and_arrows_pass() {
         KeyVerdict::Pass
     );
     assert!(
-        r.all_said().contains("Heard key KeyQ, row 3 of 8."),
+        r.all_said().contains("Heard key Q, row 3 of 8."),
         "{}",
         r.all_said()
     );
@@ -1412,7 +1416,7 @@ fn every_press_is_said_with_its_row() {
         "{said}"
     );
     assert!(
-        said.contains("Heard key BracketRight, row 3 of 8."),
+        said.contains("Heard key right bracket, row 3 of 8."),
         "{said}"
     );
     assert!(
@@ -1748,13 +1752,13 @@ fn learned_bracket_pair_saves_the_brackets_preset() {
     let mut r = rig_with(s, vec![], Some(CwFrontend::app()));
     r.act(ActionId::CwSetupKey);
     r.press_key("BracketLeft", Instant::now());
-    r.enter(r.row_starting("Enter learns keys, heard BracketLeft"));
+    r.enter(r.row_starting("Enter learns keys, heard left bracket"));
     r.press_key("BracketRight", Instant::now());
     r.key(ListKey::Enter);
     assert_eq!(r.app.settings().speech.cw.keys_preset, CwKeys::Brackets);
     assert!(
         r.all_said()
-            .contains("Saved: keys. Dit BracketLeft, dah BracketRight.")
+            .contains("Saved: keys. Dit left bracket, dah right bracket.")
     );
     r.done();
 }
@@ -1764,7 +1768,7 @@ fn learned_other_keys_save_as_custom() {
     let mut r = rig(vec![]);
     r.act(ActionId::CwSetupKey);
     r.press_key("KeyZ", Instant::now());
-    r.enter(r.row_starting("Enter learns keys, heard KeyZ"));
+    r.enter(r.row_starting("Enter learns keys, heard Z"));
     r.press_key("KeyX", Instant::now());
     r.key(ListKey::Enter);
     let cw = &r.app.settings().speech.cw;
@@ -1782,7 +1786,7 @@ fn mapped_key_says_it_is_already_a_morse_key() {
     let mut r = rig(vec![]);
     r.act(ActionId::CwSetupKey);
     r.press_key("BracketLeft", Instant::now());
-    let row = r.row_starting("Already a Morse key: BracketLeft");
+    let row = r.row_starting("Already a Morse key: left bracket");
     let mark = r.mark();
     r.enter(row);
     assert!(

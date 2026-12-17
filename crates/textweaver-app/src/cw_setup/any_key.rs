@@ -36,8 +36,8 @@ use crate::cw_source::{KeyName, KeyPhase};
 pub(super) struct AnyKey {
     /// Listening for the next key.
     armed: bool,
-    /// Enter or Tab heard once, by code, waiting for the same again.
-    confirm: Option<String>,
+    /// Enter or Tab heard once, waiting for the same again.
+    confirm: Option<Confirm>,
     /// The key heard and offered on the row.
     offered: Option<KeyName>,
     /// Keys taken whose repeats and release are taken too, by code.
@@ -66,6 +66,33 @@ pub(crate) fn also(code: &str) -> Also {
         "Enter" | "Tab" => Also::Lists,
         _ => Also::Nothing,
     }
+}
+
+/// The warning for a key that also does something else, if any.
+fn warning_id(code: &str) -> Option<&'static str> {
+    match also(code) {
+        Also::Volume => Some("cw-setup-any-warn-volume"),
+        Also::Media => Some("cw-setup-any-warn-media"),
+        Also::PrintScreen => Some("cw-setup-any-warn-print-screen"),
+        Also::Control => Some("cw-setup-any-warn-control"),
+        Also::Nothing | Also::Lists => None,
+    }
+}
+
+/// A second press of Enter or Tab counts only after a release of the
+/// first was seen or, where a frontend reports no release (a terminal
+/// without the kitty protocol, where holding a key repeats it as
+/// presses), after this long with no press of it, in milliseconds.
+const CONFIRM_PAUSE_MS: u128 = 600;
+
+/// Enter or Tab heard once, waiting for a second press.
+#[derive(Debug)]
+struct Confirm {
+    code: String,
+    /// Its release was seen.
+    released: bool,
+    /// Its last press, repeats included.
+    at: Instant,
 }
 
 /// The message id that names a key with no letter or digit of its own,
@@ -165,6 +192,13 @@ impl App {
         None
     }
 
+    /// A key as the reader hears and reads it: in words, its code name
+    /// only when it has no words.
+    pub(crate) fn key_said(&self, k: KeyName) -> String {
+        self.key_words(k.as_str())
+            .unwrap_or_else(|| k.as_str().to_owned())
+    }
+
     /// The row "press any key" in the find list or the learn step, for the
     /// side it would choose.
     pub(super) fn setup_any_key_row(&self, dah: bool) -> (RowKey, String) {
@@ -174,15 +208,26 @@ impl App {
             Some(AnyKey {
                 offered: Some(k), ..
             }) => {
-                let key = self.key_words(k.as_str()).unwrap_or_default();
-                self.msg_args(
-                    if dah {
-                        "cw-setup-any-row-uses-dah"
-                    } else {
-                        "cw-setup-any-row-uses-dit"
-                    },
-                    &args!["key" => key],
-                )
+                let key = self.key_said(*k);
+                // The warning stays on the row, since speech can be cut.
+                match warning_id(k.as_str()) {
+                    Some(w) => self.msg_args(
+                        if dah {
+                            "cw-setup-any-row-uses-dah-warn"
+                        } else {
+                            "cw-setup-any-row-uses-dit-warn"
+                        },
+                        &args!["key" => key, "warning" => self.msg(w)],
+                    ),
+                    None => self.msg_args(
+                        if dah {
+                            "cw-setup-any-row-uses-dah"
+                        } else {
+                            "cw-setup-any-row-uses-dit"
+                        },
+                        &args!["key" => key],
+                    ),
+                }
             }
             _ => self.msg(if dah {
                 "cw-setup-any-row-dah"
@@ -246,7 +291,7 @@ impl App {
     /// it), given before anything else sees the key. True when the key
     /// setup's "press any key" took it: the frontend then does nothing
     /// more with it.
-    pub fn cw_setup_capture(&mut self, code: &str, phase: KeyPhase, _at: Instant) -> bool {
+    pub fn cw_setup_capture(&mut self, code: &str, phase: KeyPhase, at: Instant) -> bool {
         let Some(s) = self.cw_setup.run.as_mut() else {
             return false;
         };
@@ -256,6 +301,11 @@ impl App {
                 && phase == KeyPhase::Release
             {
                 s.any_key.held.remove(i);
+                if let Some(c) = s.any_key.confirm.as_mut()
+                    && c.code == code
+                {
+                    c.released = true;
+                }
             }
             return held.is_some();
         }
@@ -302,14 +352,36 @@ impl App {
             return true;
         };
         if also(code) == Also::Lists {
-            let again = self
-                .cw_setup
-                .run
-                .as_ref()
-                .is_some_and(|s| s.any_key.confirm.as_deref() == Some(code));
-            if !again {
+            // Heard before: a second press only after a release, or a
+            // pause where no release comes; else a held key's repeat.
+            let before = self.cw_setup.run.as_ref().and_then(|s| {
+                s.any_key
+                    .confirm
+                    .as_ref()
+                    .filter(|c| c.code == code)
+                    .map(|c| {
+                        c.released
+                            || at.saturating_duration_since(c.at).as_millis() >= CONFIRM_PAUSE_MS
+                    })
+            });
+            if before == Some(false) {
+                if let Some(c) = self
+                    .cw_setup
+                    .run
+                    .as_mut()
+                    .and_then(|s| s.any_key.confirm.as_mut())
+                {
+                    c.at = at;
+                }
+                return true;
+            }
+            if before.is_none() {
                 if let Some(s) = self.cw_setup.run.as_mut() {
-                    s.any_key.confirm = Some(code.to_owned());
+                    s.any_key.confirm = Some(Confirm {
+                        code: code.to_owned(),
+                        released: false,
+                        at,
+                    });
                 }
                 let msg = self.msg_args("cw-setup-any-confirm", &args!["key" => words]);
                 self.tell(&msg);
@@ -330,14 +402,7 @@ impl App {
             s.any_key.offered = Some(k);
             s.focus_to = Some(RowKey::AnyKey);
         }
-        let warning = match also(code) {
-            Also::Volume => Some("cw-setup-any-warn-volume"),
-            Also::Media => Some("cw-setup-any-warn-media"),
-            Also::PrintScreen => Some("cw-setup-any-warn-print-screen"),
-            Also::Control => Some("cw-setup-any-warn-control"),
-            Also::Nothing | Also::Lists => None,
-        };
-        let msg = match warning {
+        let msg = match warning_id(code) {
             Some(id) => self.msg_args(
                 "cw-setup-any-heard-warn",
                 &args!["key" => words, "warning" => self.msg(id)],

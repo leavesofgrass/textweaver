@@ -125,12 +125,17 @@ fn a_volume_key_is_named_with_its_warning_and_can_be_chosen() {
         "Heard Volume up. It also changes the volume. Enter uses it."
     );
     let row = r.row_starting("Enter uses Volume up as the dit");
+    // The warning stays on the row, in case speech was cut.
+    assert_eq!(
+        r.rows()[row],
+        "Enter uses Volume up as the dit. It also changes the volume."
+    );
     // A key pressed now is not heard: one key at a time.
     assert!(!r.press("KeyB"));
     r.enter(row);
     // The learn step opens with it as the dit, and listens for the dah.
     assert!(
-        r.rows().iter().any(|t| t == "Dit: AudioVolumeUp"),
+        r.rows().iter().any(|t| t == "Dit: Volume up"),
         "{:?}",
         r.rows()
     );
@@ -146,6 +151,7 @@ fn a_volume_key_is_named_with_its_warning_and_can_be_chosen() {
     assert!(r.press("F13"));
     assert_eq!(r.last(), "Heard F13. Enter uses it.");
     let row = r.row_starting("Enter uses F13 as the dah");
+    assert_eq!(r.rows()[row], "Enter uses F13 as the dah");
     r.enter(row);
     let save = r.row_starting("Enter: save dit and dah");
     r.enter(save);
