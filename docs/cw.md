@@ -138,13 +138,15 @@ Setup does not open every input blindly. When a known key adapter is connected, 
 
 ### Turn keying on and off
 
-Press **Alt+Shift+F11** (Option+Shift+F11 on a Mac). The command, CW keying, is also in the Edit menu and the command palette. textweaver stops speaking and says "CW keying on. Key Morse code to type." It adds the keyer ("Keyer: iambic B, 20 words per minute."), says when mouse keying is on, and names each MIDI input as it starts listening ("CW keying: listening to NAME."). When nothing takes keyed text where you are, for example in reading mode, it adds "Nothing here takes keyed text. Turn on edit mode with Ctrl+E. Or open the command palette with F2." Press the key again to say "CW keying off."
+Press **Alt+Shift+F11** (Option+Shift+F11 on a Mac). The command, CW keying, is also in the Edit menu and the command palette. textweaver stops speaking and says "CW keying on. Key Morse code to type." It adds the keyer ("Keyer: iambic B, 12 words per minute."), says when mouse keying is on, and names each MIDI input as it starts listening ("CW keying: listening to NAME."). When nothing takes keyed text where you are, for example in reading mode, it adds "Nothing here takes keyed text. Turn on edit mode with Ctrl+E. Or open the command palette with F2." Press the key again to say "CW keying off."
 
 Keying stays on when you leave edit mode. It ends only when you turn it off, or while "Set up a Morse key" is open. Turning it off never types what was still being keyed: those characters are spoken instead (see [Where keyed text goes](#where-keyed-text-goes)).
 
 ### The ways to key
 
 Keying has three kinds of source: a MIDI adapter, keyboard keys, and mouse buttons. Each is a source of the same three contacts, dit, dah and straight key, and the keyer sees a contact as closed while any source holds it. You may use more than one at once. Swap CW paddles swaps dit and dah for every source, and never moves the straight key.
+
+**MIDI is the most responsive way to key.** Keyboard keys, such as the Control keys, a VBand adapter, or a Bluetooth page turner that acts as a keyboard, pass through the system's keyboard queue, which can delay a press and a release by different amounts and so makes keying feel late or uneven, most of all at higher speeds. If your key has a MIDI mode, use it. If it does not, the comfort check below measures what your key does, and the settings under [Making keying comfortable](#making-keying-comfortable) can make up for much of it.
 
 #### A MIDI adapter
 
@@ -201,12 +203,12 @@ A paddle has two contacts, dit and dah. textweaver's keyer turns them into eleme
 - **Bug**: the dit paddle is timed and repeats, as on a bug's vibrating arm, and the dah paddle keys the tone by hand, as long as you hold it.
 - **Straight key**: no keyer. Either contact keys the tone directly, for a straight key or a bug plugged into a paddle adapter.
 
-A straight key on its own MIDI note, the CTR2 MIDI's extended paddle mode, a keyboard key you chose as a straight key, and the middle mouse button always key by hand, whatever the keyer. When keying turns on, textweaver says the keyer and the speed: "Keyer: iambic B, 20 words per minute."
+A straight key on its own MIDI note, the CTR2 MIDI's extended paddle mode, a keyboard key you chose as a straight key, and the middle mouse button always key by hand, whatever the keyer. When keying turns on, textweaver says the keyer and the speed: "Keyer: iambic B, 12 words per minute."
 
 The options of the keyer, all settings:
 
-- **CW keying follows character speed** (on by default) runs the keyer at the character speed. Off, it runs at **CW keying speed** (5 to 60 words per minute, 20 by default), so you can key at one speed and listen to documents at another.
-- **CW dot and dash memory** (on by default): a paddle tapped while an element sounds, or in the silence after it, is sent next even if you have let it go. Off, only a paddle still held when the element ends is sent. Iambic B's extra element does not depend on it.
+- **CW keying speed** (5 to 60 words per minute) is the speed of the keyer. A new user keys at 12 words per minute, apart from the character speed, so you can key at one speed and listen to documents at another. Its first step, "same as character speed", keys at the speed you listen at. The commands **CW keying slower** and **CW keying faster**, in Tools, Morse code and the command palette (no shortcut keys), change it by one word per minute and say it: "Keying speed 13." At the ends they say "Keying speed 5, the slowest." and "Keying speed 60, the fastest."
+- **CW dit and dah memory** (`both` by default): a paddle tapped while an element sounds, or in the silence after it, is sent next even if you have let it go. The choices are both paddles, the dit only, the dah only, or off. With it off, only a paddle still held when the element ends is sent. A bug uses the dit memory only. Iambic B's extra element does not depend on it.
 - **CW keyer weighting** (25 to 75 percent, 50 by default) is how much of a dit and the silence after it is tone. Higher makes every dit and dah longer and every silence shorter by the same time; lower does the reverse. The speed does not change, and what you key is decoded the same.
 
 The decoder adapts to your speed. It starts from the keying speed, then learns the length of your dits and dahs from the last two dozen elements you keyed, so a straight key decodes at your own speed and rhythm. It is tested from 5 to 30 words per minute with every element and gap off by up to a fifth. A character ends after a silence of about two units. If you change speed a great deal, the first character at the new speed may be decoded wrong; the next ones follow. Its options:
@@ -314,6 +316,24 @@ Use the CTR2 MIDI in MIDI mode, connected by a USB-C data cable (a charge-only c
 
 These adapters are keyboards: dit is Left Control and dah Right Control, which are in the default choice of keyboard keys. In the graphical app, a Control key held as a paddle still works as Control for other keys. In the terminal reader the Control keys do not key, since a terminal does not report Control pressed and released on its own; choose the bracket keys or keys of your own there, or use the adapter's MIDI mode. The Vail adapter's own MIDI mode uses notes 0, 1, and 2 (straight key, dit, dah): set the three notes to match if you use it.
 
+### Making keying comfortable
+
+Start with the [comfort check](#check-how-the-key-fits-your-hand), which measures your hand and offers settings that fit. These are the settings it can change, and you can set any of them yourself. All are in Settings, under Morse code: keys, and all apply at once while keying.
+
+- **CW keying speed**: a new user keys at 12 words per minute. Change it in Settings, or with the commands CW keying slower and CW keying faster, one word per minute at a time. A slower speed gives the hand more time to let go.
+- **CW keying dah length**: how long a dah is, in dits, from 2.5 to 4; 3 is standard. A longer dah is easier to tell from a dit at low speed. It acts in the iambic, ultimatic and single lever keyers, not on a bug's dahs or a straight key.
+- **CW keying repeat pause**: an extra wait, 0 to 300 milliseconds, before a held paddle repeats, once for each hold. It gives time to let go after one dit or dah. The pause is heard, inside letters too, and the decoder does not count it. 0 is standard keying.
+- **CW dit and dah memory**: which paddle, tapped during the other's sound, is remembered and sent next: both, dit only, dah only, or neither.
+- **CW keying contact filter**: ignores a contact's chatter for 0 to 30 milliseconds after it changes. For keys and switches that send stray dits. It adds no delay to a press, and in effect is never more than half a dit at the keying speed.
+- **CW keying letter gap** and **CW keying decoder patience**: how long a silence ends a letter, and whether the decoder is loose (forgives uneven dits and dahs), steady (follows a change of speed sooner) or normal.
+- **CW sidetone level** and **CW sidetone edge**: the sidetone's own loudness, apart from the tone of Morse being read, and how softly each tone rises and falls (2 to 15 milliseconds).
+- **CW paddle speed follows my straight key**: for a station with a straight key and a paddle. After 8 of the straight key's tones, the paddles' speed moves to the speed measured from your hand, when it differs by 2 words per minute or more, at most once in 5 seconds. The speed is said at the next paddle press ("Keying speed 14, from your hand.") and saved when keying turns off. A speed you choose yourself wins at once.
+- **CW settings remembered per key**: each Morse key (a MIDI adapter, the keyboard keys, or the mouse) keeps its own keyer settings, which come back when you change to it. They are the keyer, keying speed, paddle swap, memories, weighting, dah length, contact filter and repeat pause. Delete on CW settings saved per key asks "Forget the settings saved per key? y or n" first.
+
+#### If the keyer runs away from you
+
+A keyer that sends extra dits or dahs after you have let go is usually keyed too fast, with a paddle that was held a moment too long. Lower the keying speed first. Then try a repeat pause, which waits before a held paddle repeats, or a longer dah. If a key sends stray dits as it closes, use the contact filter. If it sends press and release together, as many page turners do, it works as paddles and not as a straight key. A keyboard adapter is slower than a MIDI one, since its keys pass through the system's keyboard queue; if your adapter has a MIDI mode, use it.
+
 ### Settings for keying
 
 Settings are in Settings, under Morse code, Morse code: keys, and Morse code: typing. A row there, "Keying now", shows what keys at this moment in words: off, no key, the keyboard keys, the mouse, and the MIDI inputs listening. It is shown and never set.
@@ -321,8 +341,12 @@ Settings are in Settings, under Morse code, Morse code: keys, and Morse code: ty
 The keyer and the decoder, which sync between computers:
 
 - **CW keyer** (`keyer`): iambic B (the default), iambic A, ultimatic, single lever, bug, or straight key.
-- **CW keying follows character speed** (`keying_follows`), on; **CW keying speed** (`keying_wpm`), 5 to 60, 20.
-- **CW dot and dash memory** (`keyer_memory`), on; **CW keyer weighting** (`keyer_weight`), 25 to 75 percent, 50.
+- **CW keying speed** (`keying_wpm`), 5 to 60, 12 by default, or `same` for the character speed.
+- **CW dit and dah memory** (`keyer_memory`): both (the default), dit, dah or off; **CW keyer weighting** (`keyer_weight`), 25 to 75 percent, 50.
+- **CW keying dah length** (`keyer_dah`), 2.5 to 4 dits, 3; **CW keying repeat pause** (`repeat_pause_ms`), 0 to 300 milliseconds, 0; **CW keying contact filter** (`contact_filter_ms`), 0 to 30 milliseconds, 0, which stays on this computer.
+- **CW keying letter gap** (`letter_gap`), 1.5 to 6 units, 2; **CW keying decoder patience** (`decoder_patience`): normal, steady or loose.
+- **CW sidetone level** (`sidetone_level`), 0 to 100 percent, or `same` as CW tone level (the default); **CW sidetone edge** (`sidetone_edge_ms`), 2 to 15 milliseconds, 5.
+- **CW paddle speed follows my straight key** (`keying_speed_from_hand`), off; **CW settings remembered per key** (`profile_per_input`), off, which stays on this computer.
 - **CW automatic spaces** (`auto_space`), on; **CW keying word gap** (`word_gap`), 4 to 20 units, 5.
 - **Swap CW paddles** (`swap_paddles`), off.
 - **CW sidetone** (`sidetone`), on; **CW sidetone pitch** (`sidetone_hz`): 200 to 1500 hertz, 600 by default; typed in hertz, or moved 10 hertz at a time.
