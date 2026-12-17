@@ -233,8 +233,31 @@ fn get(account: &str) -> Option<String> {
     store::get(account)
 }
 
+/// Tests only (`fake::refuse_credential_account`): accounts whose writes
+/// and removals the memory store refuses, as a locked store would.
+static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Makes the memory store refuse (`on`) or accept again writes and
+/// removals for `account` (tests).
+pub(crate) fn refuse_in_memory(account: &str, on: bool) {
+    if let Ok(mut r) = REFUSED.lock() {
+        r.retain(|a| a != account);
+        if on {
+            r.push(account.to_owned());
+        }
+    }
+}
+
+/// True when the memory store is in use and refuses `account`.
+fn refused_in_memory(account: &str) -> bool {
+    memory(|_| ()).is_some() && REFUSED.lock().is_ok_and(|r| r.iter().any(|a| a == account))
+}
+
 /// Keeps `secret` for `account`, replacing any kept before.
 fn set(account: &str, secret: &str) -> Result<(), String> {
+    if refused_in_memory(account) {
+        return Err("the credential store refused the change".to_owned());
+    }
     if memory(|m| m.insert(account.to_owned(), secret.to_owned())).is_some() {
         return Ok(());
     }
@@ -243,6 +266,9 @@ fn set(account: &str, secret: &str) -> Result<(), String> {
 
 /// Removes `account`'s secret: `Ok(true)` when one was there.
 fn forget(account: &str) -> Result<bool, String> {
+    if refused_in_memory(account) {
+        return Err("the credential store refused the change".to_owned());
+    }
     if let Some(had) = memory(|m| m.remove(account).is_some()) {
         return Ok(had);
     }

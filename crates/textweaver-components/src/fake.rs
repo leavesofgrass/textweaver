@@ -257,6 +257,13 @@ pub fn memory_credentials() {
     crate::credentials::use_memory();
 }
 
+/// With [`memory_credentials`]: the memory store refuses (`on`), or
+/// accepts again, every write and removal for `account`, as a locked
+/// system store would. Reading still works.
+pub fn refuse_credential_account(account: &str, on: bool) {
+    crate::credentials::refuse_in_memory(account, on);
+}
+
 /// One request a [`FakeGitHub`] answered: its path and query, and its
 /// headers with names in lower case.
 pub type Seen = (String, Vec<(String, String)>);
