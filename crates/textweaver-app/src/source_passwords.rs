@@ -220,6 +220,15 @@ mod tests {
     }
 
     #[test]
+    fn the_apps_tests_never_reach_the_system_store() {
+        // No call to switch anything on: the app's tests are a test build
+        // of the components crate (its dev-dependency feature).
+        assert!(!credentials::system_store_in_build());
+        assert!(credentials::has_store());
+        assert_eq!(credentials::gh_token(), None, "tests never run gh");
+    }
+
+    #[test]
     fn a_password_is_asked_masked_kept_and_forgotten() {
         let (mut app, said, tmp) = app_with_source("pw-app-a");
         assert_eq!(app.live_password("pw-app-a"), None);

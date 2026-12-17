@@ -148,6 +148,8 @@ ctrlc.workspace = true
 muda.workspace = true
 
 [dev-dependencies]
+# Tests use a credential store in memory only, never the system's.
+textweaver-components = { workspace = true, features = ["memory-credentials"] }
 accesskit_consumer.workspace = true
 masonry_testing.workspace = true
 tempfile.workspace = true

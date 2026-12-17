@@ -20,6 +20,14 @@ download = ["dep:ureq", "credentials"]
 # components source, and live sources' passwords. Without it nothing is
 # kept, and a source that needs a password says so in words.
 credentials = ["dep:keyring"]
+# Test builds only: a store in memory is the only credential store, from
+# the first instruction, and the system store (and `gh`) is compiled out,
+# so no test can read, write or remove a real secret. Switched on by the
+# dev-dependencies of every crate whose tests can reach credentials, never
+# by a normal dependency (with resolver 3, dev-dependencies' features are
+# not unified into a build of the program). A test in this crate checks
+# each such manifest (tests/memory_credentials.rs).
+memory-credentials = []
 
 [dependencies]
 thiserror.workspace = true
@@ -47,6 +55,8 @@ textweaver-core.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# This crate's own integration tests use the memory store only.
+textweaver-components = { path = ".", features = ["memory-credentials"] }
 
 [lints]
 workspace = true
