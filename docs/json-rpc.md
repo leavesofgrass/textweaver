@@ -323,7 +323,7 @@ The notes commands return `status` and `effects` but no `pending`.
 
 #### Prompt purposes
 
-A prompt's `purpose` is one of these 42 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
+A prompt's `purpose` is one of these 45 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
 
 - `find`: the text to find.
 - `go_to`: a line, a percentage, `start`, or `end`.
@@ -367,6 +367,9 @@ A prompt's `purpose` is one of these 42 purposes. The names are fixed: within pr
 - `save_join_qr`: the file to save the join QR code to: a PNG, or an SVG when the name ends in `.svg`; `.png` is added when the name has no extension, and empty cancels. Anyone who sees the code can join.
 - `join_qr_image`: a PNG or JPEG image with a join QR code in it; the join link read from it fills the live source form, and empty cancels. An image of more than 40 million pixels is refused in words.
 - `live_check_in`: one field of the Publish a check-in form: the live source's mapped fields, or callsign, name and notes. The `label` names the field and its place ("Callsign, 1 of 3"). `prompt_key` with `tab` and `shift_tab` moves between the fields, keeping each value; `answer` publishes the entry, and an entry with every field empty opens the prompt again.
+- `catalog_search`: the words to search the book catalog shown for; the `label` names the catalog, and empty cancels. The results come as a list.
+- `catalog_search_all`: the words to search every catalog included in Search all catalogs for, one after another; empty cancels.
+- `catalog_password`: the password of a book catalog server that asked for a sign-in, held for this session only; the `label` names the server, and empty cancels. It is secret, like `github_token`.
 
 The reader writes files in the background (saves, bookmarks, notes, positions). The server waits for those writes before responding, so when an `action` such as `save` or `add_bookmark` returns, the file is on disk.
 

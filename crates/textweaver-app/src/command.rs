@@ -407,6 +407,16 @@ pub enum PromptPurpose {
     /// Answer is an image file (PNG or JPEG) with a join QR code in it,
     /// read into the live source form (crate::live::qr). Empty cancels.
     JoinQrImage,
+    /// Answer is the words to search the catalog shown for; empty cancels
+    /// (crate::catalog_browse).
+    CatalogSearch,
+    /// Answer is the words to search every catalog for, one after another;
+    /// empty cancels (crate::catalog_browse).
+    CatalogSearchAll,
+    /// Answer is the password of a catalog server that asked for a
+    /// sign-in; secret, held for this session only; empty cancels
+    /// (crate::catalog_browse).
+    CatalogPassword,
 }
 
 impl PromptPurpose {
@@ -465,6 +475,10 @@ impl PromptPurpose {
             PromptPurpose::CwEcho => "Key what you heard",
             PromptPurpose::SaveJoinQr => "Save the QR code to file (.png or .svg)",
             PromptPurpose::JoinQrImage => "Image file with the QR code",
+            // The app names the catalog from the message catalog.
+            PromptPurpose::CatalogSearch => "Search the catalog for, Enter cancels",
+            PromptPurpose::CatalogSearchAll => "Search all catalogs for, Enter cancels",
+            PromptPurpose::CatalogPassword => "Password for the catalog, Enter cancels",
         }
     }
 
@@ -477,7 +491,9 @@ impl PromptPurpose {
     pub fn is_secret(self) -> bool {
         matches!(
             self,
-            PromptPurpose::GitHubToken | PromptPurpose::LivePassword
+            PromptPurpose::GitHubToken
+                | PromptPurpose::LivePassword
+                | PromptPurpose::CatalogPassword
         )
     }
 

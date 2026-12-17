@@ -164,6 +164,8 @@ pub mod browse;
 pub mod buttons;
 mod cards;
 #[cfg(feature = "catalogs")]
+mod catalog_browse;
+#[cfg(feature = "catalogs")]
 pub mod catalog_http;
 mod catalogs;
 pub mod changes;

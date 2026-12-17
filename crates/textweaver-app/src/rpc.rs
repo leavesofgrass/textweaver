@@ -250,6 +250,9 @@ fn purpose_name(p: PromptPurpose) -> &'static str {
         PromptPurpose::CwEcho => "cw_echo",
         PromptPurpose::SaveJoinQr => "save_join_qr",
         PromptPurpose::JoinQrImage => "join_qr_image",
+        PromptPurpose::CatalogSearch => "catalog_search",
+        PromptPurpose::CatalogSearchAll => "catalog_search_all",
+        PromptPurpose::CatalogPassword => "catalog_password",
     }
 }
 
@@ -1203,7 +1206,7 @@ mod tests {
 
     /// Every prompt purpose and its protocol name: a change here is a
     /// protocol change, so clients are told (see the protocol version rule).
-    const PURPOSES: [(PromptPurpose, &str); 42] = [
+    const PURPOSES: [(PromptPurpose, &str); 45] = [
         (PromptPurpose::Find, "find"),
         (PromptPurpose::GoTo, "go_to"),
         (PromptPurpose::Open, "open"),
@@ -1246,6 +1249,9 @@ mod tests {
         (PromptPurpose::CwEcho, "cw_echo"),
         (PromptPurpose::SaveJoinQr, "save_join_qr"),
         (PromptPurpose::JoinQrImage, "join_qr_image"),
+        (PromptPurpose::CatalogSearch, "catalog_search"),
+        (PromptPurpose::CatalogSearchAll, "catalog_search_all"),
+        (PromptPurpose::CatalogPassword, "catalog_password"),
     ];
 
     #[test]
@@ -1297,7 +1303,10 @@ mod tests {
                 | PromptPurpose::CwListen
                 | PromptPurpose::CwEcho
                 | PromptPurpose::SaveJoinQr
-                | PromptPurpose::JoinQrImage => name,
+                | PromptPurpose::JoinQrImage
+                | PromptPurpose::CatalogSearch
+                | PromptPurpose::CatalogSearchAll
+                | PromptPurpose::CatalogPassword => name,
             };
             assert!(!variant.is_empty());
         }

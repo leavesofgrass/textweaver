@@ -357,6 +357,11 @@ pub(crate) enum ListKind {
     /// Live sources: open one, forget a password, or a step of setting one
     /// up (crate::live::wire).
     Live(crate::live::LiveList),
+    /// A book catalog: the saved servers, a catalog's level, a book's
+    /// actions, formats or details; its rows are in `App::catalog_browse`
+    /// (crate::catalog_browse).
+    #[cfg_attr(not(feature = "catalogs"), allow(dead_code))]
+    Catalog,
 }
 
 /// The application: the only owner of mutable state.
@@ -653,6 +658,10 @@ pub struct App {
     /// Updates: the check, the question, and the download
     /// (crate::updates, B1-u1).
     pub(crate) updates: crate::updates::UpdatesState,
+    /// Browsing book catalogs: the servers open, their pages, the
+    /// request under way (crate::catalog_browse).
+    #[cfg(feature = "catalogs")]
+    pub(crate) catalog_browse: crate::catalog_browse::Browser,
     /// Relations between notes: the filter and the library's notes
     /// (crate::relations, B1-g1).
     pub(crate) relations: crate::relations::RelationsState,
@@ -824,6 +833,8 @@ impl App {
             live_passwords: crate::source_passwords::LivePasswords::default(),
             live_wire: crate::live::LiveWire::default(),
             updates: crate::updates::UpdatesState::default(),
+            #[cfg(feature = "catalogs")]
+            catalog_browse: crate::catalog_browse::Browser::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
         };
@@ -866,6 +877,12 @@ impl App {
     /// import's. The frontend then sends every key press as a
     /// [`Command::Confirm`].
     pub fn confirmation_pending(&self) -> bool {
+        #[cfg(feature = "catalogs")]
+        {
+            if self.catalog_browse.question.is_some() {
+                return true;
+            }
+        }
         self.pending_confirm.is_some()
             || self.pending_import.is_some()
             || self.pending_disk.is_some()
@@ -891,6 +908,13 @@ impl App {
     pub fn destructive_question(&self) -> Option<crate::command::DestructiveVerb> {
         use crate::command::DestructiveVerb as V;
         use crate::disk::DiskQuestion;
+        #[cfg(feature = "catalogs")]
+        {
+            // A catalog's question destroys nothing.
+            if self.catalog_browse.question.is_some() {
+                return None;
+            }
+        }
         if let Some(q) = &self.pending_disk {
             return match q {
                 DiskQuestion::Overwrite { .. } | DiskQuestion::SaveAsOver { .. } => {
@@ -954,6 +978,12 @@ impl App {
     /// Answers a pending confirmation.
     fn confirm(&mut self, answer: crate::command::Confirm) -> Vec<Effect> {
         use crate::command::Confirm;
+        #[cfg(feature = "catalogs")]
+        {
+            if self.catalog_browse.question.is_some() {
+                return self.catalog_confirm(answer);
+            }
+        }
         if self.pending_disk.is_some() {
             return self.confirm_disk(answer);
         }
@@ -1886,6 +1916,16 @@ impl App {
                     self.leave_prompt();
                     return self.cw_practice_stop();
                 }
+                #[cfg(feature = "catalogs")]
+                {
+                    // A catalog's prompt: back to its list.
+                    if self.mode.is_prompt()
+                        && crate::catalog_browse::is_own_prompt(self.prompt_purpose)
+                    {
+                        self.leave_prompt();
+                        return self.catalog_prompt_cancelled();
+                    }
+                }
                 // Escape in a section of the settings: back to the sections.
                 if !self.mode.is_prompt()
                     && let Some(effects) = self.settings_back()
@@ -1909,6 +1949,8 @@ impl App {
                         Some(ListKind::Authoring(l)) => self.cancel_authoring_list(l),
                         Some(ListKind::Browse) => self.browse_cancelled(),
                         Some(ListKind::CwSetup(l)) => self.cw_setup_cancelled(l),
+                        #[cfg(feature = "catalogs")]
+                        Some(ListKind::Catalog) => return self.catalog_cancelled(),
                         _ => {
                             let msg = self.msg("common-cancelled");
                             self.say_closed(&msg, Verbosity::Normal, Importance::Routine);
@@ -1944,6 +1986,10 @@ impl App {
         let mut effects = self.poll_writes();
         effects.extend(self.opening_tick(now));
         effects.extend(self.browse_tick());
+        #[cfg(feature = "catalogs")]
+        {
+            effects.extend(self.catalog_tick(now));
+        }
         effects.extend(self.spell_count_tick());
         effects.extend(self.restart_tick());
         effects.extend(self.library_tick());
@@ -2006,6 +2052,20 @@ impl App {
         effects
     }
 
+    /// A catalog prompt's label naming its server
+    /// (crate::catalog_browse); `None` for any other prompt.
+    fn catalog_prompt_label_any(&self, purpose: PromptPurpose) -> Option<String> {
+        #[cfg(feature = "catalogs")]
+        {
+            self.catalog_prompt_label(purpose)
+        }
+        #[cfg(not(feature = "catalogs"))]
+        {
+            let _ = purpose;
+            None
+        }
+    }
+
     /// Opens a prompt: switches mode and returns the effect that shows it.
     pub(crate) fn prompt(&mut self, purpose: PromptPurpose) -> Vec<Effect> {
         if !self.mode.is_prompt() {
@@ -2019,6 +2079,9 @@ impl App {
         } else if let Some(name) = self.live_password_prompt_name(purpose) {
             // Which live source the password is for (crate::source_passwords).
             self.msg_args("prompt-live-password", &args!["source" => name])
+        } else if let Some(label) = self.catalog_prompt_label_any(purpose) {
+            // Which catalog the search or the password is for.
+            label
         } else {
             crate::study::prompt_label(&self.study.catalog, purpose)
         };
@@ -2156,6 +2219,14 @@ impl App {
             PromptPurpose::SaveLiveSourceFile => return self.answer_live_save_file(text),
             PromptPurpose::SaveJoinQr => return self.answer_save_join_qr(text),
             PromptPurpose::JoinQrImage => return self.answer_join_qr_image(text),
+            PromptPurpose::CatalogSearch
+            | PromptPurpose::CatalogSearchAll
+            | PromptPurpose::CatalogPassword => {
+                #[cfg(feature = "catalogs")]
+                {
+                    return self.answer_catalog(purpose, text.to_owned());
+                }
+            }
             PromptPurpose::NoteText => self.add_note(text),
             PromptPurpose::EditNote => {
                 if let Some(i) = self.pending_item.take() {
@@ -2232,6 +2303,8 @@ impl App {
             Some(ListKind::Vault(l)) => return self.choose_vault(l, n),
             Some(ListKind::EditAid(l)) => return self.choose_edit_aid(l, n),
             Some(ListKind::Live(l)) => return self.choose_live(l, n),
+            #[cfg(feature = "catalogs")]
+            Some(ListKind::Catalog) => return self.catalog_choose(n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]

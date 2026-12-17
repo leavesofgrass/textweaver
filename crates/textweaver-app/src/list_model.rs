@@ -620,7 +620,11 @@ impl App {
                     let mut view = ListModel::new(title.clone(), items.clone());
                     if matches!(
                         self.list,
-                        Some(crate::app::ListKind::Browse | crate::app::ListKind::CwSetup(_))
+                        Some(
+                            crate::app::ListKind::Browse
+                                | crate::app::ListKind::CwSetup(_)
+                                | crate::app::ListKind::Catalog
+                        )
                     ) {
                         view = view.with_position_last();
                     }
@@ -688,6 +692,12 @@ impl App {
         }
         if let Some(effects) = self.browse_list_key(key) {
             return effects;
+        }
+        #[cfg(feature = "catalogs")]
+        {
+            if let Some(effects) = self.catalog_list_key(key) {
+                return effects;
+            }
         }
         if let Some(effects) = self.queue_list_key(key) {
             return effects;

@@ -215,6 +215,8 @@ pub(crate) fn register(app: &mut App) {
             } else {
                 App::catalogs_not_ready
             };
+            // Browsing's own commands (crate::catalog_browse).
+            let handler = crate::catalog_browse::handler(action).unwrap_or(handler);
             app.register_handler(action, handler);
         }
         #[cfg(not(feature = "catalogs"))]
@@ -274,6 +276,11 @@ mod tests {
     fn each_stub_says_in_words_what_is_missing() {
         let mut app = App::new(crate::app::AppConfig::for_tests());
         for &action in COMMANDS {
+            // Browsing's own commands work (crate::catalog_browse).
+            #[cfg(feature = "catalogs")]
+            if crate::catalog_browse::COMMANDS.contains(&action) {
+                continue;
+            }
             app.dispatch(Command::Action(action));
             let said = app.status_text();
             let expected = if POSITION_SYNC.contains(&action) {
