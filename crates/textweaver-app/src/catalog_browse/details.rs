@@ -342,9 +342,9 @@ mod tests {
         assert_eq!(conformance("https://example.org/our-own-standard"), None);
         let app = crate::app::App::new(crate::app::AppConfig::for_tests());
         let c = app.cat();
-        let words = conformance_words(&c, "https://example.org/our-own-standard");
+        let words = conformance_words(c, "https://example.org/our-own-standard");
         assert!(!words.contains("example.org"), "{words}");
-        assert_eq!(hazard_words(&c, "motionSimulation"), "motion simulation");
-        assert!(!hazard_words(&c, "strobeEffect").contains("strobe"));
+        assert_eq!(hazard_words(c, "motionSimulation"), "motion simulation");
+        assert!(!hazard_words(c, "strobeEffect").contains("strobe"));
     }
 }

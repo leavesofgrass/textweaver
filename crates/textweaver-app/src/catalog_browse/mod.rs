@@ -430,8 +430,12 @@ pub(crate) struct Browser {
     /// Test host names for every client opened, and those treated as
     /// public (the client's own test seam).
     #[cfg(test)]
-    test_hosts: Option<(Vec<(String, std::net::SocketAddr)>, Vec<String>)>,
+    test_hosts: Option<TestHosts>,
 }
+
+/// Test host names with their addresses, and the names treated as public.
+#[cfg(test)]
+type TestHosts = (Vec<(String, std::net::SocketAddr)>, Vec<String>);
 
 impl Default for Browser {
     fn default() -> Browser {
