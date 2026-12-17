@@ -47,8 +47,8 @@ catalog-record-set-aside = Download record not readable: { $server }. Kept as { 
 catalog-downloads-set-aside = Saved download list not readable. Kept as { $name }; a new one is started.
 catalog-downloads-choose-again =
     { $count ->
-        [one] 1 download from last time must be chosen again in its catalog.
-       *[other] { $count } downloads from last time must be chosen again in their catalogs.
+        [one] 1 download to choose again. Its link was not kept between runs.
+       *[other] { $count } downloads to choose again. Their links were not kept between runs.
     }
 catalog-downloads-cleared =
     { $count ->

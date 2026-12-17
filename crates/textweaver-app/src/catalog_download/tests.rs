@@ -1360,7 +1360,7 @@ fn a_links_query_is_kept_in_memory_only() {
     assert!(
         again
             .status_text()
-            .starts_with("1 download from last time must be chosen again"),
+            .starts_with("1 download to choose again. Its link was not kept"),
         "{}",
         again.status_text()
     );
