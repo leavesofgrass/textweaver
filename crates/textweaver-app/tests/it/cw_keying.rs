@@ -1478,27 +1478,51 @@ fn the_keying_speed_steps_and_says_its_ends() {
     );
 }
 
-/// Beta 7 (B1): a step while keying reaches the keyer at once: dits keyed
-/// after it have the new unit.
+/// Tones that start from `from` up to `to`, looked at every 5 ms.
+fn tones_started(app: &mut App, from: Instant, to: Instant) -> usize {
+    let mut at = from;
+    let mut was = app.cw_key_state().unwrap().tone_on;
+    let mut started = 0;
+    while at < to {
+        at += ms(5);
+        app.tick(at);
+        let on = app.cw_key_state().unwrap().tone_on;
+        if on && !was {
+            started += 1;
+        }
+        was = on;
+    }
+    started
+}
+
+/// Beta 7 (B1, B5): a step while keying reaches the keyer at once, and a
+/// paddle held across it keeps keying: the held dit paddle sends dits
+/// faster after the step than before.
 #[test]
 fn a_speed_step_reaches_the_running_keyer() {
     let mut app = editing(at_20());
     act(&mut app, ActionId::CwKeying);
+    let t0 = Instant::now();
+    key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
+    // At 20 words per minute a dit and its space take 120 ms.
+    let before = tones_started(&mut app, t0, t0 + ms(600));
+    assert!((4..=6).contains(&before), "{before}");
     for _ in 0..10 {
         act(&mut app, ActionId::CwKeyingFaster);
     }
     assert_eq!(app.settings().speech.cw.keying_speed(), 30);
-    // An E at 30 words per minute: one 40 ms dit.
-    let t0 = Instant::now();
-    key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
+    assert_eq!(closed(&app), [Input::Dit]);
+    // At 30, 80 ms: more dits in the same time, the paddle still held.
+    let after = tones_started(&mut app, t0 + ms(600), t0 + ms(1200));
+    assert!(after >= 7, "{before} then {after}");
+    assert_eq!(closed(&app), [Input::Dit]);
     key(
         &mut app,
         KeyName::CONTROL_LEFT,
         KeyPhase::Release,
-        t0 + ms(30),
+        t0 + ms(1200),
     );
-    decode_after(&mut app, t0 + ms(30));
-    assert!(text(&app).starts_with("e "), "{:?}", text(&app));
+    assert!(closed(&app).is_empty());
 }
 
 /// Beta 7 (D8): the sidetone level is "same as CW tone level" until a
@@ -1551,4 +1575,161 @@ fn settings_per_key_save_for_the_key_in_use() {
     let (key, saved) = profiles.iter().next().unwrap();
     assert_eq!(key, "keys");
     assert_eq!(saved.keyer_weight, 70);
+}
+
+/// Settings per key on, with the keyboard keys' settings saved at
+/// `keys_wpm` and, when given, a MIDI adapter's at `midi_wpm`.
+fn per_key(keys_wpm: u16, midi_wpm: Option<u16>) -> Settings {
+    let mut s = Settings::default();
+    s.speech.cw.profile_per_input = true;
+    s.speech.cw.keying_wpm = CwOrSame::Own(keys_wpm);
+    let keys = s.speech.cw.key_profile();
+    s.speech.cw.profiles.insert("keys".into(), keys);
+    if let Some(wpm) = midi_wpm {
+        let mut m = s.clone();
+        m.speech.cw.keying_wpm = CwOrSame::Own(wpm);
+        let midi = m.speech.cw.key_profile();
+        s.speech.cw.profiles.insert("midi-ctr2-midi".into(), midi);
+    }
+    s
+}
+
+fn saved_wpm(app: &App, key: &str) -> CwOrSame<u16> {
+    app.settings().speech.cw.profiles[key].keying_wpm
+}
+
+/// The review's must-fix 1: the first change of a session (a fresh app
+/// on a saved file) is kept and saved for the key in use, by a settings
+/// row and by the command alike.
+#[test]
+fn settings_per_key_keep_the_first_change_of_a_session() {
+    let (mut app, _said) = plain(per_key(12, None), false);
+    app.set_setting("speech.cw.keying_wpm", serde_json::json!(15))
+        .unwrap();
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(15));
+    assert_eq!(saved_wpm(&app, "keys"), CwOrSame::Own(15));
+    let (mut app, said) = plain(per_key(12, None), false);
+    act(&mut app, ActionId::CwKeyingFaster);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(13));
+    assert_eq!(saved_wpm(&app, "keys"), CwOrSame::Own(13));
+    assert!(said_any(&said, "Keying speed 13."), "{:?}", texts(&said));
+}
+
+/// The review's must-fix 1: with the MIDI input on automatic, a change
+/// made while keying is off is kept for the adapter, and keying on again
+/// with the same adapter recalls nothing.
+#[test]
+fn settings_per_key_keep_a_change_across_keying_off_and_on() {
+    let (mut app, _stand_in, inputs) =
+        with_inputs(per_key(12, None), vec![port("usb-1", "CTR2-MIDI")]);
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    app.set_setting("speech.cw.keying_wpm", serde_json::json!(15))
+        .unwrap();
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(15));
+    assert_eq!(saved_wpm(&app, "midi-ctr2-midi"), CwOrSame::Own(15));
+    assert_eq!(saved_wpm(&app, "keys"), CwOrSame::Own(12));
+    act(&mut app, ActionId::CwKeying);
+    settle(&mut app, &inputs);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(15));
+}
+
+/// The review's must-fix 1: a real change of input recalls that input's
+/// settings, said with its name first, and the input leaving brings back
+/// the keyboard keys' settings.
+#[test]
+fn settings_per_key_recall_on_a_real_change_of_input() {
+    let (mut app, stand_in, inputs, said) =
+        with_inputs_said(per_key(12, Some(25)), vec![port("usb-1", "CTR2-MIDI")]);
+    act(&mut app, ActionId::CwKeying);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(12));
+    settle(&mut app, &inputs);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(25));
+    assert!(said_any(&said, "25 words per minute"), "{:?}", texts(&said));
+    stand_in.set_ports(Vec::new());
+    inputs.tick();
+    settle(&mut app, &inputs);
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(12));
+}
+
+/// An app keying iambic paddles on Z and X with a straight key on Space,
+/// at a keying speed of 12, the paddles' speed following the straight key.
+fn from_hand() -> (App, Said) {
+    let mut s = Settings::default();
+    s.speech.cw.keys_preset = CwKeys::Custom;
+    s.speech.cw.keys_dit = "KeyZ".into();
+    s.speech.cw.keys_dah = "KeyX".into();
+    s.speech.cw.keys_straight = "Space".into();
+    s.speech.cw.keying_speed_from_hand = true;
+    rig(s, true, Some(CwFrontend::app()))
+}
+
+/// Keys `n` dits on Space at `unit` milliseconds from `at`, then a pass
+/// a little after; returns the end.
+fn hand_dits(app: &mut App, n: usize, unit: u64, mut at: Instant) -> Instant {
+    let space = KeyName::parse("Space").unwrap();
+    for _ in 0..n {
+        key(app, space, KeyPhase::Press, at);
+        at += ms(unit);
+        key(app, space, KeyPhase::Release, at);
+        at += ms(unit);
+    }
+    app.tick(at + ms(100));
+    at + ms(100)
+}
+
+/// The keying speed row's value, in words per minute.
+fn shown_wpm(app: &App) -> u64 {
+    app.setting_value("speech.cw.keying_wpm")
+        .and_then(|v| v.as_u64())
+        .unwrap()
+}
+
+/// The review's must-fix 2: while a speed taken from the hand is in
+/// effect, the row says it; the command steps from it, says the speed in
+/// effect, and the reader's choice is kept when keying turns off.
+#[test]
+fn the_readers_command_wins_over_the_hand() {
+    let (mut app, said) = from_hand();
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_dits(&mut app, 10, 60, Instant::now());
+    let hand = shown_wpm(&app);
+    assert!((18..=22).contains(&hand), "{hand}");
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(12));
+    act(&mut app, ActionId::CwKeyingSlower);
+    let chosen = u16::try_from(hand - 1).unwrap();
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(chosen));
+    assert_eq!(shown_wpm(&app), hand - 1);
+    let line = format!("Keying speed {chosen}.");
+    assert!(said_any(&said, &line), "{:?}", texts(&said));
+    // A few more tones at the hand's old speed do not take it back.
+    hand_dits(&mut app, 5, 60, end + ms(6000));
+    assert_eq!(shown_wpm(&app), hand - 1);
+    act(&mut app, ActionId::CwKeying);
+    assert!(!app.cw_keying_active());
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(chosen));
+}
+
+/// The review's must-fix 2, the other way: the row's change is the
+/// reader's choice too, and a speed the hand keys after it is the one
+/// saved when keying turns off.
+#[test]
+fn the_hand_moving_after_the_readers_choice_is_saved() {
+    let (mut app, _said) = from_hand();
+    act(&mut app, ActionId::CwKeying);
+    let end = hand_dits(&mut app, 10, 60, Instant::now());
+    app.set_setting("speech.cw.keying_wpm", serde_json::json!(15))
+        .unwrap();
+    assert_eq!(shown_wpm(&app), 15);
+    // The hand keys on, at 30 words per minute: the straight key's
+    // estimate moves toward it, past the reader's 15.
+    hand_dits(&mut app, 12, 40, end + ms(6000));
+    let hand = shown_wpm(&app);
+    assert!((17..=33).contains(&hand), "{hand}");
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(15));
+    act(&mut app, ActionId::CwKeying);
+    let hand = u16::try_from(hand).unwrap();
+    assert_eq!(app.settings().speech.cw.keying_wpm, CwOrSame::Own(hand));
 }

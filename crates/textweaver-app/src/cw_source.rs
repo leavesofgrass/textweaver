@@ -167,6 +167,12 @@ pub(crate) struct ContactFilter {
 }
 
 impl ContactFilter {
+    /// The filter time in effect, in milliseconds.
+    #[cfg(test)]
+    pub(crate) fn ms(&self) -> f64 {
+        self.ms
+    }
+
     /// A new filter time. Set to 0, nothing more is held back.
     pub(crate) fn set_ms(&mut self, ms: f64) {
         self.ms = if ms.is_finite() { ms.max(0.0) } else { 0.0 };

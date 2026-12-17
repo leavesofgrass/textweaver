@@ -3607,10 +3607,22 @@ impl App {
 
     /// The current value of the setting at `path`, as JSON.
     pub fn setting_value(&self, path: &str) -> Option<Value> {
-        if path == KEYING_NOW {
-            return Some(Value::String(self.keying_now_words()));
+        if let Some(live) = self.live_setting_value(path) {
+            return Some(live);
         }
         get(&json(&self.settings), path).cloned()
+    }
+
+    /// A row whose value is what is in effect now rather than what is
+    /// saved: "Keying now", and the keying speed while a speed taken from
+    /// the hand is in effect (D10), so the row says and steps from the
+    /// speed the keyer uses.
+    fn live_setting_value(&self, path: &str) -> Option<Value> {
+        match path {
+            KEYING_NOW => Some(Value::String(self.keying_now_words())),
+            "speech.cw.keying_wpm" => self.cw_hand_speed().map(Value::from),
+            _ => None,
+        }
     }
 
     /// The values at each of `paths`, as [`setting_value`](Self::setting_value)
@@ -3620,11 +3632,8 @@ impl App {
         paths
             .iter()
             .map(|p| {
-                if *p == KEYING_NOW {
-                    Some(Value::String(self.keying_now_words()))
-                } else {
-                    get(&tree, p).cloned()
-                }
+                self.live_setting_value(p)
+                    .or_else(|| get(&tree, p).cloned())
             })
             .collect()
     }
@@ -3670,8 +3679,7 @@ impl App {
             self.mark_learning_set();
         }
         self.settings_changed(&old, path);
-        // Settings per key (D9): kept for the key in use.
-        self.cw_profile_save(path);
+        self.cw_keying_setting_set(path);
         let now = self.setting_value(path).unwrap_or(Value::Null);
         // Said in the language now in effect (a language change is heard
         // in the new language).
@@ -3701,16 +3709,17 @@ impl App {
                 said.push_str(&note);
             }
         }
-        // An edge or a filter cut to half a dit at the keying speed says
-        // the value in effect (D2, D7, K4).
+        // An edge or a filter cut to half a dit at the keying speed in
+        // effect says the value in effect (D2, D7, K4).
+        let unit_ms = 1200.0 / f64::from(self.cw_keying_speed_in_effect());
         let cut = match path {
             "speech.cw.sidetone_edge_ms" => Some((
                 f64::from(self.settings.speech.cw.sidetone_edge_ms),
-                crate::cw_keying::sidetone_edge_ms(&self.settings),
+                crate::cw_keying::sidetone_edge_ms(&self.settings, unit_ms),
             )),
             "speech.cw.contact_filter_ms" => Some((
                 f64::from(self.settings.speech.cw.contact_filter_ms),
-                crate::cw_keying::contact_filter_ms(&self.settings),
+                crate::cw_keying::contact_filter_ms(&self.settings, unit_ms),
             )),
             _ => None,
         };
