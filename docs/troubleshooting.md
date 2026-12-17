@@ -389,6 +389,14 @@ textweaver plays the sidetone on the Output device, the one speech plays on, and
 3. If the sidetone crackles or is late, turn off CW sidetone low delay in Settings, under Morse code, and turn keying off and on.
 4. The sidetone plays only with a speech engine that plays its own audio. See [the sidetone](cw.md#following-along-the-status-line-rsvp-and-the-sidetone).
 
+### Keying feels late with a keyboard adapter
+
+A keyboard adapter, such as a VBand or a Bluetooth page turner that acts as a keyboard, sends its presses through the system's keyboard queue, which can hold a press and a release back by different amounts. A MIDI key does not pass through that queue, and is the most responsive way to key.
+
+1. If the adapter has a MIDI mode, switch it, pair it again, and run Set up a Morse key.
+2. Run Morse key comfort check, in Tools, Morse code. It says what your key does and offers settings that fit; see [Check how the key fits your hand](cw.md#check-how-the-key-fits-your-hand).
+3. Lower the keying speed with CW keying slower, and try a repeat pause or a longer dah; see [Making keying comfortable](cw.md#making-keying-comfortable).
+
 ### The keys do nothing in a terminal
 
 The terminal reader judges whether your terminal reports key releases. A Morse key needs each release. The Windows console and terminals with the kitty keyboard protocol report them. If yours does not, textweaver says "Keys cannot key here: this terminal sends no real key releases. Use mouse buttons or a MIDI key."
@@ -485,6 +493,9 @@ Live documents have their own messages, and each one says what to do. [Connectio
 9. **"Locked out: ADDRESS for 5 minutes, after too many failed logins."** Five wrong logins from one address (an IPv6 /64) within a minute lock that address out for five minutes. Wait, then sign in with the right password. If a reader on a shared network is locked out by someone else's guesses, the lockout ends by itself. One address may also hold only 8 connections still logging in and 16 logged in, and the broker refuses the rest in words.
 10. **Nothing seems to arrive.** A quiet topic and a topic the account may not read look the same to a reader. After `quiet_hint_seconds` textweaver says so once; check the topic and the account's access.
 
+## Book catalogs and position sync
+
+These are in words in [If something goes wrong in Book catalogs](catalogs.md#if-something-goes-wrong) and [in Position sync](position-sync.md#if-something-goes-wrong).
 ## Report a bug
 
 A good report allows someone else to reproduce the problem. Include:

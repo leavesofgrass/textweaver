@@ -2,6 +2,8 @@
 
 This guide covers syncing your notes, highlights, study cards, bookmarks, reading places, the reading queue, reading statistics, settings, profiles, key overrides, word list, glossary, pronunciations, and favorite voices between computers, through a folder you choose. There is no account, no server, and no network code inside textweaver: textweaver only reads and writes files in the folder, and something else, such as Syncthing or a USB stick you carry, moves them between computers.
 
+This guide is about syncing through a folder. Keeping your place in a book through a server, which does use the network, is a different feature: see [Position sync](position-sync.md).
+
 Documents sync wherever they are on disk, not only inside a library folder: textweaver recognizes the same document on each computer by its contents, even under a different name or path.
 
 ## What syncs, and what never does

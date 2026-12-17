@@ -175,6 +175,10 @@ tw library queue next
 
 `tw library queue` (or `tw library queue list`) prints the queue in order, each document followed by its path on the next line. `add` appends a document and `remove` takes one out; the file is never touched. `next` prints the path of the next document to read, so that a script can open it. With `--json`, each command prints the queue as `path`, `title`, and `found` (`path` is absent for a document that another computer queued and that is not found here); `next` prints `next`, which is null when there is nothing to read.
 
+## Books from catalogs
+
+Books downloaded from a catalog are saved in a folder for each server, and the first download adds that folder to the library, so the books are listed here like any others. Changing the downloads folder leaves the old one in the library. Which folder, how the files are named, and the Downloads list are in [Book catalogs](catalogs.md#downloads). Your place in such a book can follow you between devices; see [Position sync](position-sync.md).
+
 ## The review list
 
 **The review list** complements Continue reading: it lists the documents you have read aloud before, the one read longest ago first. It is in the File menu and in the command palette (F2). You hear the number of documents listed, then each row, meaning first:
@@ -377,6 +381,8 @@ The report states where star's files were found and how many files were written,
 ## See also
 
 - [Syncing between computers](sync.md): notes, highlights, bookmarks, places, library details, and statistics on your other computers.
+- [Book catalogs](catalogs.md): finding and downloading books from a server.
+- [Position sync](position-sync.md): your place in a book, between devices, through a server.
 - [Bookmarks, notes, and highlights](notes.md): what is stored for each document.
 - [Settings](settings.md): where settings live, and how to export and import them.
 - [Obsidian vaults](vault.md): importing a vault's documents into the library.
