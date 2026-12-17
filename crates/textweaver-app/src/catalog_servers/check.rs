@@ -140,7 +140,23 @@ impl App {
     /// changed and a password is saved for it; then tests.
     pub(crate) fn catalog_begin_save(&mut self, form: ServerForm, mut draft: Draft) -> Vec<Effect> {
         let id = match &form.origin {
-            Origin::Edit(id) => id.clone(),
+            Origin::Edit(id) => {
+                // A table from a file or a hand edit, with an id of its
+                // choosing and no address of this computer's own: nothing
+                // kept under that id is its (R3).
+                let foreign = self
+                    .catalog_server(id)
+                    .is_some_and(|s| s.catalog_origin.is_empty() && s.sync_origin.is_empty());
+                if foreign && self.catalog_clear_id(id).is_err() {
+                    let m = self.msg_args(
+                        "catalog-add-not-cleared",
+                        &args!["server" => draft.server.name.as_str()],
+                    );
+                    self.error(&m);
+                    return self.catalog_form_reopen(form);
+                }
+                id.clone()
+            }
             _ => {
                 let id = self.catalog_new_id(&draft.server.name);
                 if self.catalog_clear_id(&id).is_err() {
@@ -228,7 +244,13 @@ impl App {
                 typed::origin_print(text.trim())
             }
         } else {
-            Some(print.clone())
+            // The address part: "same sign-in" is the form's own choice.
+            Some(
+                print
+                    .strip_suffix(super::SAME_LOGIN_MARK)
+                    .unwrap_or(print)
+                    .to_owned(),
+            )
         };
         new.is_some() && new != old
     }
@@ -257,7 +279,7 @@ impl App {
     }
 
     /// True when a secret is held for `account`, here or in the store.
-    fn catalog_secret_held(&self, account: &str) -> bool {
+    pub(super) fn catalog_secret_held(&self, account: &str) -> bool {
         self.catalog_servers.session.contains_key(account)
             || credentials::stored_catalog_secret(account).is_some()
     }
@@ -304,12 +326,10 @@ impl App {
         self.catalog_secret_for_test(&account)
     }
 
+    /// The secret held for `account`, as everything else takes it: never a
+    /// saved one held back after Sign out or a refusal.
     fn catalog_secret_for_test(&self, account: &str) -> Option<Secret> {
-        self.catalog_servers
-            .session
-            .get(account)
-            .cloned()
-            .or_else(|| credentials::stored_catalog_secret(account))
+        self.catalog_secret(account)
             .map(|p| Secret::new(p.reveal()))
     }
 

@@ -217,7 +217,16 @@ pub(crate) struct ServersState {
     /// this session until a sign-in with it works, and only then kept in
     /// the store. A refused one is never kept.
     unproven: BTreeSet<String>,
+    /// Servers whose "same sign-in" was turned off in this session when
+    /// their sync address stopped matching: the next use asks whether the
+    /// catalog's password may go to it.
+    same_login_lost: BTreeSet<String>,
 }
+
+/// Ends the sync fingerprint while "same sign-in" is on, so the choice is
+/// bound to this computer like the address: a settings file, a sync or a
+/// hand edit that turns it on no longer matches.
+pub(super) const SAME_LOGIN_MARK: &str = "-same";
 
 impl App {
     // ----- The saved entries and their secrets ---------------------------
@@ -331,7 +340,13 @@ impl App {
             text.to_owned()
         };
         match typed::origin_print(&address) {
-            Some(p) if !address.is_empty() => Current::Print(p),
+            Some(p) if !address.is_empty() => {
+                if end == Endpoint::Sync && server.sync_same_login {
+                    Current::Print(p + SAME_LOGIN_MARK)
+                } else {
+                    Current::Print(p)
+                }
+            }
             _ => Current::Nothing,
         }
     }
@@ -339,7 +354,16 @@ impl App {
     /// True when server `id`'s `end` address is the one its consents, its
     /// key's place and its saved password were given for (its
     /// fingerprint), or when it has none that could be used.
+    /// Held in this session until the reader answers, even when the
+    /// address matches again (as when only "same sign-in" was turned on).
     pub(crate) fn catalog_origin_ok(&self, id: &str, end: Endpoint) -> bool {
+        self.catalog_print_matches(id, end)
+            && !self.catalog_servers.held.contains(&(id.to_owned(), end))
+    }
+
+    /// True when server `id`'s `end` fingerprint matches its address now,
+    /// or it has none that could be used.
+    fn catalog_print_matches(&self, id: &str, end: Endpoint) -> bool {
         let Some(server) = self.catalog_server(id) else {
             return true;
         };
@@ -363,12 +387,21 @@ impl App {
         let ids: Vec<String> = self.settings.catalogs.servers.keys().cloned().collect();
         for id in ids {
             for end in [Endpoint::Catalog, Endpoint::Sync] {
-                if self.catalog_origin_ok(&id, end) {
+                if self.catalog_print_matches(&id, end) {
                     continue;
                 }
                 let Some(before) = self.catalog_server(&id).cloned() else {
                     continue;
                 };
+                if end == Endpoint::Sync
+                    && !before.sync_same_login
+                    && self.catalog_only_same_login_went(&id, &before)
+                {
+                    // Same address, "same sign-in" turned off: nothing to
+                    // hold back.
+                    self.catalog_write_print(&id, end);
+                    continue;
+                }
                 let mut after = before.clone();
                 match end {
                     Endpoint::Catalog => after.catalog_origin_lost(),
@@ -381,6 +414,9 @@ impl App {
                         s.catalogs.servers.insert(id_owned, after);
                     });
                 }
+                if end == Endpoint::Sync && before.sync_same_login {
+                    self.catalog_servers.same_login_lost.insert(id.clone());
+                }
                 let first = self.catalog_servers.held.insert((id.clone(), end));
                 if first || changed {
                     let s = &mut self.catalog_servers;
@@ -389,10 +425,24 @@ impl App {
                         s.session.remove(&end.password_account(&id, &before));
                     }
                     s.signed_in.remove(&(id.clone(), end));
+                    // A password prompt open for it would keep what is
+                    // typed for the old address.
+                    if s.asking.as_ref().is_some_and(|a| a.id == id && a.end == end) {
+                        s.asking = None;
+                    }
                     self.catalog_bump(&id);
                 }
             }
         }
+    }
+
+    /// True when server `id`'s sync fingerprint differs from the one its
+    /// sync address has now only by "same sign-in".
+    fn catalog_only_same_login_went(&self, id: &str, server: &CatalogServer) -> bool {
+        let Current::Print(now) = self.catalog_current(id, Endpoint::Sync) else {
+            return false;
+        };
+        server.sync_origin.strip_suffix(SAME_LOGIN_MARK) == Some(now.as_str())
     }
 
     /// Writes the fingerprint of server `id`'s `end` address as it is now:
@@ -438,13 +488,30 @@ impl App {
         then: Option<AfterPassword>,
         prompt_on_no: bool,
     ) -> Vec<Effect> {
-        let Some(server) = self.catalog_server(id).cloned() else {
+        if self.catalog_server(id).is_none() {
             return self.catalog_unknown(id);
-        };
+        }
         self.catalog_check_origins();
         if !self.catalog_origin_ok(id, end) {
-            let account = end.password_account(id, &server);
-            if credentials::stored_catalog_secret(&account).is_some() {
+            let Some(server) = self.catalog_server(id).cloned() else {
+                return self.catalog_unknown(id);
+            };
+            if server.catalog_origin.is_empty() && server.sync_origin.is_empty() {
+                // No address of this computer's own: the table came from a
+                // file or a hand edit with an id of its choosing, and
+                // nothing kept under that id is its (R3). Never offered.
+                if self.catalog_clear_id(id).is_err() {
+                    for account in credential_accounts(id) {
+                        self.catalog_servers.stored_unused.insert(account);
+                    }
+                    let name = server.display_name(id).to_owned();
+                    let m = self.msg_args("catalog-password-not-removed", &args!["server" => name]);
+                    self.error(&m);
+                    return vec![Effect::Redraw];
+                }
+                self.catalog_servers.same_login_lost.remove(id);
+                self.catalog_write_print(id, end);
+            } else if self.catalog_secret_held(&self.catalog_keep_account(id, end, &server)) {
                 self.catalog_servers.question = Some(Question::Keep {
                     id: id.to_owned(),
                     end,
@@ -454,8 +521,10 @@ impl App {
                 let q = self.catalog_keep_question(id, end);
                 self.ask(&q);
                 return vec![Effect::Redraw];
+            } else {
+                self.catalog_servers.same_login_lost.remove(id);
+                self.catalog_write_print(id, end);
             }
-            self.catalog_write_print(id, end);
         }
         if prompt_on_no && self.catalog_password(id, end).is_none() {
             return self.catalog_prompt_password(id, end, then);
@@ -463,6 +532,17 @@ impl App {
         match then {
             Some(then) => then(self, id, end),
             None => vec![Effect::Redraw],
+        }
+    }
+
+    /// The account whose password would go to server `id`'s moved `end`
+    /// address: the catalog's when sync used the same sign-in until the
+    /// sync address moved.
+    fn catalog_keep_account(&self, id: &str, end: Endpoint, server: &CatalogServer) -> String {
+        if end == Endpoint::Sync && self.catalog_servers.same_login_lost.contains(id) {
+            Endpoint::Catalog.password_account(id, server)
+        } else {
+            end.password_account(id, server)
         }
     }
 
@@ -501,19 +581,23 @@ impl App {
                 self.ask(&q);
                 return vec![Effect::Redraw];
             }
-            Confirm::Yes => {}
-            Confirm::No => {
-                let name = server.display_name(&id).to_owned();
-                if end == Endpoint::Sync && server.sync_same_login {
-                    // The catalog's password stays the catalog's; sync
-                    // asks for its own.
+            Confirm::Yes => {
+                if end == Endpoint::Sync && self.catalog_servers.same_login_lost.remove(&id) {
+                    // The reader's own answer, here: sync signs in with
+                    // the catalog's password again.
                     let id_owned = id.clone();
                     let _ = self.update_settings(|s| {
                         if let Some(server) = s.catalogs.servers.get_mut(&id_owned) {
-                            server.sync_same_login = false;
-                            server.sync_username = server.username.clone();
+                            server.sync_same_login = true;
                         }
                     });
+                }
+            }
+            Confirm::No => {
+                let name = server.display_name(&id).to_owned();
+                if end == Endpoint::Sync && self.catalog_servers.same_login_lost.remove(&id) {
+                    // The catalog's password stays the catalog's; "same
+                    // sign-in" stays off and sync asks for its own.
                     let m = self.msg_args("position-sync-own-password", &args!["server" => name]);
                     self.tell(&m);
                 } else {
