@@ -1485,14 +1485,22 @@ fn a_newer_copy_of_a_downloaded_book_is_said_and_nothing_more_is_fetched() {
     downloaded(&rig, "home", 3, "Book 3", "not a date");
     downloaded(&rig, "home", 9, "Book 4", "2026-01-01T00:00:00Z");
     rig.run();
-    // The first check only takes note.
+    // The first check only takes note, of book 1's newer copy too.
     assert!(!rig.any("newer cop"), "{}", rig.all());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(!rig.any("newer cop"), "said once only: {}", rig.all());
+    // Book 2's kept copy is now older: one newer copy, said once.
+    downloaded(&rig, "home", 2, "Book 2", "2026-11-15T00:00:00Z");
     let mut rig = rig.restart(NEXT_DAY);
     rig.run();
     assert!(rig.any("1 newer copy in Home shelf."), "{}", rig.all());
     assert!(!rig.any("No new books"), "{}", rig.all());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(!rig.any("newer cop"), "said once only: {}", rig.all());
     // One request each check, for the first page: no book fetched.
-    assert_eq!(s.paths(), ["/opds", "/opds"]);
+    assert_eq!(s.paths(), ["/opds", "/opds", "/opds", "/opds"]);
     let folder = rig
         .app
         .settings

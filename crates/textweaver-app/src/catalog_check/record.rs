@@ -61,6 +61,9 @@ pub(crate) struct Record {
     /// The hours between checks when the reader said yes: a lower setting
     /// later does not make the checks more frequent than agreed.
     pub agreed_hours: u32,
+    /// Hashes of the newer copies already said, each of an entry id and
+    /// its date ([`newer_key`]): each newer copy is said once.
+    pub newer: BTreeSet<String>,
 }
 
 impl Record {
@@ -105,6 +108,15 @@ pub(crate) fn hash(parts: &[&str]) -> String {
 /// from the entry's first link when the catalog gives none.
 pub(crate) fn key(entry: &textweaver_catalog::Entry) -> String {
     hash(&["entry", &entry.id])
+}
+
+/// The hash of a newer copy: its entry id and its date.
+pub(crate) fn newer_key(entry: &textweaver_catalog::Entry) -> String {
+    hash(&[
+        "newer",
+        &entry.id,
+        entry.updated.as_deref().unwrap_or_default(),
+    ])
 }
 
 /// The mark of a record: a hash of `where_` (the catalog's address, or
