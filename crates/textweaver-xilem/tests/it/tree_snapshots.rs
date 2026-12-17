@@ -617,6 +617,41 @@ fn the_join_qr_dialog_matches_its_tree_snapshot() {
     compare("live_join_qr", &normalize(&text, dir.path()));
 }
 
+/// Catalogs: the saved servers as the app lists them, in the list dialog
+/// the window opens for it. Opening it asks nothing of any server, so the
+/// address (a documentation address) is never reached.
+#[cfg(feature = "catalogs")]
+#[test]
+fn the_catalog_servers_list_matches_its_tree_snapshot() {
+    // Never the system's password store.
+    textweaver_app::components::fake::memory_credentials();
+    let dir = tempfile::tempdir().unwrap();
+    let paths = textweaver_app::store::Paths::under(dir.path());
+    std::fs::create_dir_all(paths.settings_file().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.settings_file(),
+        "[catalogs.servers.home-shelf]\nname = \"Home shelf\"\n\
+         catalog = \"https://192.0.2.10/opds\"\nusername = \"reader\"\n\n\
+         [catalogs.servers.sync-only]\nname = \"Reading sync\"\n\
+         sync = \"https://192.0.2.11/kosync\"\n",
+    )
+    .unwrap();
+    let mut app = app(dir.path());
+    let mut h = window(&app);
+    let _ = app.dispatch(Command::Action(ActionId::Catalogs));
+    let model = app.list_model().expect("the servers list").clone();
+    assert_eq!(model.items[0], "Home shelf, 192.0.2.10");
+    let p = Palette::galaxy();
+    let c = app.catalog();
+    let (modal, focus) = gui::list_dialog(&p, &c, &model.title, model.items, model.selected, true);
+    let mut back = None;
+    gui::open_dialog_in(&mut h, modal, focus, &mut back);
+    let _ = h.redraw();
+    let mut text = header("the book catalogs' servers list");
+    text.push_str(&dialog_tree(&h));
+    compare("catalog_servers", &normalize(&text, dir.path()));
+}
+
 /// The trees are the same twice in one run: nothing in them depends on
 /// the clock, ids or the order tests run in.
 #[test]
@@ -632,4 +667,133 @@ fn a_dialog_tree_is_the_same_twice() {
         normalize(&dialog_tree(&h), dir.path())
     };
     assert_eq!(tree(), tree());
+}
+
+/// A stand-in catalog for the snapshots: one page with a search, a level
+/// with its count, a book to borrow, a free book and a next page, served
+/// on the loopback address from this process. Nothing else is reached.
+fn catalog_stand_in() -> u16 {
+    use std::io::{Read as _, Write as _};
+    const HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:thr="http://purl.org/syndication/thread/1.0">
+<id>urn:example:feed</id><updated>2026-12-01T00:00:00Z</updated><title>Home shelf</title>
+<link rel="search" type="application/atom+xml" href="/search?q={searchTerms}"/>
+<link rel="next" type="application/atom+xml;profile=opds-catalog" href="/opds2"/>"#;
+    const ENTRIES: &str = r#"<entry><title>Classics</title><id>urn:example:classics</id><updated>2026-12-01T00:00:00Z</updated>
+<link rel="subsection" href="/classics" thr:count="105" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/></entry>
+<entry><title>Emma</title><id>urn:example:emma</id><updated>2026-12-01T00:00:00Z</updated>
+<author><name>Jane Austen</name></author>
+<link rel="http://opds-spec.org/acquisition/borrow" href="/borrow/2" type="application/epub+zip"/></entry>
+<entry><title>Moby-Dick</title><id>urn:example:moby</id><updated>2026-12-01T00:00:00Z</updated>
+<author><name>Herman Melville</name></author><dc:language xmlns:dc="http://purl.org/dc/terms/">en</dc:language>
+<link rel="http://opds-spec.org/acquisition" href="/get/1.epub" type="application/epub+zip" length="1258291"/></entry>"#;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut data = Vec::new();
+            let mut buf = [0u8; 4096];
+            while !data.windows(4).any(|w| w == b"\r\n\r\n") {
+                match stream.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => data.extend_from_slice(&buf[..n]),
+                }
+            }
+            let body = format!("{HEAD}{ENTRIES}</feed>");
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/atom+xml\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(body.as_bytes());
+        }
+    });
+    port
+}
+
+/// Ticks the app until `done` holds, for at most twenty seconds.
+fn tick_until(app: &mut App, done: impl Fn(&App) -> bool) {
+    let start = std::time::Instant::now();
+    while !done(app) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "never"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let _ = app.tick(std::time::Instant::now());
+    }
+}
+
+/// A list the app shows, as a screen reader finds it in the dialog.
+fn list_tree(app: &App, home: &Path, what: &str) -> String {
+    let mut h = window(app);
+    let model = app.list_model().expect("a list").clone();
+    let p = Palette::galaxy();
+    let c = app.catalog();
+    let (modal, focus) = gui::list_dialog(&p, &c, &model.title, model.items, model.selected, true);
+    let mut back = None;
+    gui::open_dialog_in(&mut h, modal, focus, &mut back);
+    let _ = h.redraw();
+    let mut text = header(what);
+    text.push_str(&dialog_tree(&h));
+    normalize(&text, home)
+}
+
+/// A catalog's level and a book's details: the search row, a level row
+/// with its count, a book's state first in its row, More, and the facts
+/// one a row.
+#[test]
+fn a_catalog_level_and_a_books_details_match_their_tree_snapshots() {
+    // Never the system's password store: opening asks it whether a
+    // password is saved for the address.
+    textweaver_app::components::fake::memory_credentials();
+    let port = catalog_stand_in();
+    let dir = tempfile::tempdir().unwrap();
+    let paths = textweaver_app::store::Paths::under(dir.path());
+    std::fs::create_dir_all(paths.settings_file().parent().unwrap()).unwrap();
+    std::fs::write(
+        paths.settings_file(),
+        format!(
+            "[catalogs.servers.home-shelf]\nname = \"Home shelf\"\n\
+             catalog = \"http://127.0.0.1:{port}/opds\"\n"
+        ),
+    )
+    .unwrap();
+    let mut app = app(dir.path());
+    let _ = app.dispatch(Command::Action(ActionId::Catalogs));
+    let _ = app.dispatch(Command::Choose(0));
+    tick_until(&mut app, |a| {
+        a.list_model().is_some_and(|l| l.title == "Home shelf")
+    });
+    let items = app.list_model().unwrap().items.clone();
+    assert_eq!(items[0], "Search this catalog");
+    assert!(
+        items.iter().any(|r| r.starts_with("Classics, 105")),
+        "{items:?}"
+    );
+    assert!(items.iter().any(|r| r.starts_with("Borrow")), "{items:?}");
+    assert_eq!(items.last().map(String::as_str), Some("More, page 2"));
+    compare(
+        "catalog_level",
+        &list_tree(&app, dir.path(), "a book catalog's level"),
+    );
+    let moby = items
+        .iter()
+        .position(|r| r.starts_with("Moby-Dick"))
+        .unwrap();
+    let _ = app.dispatch(Command::Choose(moby));
+    let details = app
+        .list_model()
+        .unwrap()
+        .items
+        .iter()
+        .position(|r| r == "Details")
+        .unwrap();
+    let _ = app.dispatch(Command::Choose(details));
+    assert_eq!(app.list_model().unwrap().items[0], "Title: Moby-Dick");
+    compare(
+        "catalog_details",
+        &list_tree(&app, dir.path(), "a book's details in a catalog"),
+    );
 }

@@ -1,0 +1,17 @@
+Accessibility tree in the textweaver app: a book catalog's level. One node per line.
+Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+- Dialog "Home shelf" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Home shelf" [focused, active item "Search this catalog"]
+      - ListBoxOption "Search this catalog" [selected]
+      - ListBoxOption "Classics, 105 entries"
+      - ListBoxOption "Borrow. Emma, Jane Austen. EPUB."
+      - ListBoxOption "Moby-Dick, Herman Melville. EPUB."
+      - ListBoxOption "More, page 2"
+    - GenericContainer
+      - Label [hidden]
+      - Button "Close"
+        - Label [hidden]
+        - Label [hidden]

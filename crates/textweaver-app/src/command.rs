@@ -407,6 +407,25 @@ pub enum PromptPurpose {
     /// Answer is an image file (PNG or JPEG) with a join QR code in it,
     /// read into the live source form (crate::live::qr). Empty cancels.
     JoinQrImage,
+    /// Answer is the words to search the catalog shown for; empty cancels
+    /// (crate::catalog_browse).
+    CatalogSearch,
+    /// Answer is the words to search every catalog for, one after another;
+    /// empty cancels (crate::catalog_browse).
+    CatalogSearchAll,
+    /// A field of the catalog server form (crate::catalog_servers): Tab
+    /// and Shift+Tab move between fields, Enter tests and saves, Escape
+    /// cancels. Its password fields are masked.
+    CatalogServer,
+    /// Answer is a saved catalog server's password, masked; empty sends
+    /// nothing (crate::catalog_servers).
+    CatalogPassword,
+    /// Answer is the file to save a catalog server to (`.twcatalog`),
+    /// without its password or a secret address. Empty cancels.
+    SaveCatalogServerFile,
+    /// Answer is a catalog server file to add a server from. Empty
+    /// cancels.
+    OpenCatalogServerFile,
 }
 
 impl PromptPurpose {
@@ -465,6 +484,15 @@ impl PromptPurpose {
             PromptPurpose::CwEcho => "Key what you heard",
             PromptPurpose::SaveJoinQr => "Save the QR code to file (.png or .svg)",
             PromptPurpose::JoinQrImage => "Image file with the QR code",
+            // The app names the catalog from the message catalog.
+            PromptPurpose::CatalogSearch => "Search the catalog for, Enter cancels",
+            PromptPurpose::CatalogSearchAll => "Search all catalogs for, Enter cancels",
+            // The app labels each field from the message catalog.
+            PromptPurpose::CatalogServer => "Catalog server",
+            // The app names the server from the message catalog.
+            PromptPurpose::CatalogPassword => "Catalog server password",
+            PromptPurpose::SaveCatalogServerFile => "Save the server as file",
+            PromptPurpose::OpenCatalogServerFile => "Catalog server file to add",
         }
     }
 
@@ -477,7 +505,9 @@ impl PromptPurpose {
     pub fn is_secret(self) -> bool {
         matches!(
             self,
-            PromptPurpose::GitHubToken | PromptPurpose::LivePassword
+            PromptPurpose::GitHubToken
+                | PromptPurpose::LivePassword
+                | PromptPurpose::CatalogPassword
         )
     }
 
@@ -487,7 +517,10 @@ impl PromptPurpose {
     pub fn is_form(self) -> bool {
         matches!(
             self,
-            PromptPurpose::DocumentDetails | PromptPurpose::LiveSetup | PromptPurpose::LiveCheckIn
+            PromptPurpose::DocumentDetails
+                | PromptPurpose::LiveSetup
+                | PromptPurpose::LiveCheckIn
+                | PromptPurpose::CatalogServer
         )
     }
 }

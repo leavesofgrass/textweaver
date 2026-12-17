@@ -486,6 +486,8 @@ pub fn export_settings(
     // computers with one id would each ignore the other's places.
     let mut exported = settings.clone();
     exported.catalogs.servers.clear_skipped();
+    // A server's consents are this computer's reader's own answers (R3).
+    exported.catalogs = exported.catalogs.without_consents();
     let mut body = settings_to_json(&exported)?;
     if let Some(Value::Object(catalogs)) = body.get_mut("catalogs") {
         catalogs.remove("device_id");
@@ -959,6 +961,8 @@ pub fn plan_import(
         .catalogs
         .device_id
         .clone_from(&current.catalogs.device_id);
+    // Nor a server's consents (R3): each stays as this computer has it.
+    settings.catalogs.take_consents_from(&current.catalogs);
     if !errors.is_empty() {
         return Err(SettingsIoError::Invalid(errors));
     }

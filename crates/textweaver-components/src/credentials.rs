@@ -1,6 +1,7 @@
 //! Secrets kept in the system credential store: the GitHub token for a
-//! private components source (B1-c2), and the password of each live
-//! source (beta 5).
+//! private components source (B1-c2), the password of each live source
+//! (beta 5), and a catalog server's passwords and secret addresses (beta
+//! 7, [`store_catalog_secret`]).
 //!
 //! Every entry has the service `textweaver` and an account naming what it
 //! is for, never a person: `github.com` for the token, `live:<id>` for the
@@ -138,6 +139,60 @@ pub fn forget_password(id: &str) -> Result<bool, String> {
     forget(&live_account(id))
 }
 
+/// The account prefixes of a catalog server's secrets (beta 7): its
+/// password, a secret catalog address, a sync password and a secret sync
+/// address, each followed by the server's id.
+pub const CATALOG_ACCOUNT_PREFIXES: [&str; 4] = [
+    "catalog:",
+    "catalog-address:",
+    "catalog-sync:",
+    "catalog-sync-address:",
+];
+
+/// True when `account` is a catalog server's: one of
+/// [`CATALOG_ACCOUNT_PREFIXES`] and an id of letters, digits and hyphens.
+pub fn is_catalog_account(account: &str) -> bool {
+    CATALOG_ACCOUNT_PREFIXES.iter().any(|p| {
+        account.strip_prefix(p).is_some_and(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+    })
+}
+
+/// The secret kept for a catalog server's `account`
+/// ([`is_catalog_account`]): a password or a secret address. Any other
+/// account gives none.
+pub fn stored_catalog_secret(account: &str) -> Option<Password> {
+    if !is_catalog_account(account) {
+        return None;
+    }
+    get(account).and_then(|p| Password::new(&p))
+}
+
+/// Keeps `secret` for a catalog server's `account`, replacing any kept
+/// before. Any other account is refused. The error, in words, never holds
+/// the secret.
+pub fn store_catalog_secret(account: &str, secret: &Password) -> Result<(), String> {
+    if !is_catalog_account(account) {
+        return Err("not a catalog server's account".to_owned());
+    }
+    if !has_store() {
+        return Err(NO_STORE.to_owned());
+    }
+    set(account, secret.reveal())
+}
+
+/// Removes a catalog server's `account`: `Ok(true)` when one was there.
+pub fn forget_catalog_secret(account: &str) -> Result<bool, String> {
+    if !is_catalog_account(account) {
+        return Err("not a catalog server's account".to_owned());
+    }
+    forget(account)
+}
+
 /// Where a token came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignIn {
@@ -172,14 +227,60 @@ fn memory<T>(f: impl FnOnce(&mut BTreeMap<String, String>) -> T) -> Option<T> {
 /// The secret kept for `account`: the memory's in tests, else the system
 /// store's.
 fn get(account: &str) -> Option<String> {
+    if hidden_in_memory(account) {
+        return None;
+    }
     if let Some(v) = memory(|m| m.get(account).cloned()) {
         return v;
     }
     store::get(account)
 }
 
+/// Tests only (`fake::hide_credential_account`): accounts the memory
+/// store cannot read, as a locked store answers no secret at all.
+static HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Makes the memory store answer no secret for `account` (`on`), or
+/// read it again (tests).
+pub(crate) fn hide_in_memory(account: &str, on: bool) {
+    if let Ok(mut h) = HIDDEN.lock() {
+        h.retain(|a| a != account);
+        if on {
+            h.push(account.to_owned());
+        }
+    }
+}
+
+/// True when the memory store is in use and cannot read `account`.
+fn hidden_in_memory(account: &str) -> bool {
+    memory(|_| ()).is_some() && HIDDEN.lock().is_ok_and(|h| h.iter().any(|a| a == account))
+}
+
+/// Tests only (`fake::refuse_credential_account`): accounts whose writes
+/// and removals the memory store refuses, as a locked store would.
+static REFUSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Makes the memory store refuse (`on`) or accept again writes and
+/// removals for `account` (tests).
+pub(crate) fn refuse_in_memory(account: &str, on: bool) {
+    if let Ok(mut r) = REFUSED.lock() {
+        r.retain(|a| a != account);
+        if on {
+            r.push(account.to_owned());
+        }
+    }
+}
+
+/// True when the memory store is in use and refuses `account`.
+fn refused_in_memory(account: &str) -> bool {
+    memory(|_| ()).is_some() && REFUSED.lock().is_ok_and(|r| r.iter().any(|a| a == account))
+}
+
 /// Keeps `secret` for `account`, replacing any kept before.
 fn set(account: &str, secret: &str) -> Result<(), String> {
+    if refused_in_memory(account) {
+        return Err("the credential store refused the change".to_owned());
+    }
     if memory(|m| m.insert(account.to_owned(), secret.to_owned())).is_some() {
         return Ok(());
     }
@@ -188,6 +289,9 @@ fn set(account: &str, secret: &str) -> Result<(), String> {
 
 /// Removes `account`'s secret: `Ok(true)` when one was there.
 fn forget(account: &str) -> Result<bool, String> {
+    if refused_in_memory(account) {
+        return Err("the credential store refused the change".to_owned());
+    }
     if let Some(had) = memory(|m| m.remove(account).is_some()) {
         return Ok(had);
     }
@@ -373,5 +477,36 @@ mod tests {
         assert_eq!(stored_password("pw-test-b"), None);
         assert_eq!(stored_password("pw-test-a"), Some(a));
         assert_eq!(forget_password("pw-test-a"), Ok(true));
+    }
+
+    #[test]
+    fn catalog_secrets_are_kept_only_under_catalog_accounts() {
+        use_memory();
+        for ok in [
+            "catalog:home",
+            "catalog-address:home-2",
+            "catalog-sync:a",
+            "catalog-sync-address:x9",
+        ] {
+            assert!(is_catalog_account(ok), "{ok}");
+        }
+        for bad in [
+            "live:home",
+            "github.com",
+            "catalog:",
+            "catalog:Home",
+            "catalog:a/b",
+        ] {
+            assert!(!is_catalog_account(bad), "{bad}");
+            let p = Password::new("example only").unwrap();
+            assert!(store_catalog_secret(bad, &p).is_err(), "{bad}");
+            assert!(forget_catalog_secret(bad).is_err(), "{bad}");
+            assert_eq!(stored_catalog_secret(bad), None);
+        }
+        let p = Password::new("https://books.example/api/opds/EXAMPLEKEY01").unwrap();
+        store_catalog_secret("catalog-address:cat-test", &p).unwrap();
+        assert_eq!(stored_catalog_secret("catalog-address:cat-test"), Some(p));
+        assert_eq!(forget_catalog_secret("catalog-address:cat-test"), Ok(true));
+        assert_eq!(forget_catalog_secret("catalog-address:cat-test"), Ok(false));
     }
 }

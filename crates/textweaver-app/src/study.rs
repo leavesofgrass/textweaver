@@ -229,6 +229,14 @@ pub(crate) fn prompt_label(c: &Catalog, purpose: PromptPurpose) -> String {
         P::CwEcho => "prompt-cw-echo",
         P::SaveJoinQr => "prompt-save-join-qr",
         P::JoinQrImage => "prompt-join-qr-image",
+        // The app names the catalog (crate::catalog_browse); these are
+        // for when it cannot.
+        P::CatalogSearch => "prompt-catalog-search-any",
+        P::CatalogSearchAll => "prompt-catalog-search-all",
+        P::CatalogServer => "prompt-catalog-server",
+        P::CatalogPassword => "prompt-catalog-password-any",
+        P::SaveCatalogServerFile => "prompt-save-catalog-server-file",
+        P::OpenCatalogServerFile => "prompt-open-catalog-server-file",
     })
 }
 

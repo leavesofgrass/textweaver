@@ -215,6 +215,10 @@ impl App {
         // The Morse learning tools: the record rule decides them again for
         // the imported settings, and off puts a round or the tree away.
         self.cw_learning_imported(&old);
+        // An imported address that differs from the one saved here loses
+        // the consents and the saved password given for the old one.
+        #[cfg(feature = "catalogs")]
+        self.catalog_check_origins();
         self.apply_voice_settings();
         // apply_voice_settings leaves the voice alone when none is set.
         self.speech.set_voice(self.settings.speech.voice.clone());

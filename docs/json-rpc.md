@@ -323,7 +323,7 @@ The notes commands return `status` and `effects` but no `pending`.
 
 #### Prompt purposes
 
-A prompt's `purpose` is one of these 42 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
+A prompt's `purpose` is one of these 48 purposes. The names are fixed: within protocol version 1 a purpose may be added but none is renamed or removed. A client should treat an unknown purpose as an ordinary text question, presenting the `label` and sending what the user types.
 
 - `find`: the text to find.
 - `go_to`: a line, a percentage, `start`, or `end`.
@@ -367,6 +367,12 @@ A prompt's `purpose` is one of these 42 purposes. The names are fixed: within pr
 - `save_join_qr`: the file to save the join QR code to: a PNG, or an SVG when the name ends in `.svg`; `.png` is added when the name has no extension, and empty cancels. Anyone who sees the code can join.
 - `join_qr_image`: a PNG or JPEG image with a join QR code in it; the join link read from it fills the live source form, and empty cancels. An image of more than 40 million pixels is refused in words.
 - `live_check_in`: one field of the Publish a check-in form: the live source's mapped fields, or callsign, name and notes. The `label` names the field and its place ("Callsign, 1 of 3"). `prompt_key` with `tab` and `shift_tab` moves between the fields, keeping each value; `answer` publishes the entry, and an entry with every field empty opens the prompt again.
+- `catalog_search`: the words to search the book catalog shown for; the `label` names the catalog, and empty cancels. The results come as a list.
+- `catalog_search_all`: the words to search every catalog included in Search all catalogs for, one after another; empty cancels.
+- `catalog_server`: one field of the catalog server form (Add a server, Edit a server, a known catalog, or a `.twcatalog` file): its name, catalog address, user name, password, the switches, the position sync address and sign-in, and, with More settings on, the advanced fields. The `label` names the field and its place ("Catalog address, 2 of 11"). `prompt_key` with `tab` and `shift_tab` moves between the fields, keeping each value; `up` and `down` change a switch or a choice in place; `answer` checks every field, tests the server and saves it, and a wrong field opens the prompt again on it. The two password fields are secret, like `github_token`, and the form keeps no history of what is typed.
+- `catalog_password`: the password of a saved catalog server, asked when one is needed, such as when the server asks for a sign-in while it is browsed; the `label` names the server. It is secret, like `github_token`. Empty sends nothing. With the server's "Remember the password" on, it is saved only once the server accepts it; a refused password is dropped.
+- `save_catalog_server_file`: the file to save a catalog server to, as a `.twcatalog` file without its password, a secret address, or any answer given to its questions; `.twcatalog` is added when the name has no extension, and empty cancels.
+- `open_catalog_server_file`: a `.twcatalog` file to add a server from; the form opens filled from it, and saving it adds a new server. Empty cancels.
 
 The reader writes files in the background (saves, bookmarks, notes, positions). The server waits for those writes before responding, so when an `action` such as `save` or `add_bookmark` returns, the file is on disk.
 

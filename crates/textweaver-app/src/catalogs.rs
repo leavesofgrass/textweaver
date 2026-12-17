@@ -41,6 +41,7 @@ pub const COMMANDS: &[ActionId] = &[
 /// them. Ids are stable: a lane changes the words, not the id.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const MESSAGES: &[&str] = &[
+    // The client's fixed reasons (lane 3a), bound here by its own test.
     "catalog-reason-no-network",
     "catalog-reason-timeout",
     "catalog-reason-name-not-found",
@@ -57,62 +58,11 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-reason-certificate-unknown",
     "catalog-reason-certificate-host",
     "catalog-reason-other",
-    "catalog-no-server",
-    "catalog-servers-empty-hint",
-    "catalog-signed-in",
-    "catalog-server-unknown",
-    "catalog-switched",
-    "catalog-saved",
-    "catalog-save-untested",
-    "catalog-test-passed",
-    "catalog-name-taken",
-    "catalog-address-bad",
-    "catalog-address-missing",
-    "catalog-secret-address-kept",
-    "catalog-keep-password-ask",
-    "catalog-plain-http-ask",
-    "position-sync-plain-http-ask",
-    "catalog-private-link-ask",
-    "catalog-forget-ask",
-    "catalog-forgotten",
-    "catalog-password-forgotten",
-    "catalog-password-not-saved",
-    "catalog-signed-out",
-    "prompt-catalog-password",
-    "prompt-catalog-sync-password",
-    "catalog-password-empty",
-    "catalog-password-no-store",
-    "catalog-exported",
-    "catalog-imported",
-    "catalog-import-bad",
-    "catalog-loading",
+    // Not yet said by any lane.
     "catalog-offline",
-    "catalog-stopped",
-    "catalog-sign-in-refused",
-    "catalog-unreachable",
-    "catalog-not-a-catalog",
-    "catalog-not-a-catalog-other",
-    "catalog-certificate-bad",
     "catalog-wait-asked",
-    "catalog-redirect-refused",
-    "catalog-library-sign-in",
-    "catalog-digest-unsupported",
-    "catalog-other-host-sign-in",
     "catalog-level-entered",
-    "catalog-level-empty",
-    "catalog-more-loading",
-    "catalog-search-results",
-    "catalog-search-none",
-    "catalog-search-all-none",
-    "catalog-search-not-offered",
     "catalog-search-all-skipped",
-    "catalog-no-web-page",
-    "catalog-no-reload",
-    "prompt-catalog-search",
-    "prompt-catalog-search-all",
-    "catalog-book-protected",
-    "catalog-book-borrow",
-    "catalog-book-buy",
     "catalog-unreadable-format-ask",
     "catalog-comic-pages",
     "catalog-download-started",
@@ -138,8 +88,6 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-shelves-changed",
     "catalog-check-needs-password",
     "catalog-check-stopped",
-    "catalog-check-unavailable",
-    "position-sync-signed-in",
     "position-sync-sent",
     "position-sync-up-to-date",
     "position-sync-ahead-ask",
@@ -152,7 +100,6 @@ pub(crate) const MESSAGES: &[&str] = &[
     "position-sync-no-server",
     "position-sync-failed",
     "position-sync-unreachable",
-    "position-sync-refused",
     "position-sync-no-fingerprint",
     "position-sync-pending",
     "position-sync-book-set",
@@ -210,11 +157,16 @@ pub(crate) fn register(app: &mut App) {
         let sync = POSITION_SYNC.contains(&action);
         #[cfg(feature = "catalogs")]
         {
-            let handler: crate::menu::Handler = if sync {
+            let stub: crate::menu::Handler = if sync {
                 App::position_sync_not_ready
             } else {
                 App::catalogs_not_ready
             };
+            // Saved servers (crate::catalog_servers), then browsing
+            // (crate::catalog_browse), then the stubs.
+            let handler = crate::catalog_servers::handler(action)
+                .or_else(|| crate::catalog_browse::handler(action))
+                .unwrap_or(stub);
             app.register_handler(action, handler);
         }
         #[cfg(not(feature = "catalogs"))]
@@ -274,6 +226,14 @@ mod tests {
     fn each_stub_says_in_words_what_is_missing() {
         let mut app = App::new(crate::app::AppConfig::for_tests());
         for &action in COMMANDS {
+            // Saved servers (crate::catalog_servers) and browsing
+            // (crate::catalog_browse) are built.
+            #[cfg(feature = "catalogs")]
+            if crate::catalog_servers::handler(action).is_some()
+                || crate::catalog_browse::COMMANDS.contains(&action)
+            {
+                continue;
+            }
             app.dispatch(Command::Action(action));
             let said = app.status_text();
             let expected = if POSITION_SYNC.contains(&action) {
