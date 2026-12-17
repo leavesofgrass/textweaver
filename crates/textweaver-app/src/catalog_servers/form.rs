@@ -236,6 +236,17 @@ impl ServerForm {
             Endpoint::Sync => Field::Sync,
         };
     }
+
+    /// Fills `field` with `text`, as typing it would: for the command
+    /// line's `tw catalog add` (crate::catalog_cli).
+    pub(crate) fn fill(&mut self, field: Field, text: &str) {
+        self.set(field, text.to_owned());
+    }
+
+    /// The focused field's text: what Enter in the form submits.
+    pub(crate) fn focused_text(&self) -> String {
+        self.value(self.focus).to_owned()
+    }
 }
 
 /// A row of the starter list (A3).

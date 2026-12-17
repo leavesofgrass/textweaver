@@ -48,6 +48,7 @@
 //! [`App::catalog_accept_address`] before it connects.
 
 mod check;
+mod cli;
 mod form;
 #[cfg(test)]
 mod tests;
