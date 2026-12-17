@@ -369,7 +369,7 @@ A prompt's `purpose` is one of these 45 purposes. The names are fixed: within pr
 - `live_check_in`: one field of the Publish a check-in form: the live source's mapped fields, or callsign, name and notes. The `label` names the field and its place ("Callsign, 1 of 3"). `prompt_key` with `tab` and `shift_tab` moves between the fields, keeping each value; `answer` publishes the entry, and an entry with every field empty opens the prompt again.
 - `catalog_search`: the words to search the book catalog shown for; the `label` names the catalog, and empty cancels. The results come as a list.
 - `catalog_search_all`: the words to search every catalog included in Search all catalogs for, one after another; empty cancels.
-- `catalog_password`: the password of a book catalog server that asked for a sign-in, held for this session only; the `label` names the server, and empty cancels. It is secret, like `github_token`.
+- `catalog_password`: the password of a book catalog server that asked for a sign-in; the `label` names the server, and empty cancels. It is kept only once the server accepts it, for this session, or saved when the server's settings say to remember it; a refused password is dropped. It is secret, like `github_token`.
 
 The reader writes files in the background (saves, bookmarks, notes, positions). The server waits for those writes before responding, so when an `action` such as `save` or `add_bookmark` returns, the file is on disk.
 

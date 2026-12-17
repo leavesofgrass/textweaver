@@ -117,6 +117,7 @@ catalog-search-results
 catalog-search-too-long
 catalog-searching
 catalog-secret-address-kept
+catalog-server-changed
 catalog-server-unknown
 catalog-servers-empty-hint
 catalog-shelves-changed

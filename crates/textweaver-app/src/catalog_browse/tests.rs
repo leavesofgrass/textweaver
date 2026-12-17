@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use textweaver_keymap::ActionId;
 use textweaver_store::{CatalogServer, Paths};
 
+use super::servers::{SavedServers, TestServers};
 use crate::app::{App, AppConfig, ListKind};
-use crate::command::{Command, PromptPurpose};
+use crate::command::{Command, Confirm, PromptPurpose};
 use crate::list_model::ListKey;
 
 /// What the stand-in answers for one path: status, headers, body, and a
@@ -613,26 +614,49 @@ fn a_failure_says_a_fixed_reason_and_the_list_stays() {
 
 #[test]
 fn a_secret_address_is_never_shown_nor_opened_as_a_web_page() {
-    let s = StandIn::start(|path, _| {
-        (path == "/k/example-key-123/opds").then(|| {
-            atom(&feed(
-                "Private Shelf",
-                "",
-                &book_entry("Emma", "Jane Austen", 2),
-            ))
-        })
+    let s = StandIn::start(|path, _| match path {
+        "/opds/example-key-123" => Some(atom(&feed(
+            "Private Shelf",
+            "",
+            &format!(
+                "{}{}",
+                level_entry("Shelf two", "/opds/example-key-123/two"),
+                book_entry("Emma", "Jane Austen", 2)
+            ),
+        ))),
+        "/opds/example-key-123/two" => Some(atom(&feed("Shelf two", "", ""))),
+        _ => None,
     });
     let mut entry = server("Private Shelf", "");
     entry.address_is_secret = true;
     entry.plain_http_allowed = true;
+    let dir = tempfile::tempdir().unwrap();
     let mut app = app_with(&[("p", entry)]);
-    app.set_saved_servers(Box::new(
-        super::SessionServers::default()
-            .with_secret_address("p", &s.url("/k/example-key-123/opds")),
-    ));
+    app.paths = Some(Paths::under(dir.path()));
+    let saved = TestServers::default();
+    saved
+        .state()
+        .secret
+        .insert("p".into(), s.url("/opds/example-key-123"));
+    app.set_saved_servers(Box::new(saved));
     app.dispatch(Command::Action(ActionId::Catalogs));
     enter_on(&mut app, "Private Shelf");
     assert_eq!(title(&app), "Private Shelf");
+    enter_on(&mut app, "Shelf two");
+    // The place file holds no key, no address and no host.
+    let places = std::fs::read_to_string(
+        Paths::under(dir.path())
+            .state_dir()
+            .join("catalog-places.json"),
+    )
+    .unwrap();
+    assert!(places.contains("two"), "{places}");
+    assert!(
+        !places.contains("example-key") && !places.contains("127.0.0.1"),
+        "{places}"
+    );
+    key(&mut app, ListKey::Backspace);
+    settle(&mut app);
     enter_on(&mut app, "Emma");
     enter_on(&mut app, "Open the web page");
     // The entry names no page, and the catalog's own address holds a key:
@@ -662,4 +686,241 @@ fn reload_asks_again_and_switch_names_the_catalog() {
     assert!(app.status_text().contains("Example Library"));
     // Kept in memory: no request.
     assert_eq!(s.paths().len(), 2);
+}
+
+// ---- A server changed while open, and a password proven first ----
+
+/// The Basic sign-in of "ada" with "example-pass".
+const GOOD: &str = "Basic YWRhOmV4YW1wbGUtcGFzcw==";
+
+/// A members-only catalog: a first page and one level, each only for
+/// [`GOOD`]; any other sign-in is refused, none is asked for.
+fn members() -> StandIn {
+    StandIn::start(|path, auth| {
+        if path != "/opds" && path != "/shelf" {
+            return None;
+        }
+        let ask = |realm: &str| Page {
+            status: 401,
+            headers: vec![(
+                "WWW-Authenticate".into(),
+                format!("Basic realm=\"{realm}\""),
+            )],
+            body: String::new(),
+            wait: Duration::ZERO,
+        };
+        match auth {
+            Some(a) if a == GOOD => Some(atom(&if path == "/opds" {
+                feed("Members", "", &level_entry("Shelf", "/shelf"))
+            } else {
+                feed("Shelf", "", &book_entry("Emma", "Jane Austen", 2))
+            })),
+            _ => Some(ask("members")),
+        }
+    })
+}
+
+fn member_entry(s: &StandIn, plain_http: bool) -> CatalogServer {
+    let mut e = server("Members Shelf", &s.url("/opds"));
+    e.username = "ada".into();
+    e.plain_http_allowed = plain_http;
+    e
+}
+
+fn members_app(s: &StandIn, plain_http: bool) -> (App, TestServers) {
+    let mut app = app_with(&[("m", member_entry(s, plain_http))]);
+    let saved = TestServers::default();
+    app.set_saved_servers(Box::new(saved.clone()));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Members Shelf");
+    (app, saved)
+}
+
+fn answer(app: &mut App, text: &str) {
+    app.dispatch(Command::Answer(text.into()));
+    settle(app);
+}
+
+fn asks_password(app: &App) -> bool {
+    app.mode.is_prompt() && app.prompt_purpose == PromptPurpose::CatalogPassword
+}
+
+fn good_sign_ins(s: &StandIn) -> usize {
+    s.sign_ins().iter().flatten().filter(|a| *a == GOOD).count()
+}
+
+#[test]
+fn a_typo_is_never_held_and_the_right_password_is_held_once_accepted() {
+    let s = members();
+    let (mut app, saved) = members_app(&s, true);
+    assert!(asks_password(&app));
+    answer(&mut app, "exampel-pass");
+    // Refused: asked again, and the typo never reached the saved servers.
+    assert!(asks_password(&app), "{}", app.status_text());
+    assert!(saved.state().held.is_empty());
+    assert_eq!(saved.state().refused, 0);
+    answer(&mut app, "example-pass");
+    assert_eq!(title(&app), "Members");
+    assert_eq!(saved.state().held, ["example-pass"]);
+    assert!(app.status_text().contains("Signed in as ada"));
+}
+
+#[test]
+fn three_refusals_stop_asking_until_the_server_is_opened_again() {
+    let s = members();
+    let (mut app, saved) = members_app(&s, true);
+    for _ in 0..3 {
+        assert!(asks_password(&app));
+        answer(&mut app, "wrong-pass");
+    }
+    assert!(!asks_password(&app));
+    assert_eq!(app.list, Some(ListKind::Catalog));
+    assert!(saved.state().held.is_empty());
+    // Opened again by the reader: asked again.
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Members Shelf");
+    assert!(asks_password(&app));
+}
+
+#[test]
+fn escape_at_the_password_sends_and_holds_nothing() {
+    let s = members();
+    let (mut app, saved) = members_app(&s, true);
+    assert!(asks_password(&app));
+    app.dispatch(Command::Cancel);
+    assert!(!asks_password(&app));
+    assert_eq!(app.list, Some(ListKind::Catalog));
+    assert!(saved.state().held.is_empty());
+    assert!(
+        s.sign_ins().iter().all(Option::is_none),
+        "{:?}",
+        s.sign_ins()
+    );
+}
+
+#[test]
+fn no_or_escape_at_the_plain_http_question_drops_the_typed_password() {
+    for escape in [false, true] {
+        let s = members();
+        let (mut app, saved) = members_app(&s, false);
+        answer(&mut app, "example-pass");
+        assert!(app.confirmation_pending(), "{}", app.status_text());
+        if escape {
+            app.dispatch(Command::Cancel);
+        } else {
+            app.dispatch(Command::Confirm(Confirm::No));
+        }
+        settle(&mut app);
+        assert!(!app.confirmation_pending());
+        assert!(saved.state().held.is_empty());
+        assert!(s.sign_ins().iter().all(Option::is_none));
+        // Nothing kept in the client either: the next try asks again.
+        app.dispatch(Command::Action(ActionId::Catalogs));
+        enter_on(&mut app, "Members Shelf");
+        assert!(asks_password(&app), "escape {escape}");
+        assert!(s.sign_ins().iter().all(Option::is_none));
+    }
+}
+
+#[test]
+fn a_yes_taken_back_while_open_drops_the_client_and_its_sign_in() {
+    let s = members();
+    let (mut app, saved) = members_app(&s, false);
+    answer(&mut app, "example-pass");
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    settle(&mut app);
+    assert_eq!(title(&app), "Members");
+    assert_eq!(saved.state().held, ["example-pass"]);
+    let sent = good_sign_ins(&s);
+    // The reader takes back plain HTTP in the server's settings; lane
+    // 3b's module answers no from now on. No call reaches browsing.
+    {
+        let mut st = saved.state();
+        let entry = member_entry(&s, false);
+        let pass = st.session.password("m", &entry);
+        st.session.take_back("m");
+        // The password stays; only the yes to plain HTTP goes.
+        if let Some(p) = pass {
+            st.session.hold_password("m", &entry, p);
+        }
+    }
+    enter_on(&mut app, "Shelf");
+    // Not one more sign-in sent: plain HTTP is asked about again.
+    assert_eq!(good_sign_ins(&s), sent);
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+}
+
+#[test]
+fn sign_out_while_open_sends_no_password_again() {
+    let s = members();
+    let (mut app, saved) = members_app(&s, true);
+    answer(&mut app, "example-pass");
+    assert_eq!(title(&app), "Members");
+    let sent = good_sign_ins(&s);
+    // Sign out in lane 3b's dialog: the password goes, the epoch moves.
+    {
+        let mut st = saved.state();
+        st.session.take_back("m");
+        st.epoch += 1;
+    }
+    enter_on(&mut app, "Shelf");
+    assert_eq!(good_sign_ins(&s), sent);
+    assert!(asks_password(&app), "{}", app.status_text());
+    // The servers list no longer says signed in.
+    app.dispatch(Command::Cancel);
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    assert_eq!(items(&app)[0], "Members Shelf.");
+}
+
+#[test]
+fn an_address_edited_while_open_never_reaches_the_old_host() {
+    let old = library();
+    let new = library();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with(&[("lib", server("Example Library", &old.url("/opds")))]);
+    app.paths = Some(Paths::under(dir.path()));
+    open_catalog(&mut app);
+    enter_on(&mut app, "Classics");
+    assert_eq!(old.paths(), ["/opds", "/classics"]);
+    // The reader edits the address; browsing is not told.
+    app.settings
+        .catalogs
+        .servers
+        .get_mut("lib")
+        .unwrap()
+        .catalog = new.url("/opds");
+    enter_on(&mut app, "More, page 2");
+    settle(&mut app);
+    assert_eq!(old.paths(), ["/opds", "/classics"]);
+    assert_eq!(new.paths(), ["/opds"]);
+    assert_eq!(title(&app), "Example Library");
+    // A later run: the old place is not used at the new address.
+    let mut app = app_with(&[("lib", server("Example Library", &new.url("/opds")))]);
+    app.paths = Some(Paths::under(dir.path()));
+    open_catalog(&mut app);
+    assert_eq!(title(&app), "Example Library");
+    assert_eq!(old.paths(), ["/opds", "/classics"]);
+}
+
+#[test]
+fn a_changed_or_forgotten_server_is_dropped_and_its_place_removed() {
+    let s = library();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    app.paths = Some(Paths::under(dir.path()));
+    open_catalog(&mut app);
+    enter_on(&mut app, "Classics");
+    let shown = app.catalog_server_changed("lib");
+    app.adopt(&shown, false);
+    assert!(!app.catalog_browse.servers.contains_key("lib"));
+    assert_eq!(title(&app), "Catalogs");
+    // The place stays for the same address and user.
+    open_catalog(&mut app);
+    assert_eq!(title(&app), "Classics");
+    app.catalog_server_forgotten("lib");
+    let places = Paths::under(dir.path())
+        .state_dir()
+        .join("catalog-places.json");
+    let text = std::fs::read_to_string(places).unwrap_or_default();
+    assert!(!text.contains("classics"), "{text}");
 }

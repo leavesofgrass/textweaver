@@ -31,6 +31,9 @@ pub(crate) enum Fetched {
     NoSearch,
     /// The words typed could not be searched for.
     Words(FillError),
+    /// Nothing was asked: the server changed and could not be opened
+    /// again, for the reason in words.
+    NotSent(String),
 }
 
 /// What to ask for.

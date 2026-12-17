@@ -98,6 +98,7 @@ name-catalog-a11y-hazards = hazards: { $list }
 catalog-download-not-built = Downloading is not built yet; it comes in a later version. Use Open the web page meanwhile.
 catalog-too-long = Too long to show whole: { $title }. Use search.
 catalog-place-gone = Saved place gone: back at { $title }.
+catalog-server-changed = { $server } changed: opened afresh.
 catalog-home-server-ask = Is { $server } on your own network? y or n. { $host } is a private address.
 catalog-plain-link-ask = Follow an unencrypted link? y or n. No sign-in is sent with it.
 catalog-no-address = No catalog address for { $server }. Add one with Edit a server.
