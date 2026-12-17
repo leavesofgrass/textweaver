@@ -36,6 +36,20 @@ impl App {
         self.answer_catalog_form(&text)
     }
 
+    /// True when `text`, for the form's catalog field (or its sync field
+    /// when `sync`), reads as an http or https address written with its
+    /// scheme, by the form's own reader.
+    pub(crate) fn catalog_servers_cli_reads(&self, text: &str, sync: bool) -> bool {
+        match super::typed::read_typed(text, sync) {
+            // Written with its scheme: a word alone is not taken for a
+            // host, so a password out of order is never read as one.
+            Ok(Some(t)) => !t.guessed_scheme,
+            // An address the form refuses for its key: the form says why.
+            Err(super::typed::TypedProblem::KeyUnsafe) => true,
+            _ => false,
+        }
+    }
+
     /// True when `text`, typed into the form's catalog field (or its sync
     /// field when `sync`), holds a secret: a key the form would keep in
     /// the password store, a key it refuses for where it stands, or a

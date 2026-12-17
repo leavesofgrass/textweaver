@@ -11,7 +11,7 @@
 //! stopped, no prompt is answered and no password is sent, and the
 //! command fails with the question and the flag that answers it.
 
-use std::io::{BufRead as _, IsTerminal as _, Write as _};
+use std::io::{BufRead, IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -192,6 +192,11 @@ pub(crate) struct Driver {
     halted: Option<String>,
     /// Errors said, in order.
     pub errors: Vec<String>,
+    /// Where the `--…-stdin` values are read from: standard input, unless
+    /// a test gives its own lines.
+    input: Option<Box<dyn BufRead>>,
+    /// How many lines of it were read.
+    lines_read: usize,
     /// For the tests: what a password prompt is answered with.
     #[cfg(test)]
     pub test_password: Option<String>,
@@ -224,9 +229,78 @@ impl Driver {
             list: None,
             halted: None,
             errors: Vec::new(),
+            input: None,
+            lines_read: 0,
             #[cfg(test)]
             test_password: None,
         }
+    }
+
+    /// For the tests: the lines the `--…-stdin` values are read from.
+    #[cfg(test)]
+    pub(crate) fn set_input(&mut self, lines: &str) {
+        self.input = Some(Box::new(std::io::Cursor::new(lines.as_bytes().to_vec())));
+    }
+
+    /// The next line of standard input, for `what` ("catalog address",
+    /// "password"). A missing or empty line is refused in words naming
+    /// `what` and the line, never the line's text.
+    fn stdin_value(&mut self, what: &str) -> Result<Secret> {
+        self.lines_read += 1;
+        let n = self.lines_read;
+        let mut line = String::new();
+        let read = match self.input.as_mut() {
+            Some(input) => input.read_line(&mut line),
+            None => std::io::stdin().lock().read_line(&mut line),
+        };
+        let line = Secret::new(line);
+        let bytes = read?;
+        let value = line.expose().trim_end_matches(['\r', '\n']);
+        if bytes == 0 {
+            return Err(Plain(format!(
+                "Not done: no {what} on standard input, line {n} is missing. {STDIN_ORDER}"
+            ))
+            .into());
+        }
+        if value.trim().is_empty() {
+            return Err(Plain(format!(
+                "Not done: no {what} on standard input, line {n} was empty. {STDIN_ORDER}"
+            ))
+            .into());
+        }
+        Ok(Secret::new(value.to_owned()))
+    }
+
+    /// An address from standard input (`--address-stdin`, or
+    /// `--sync-stdin` when `sync`): it must read as an http or https
+    /// address by the apps' own check, or it is refused without being
+    /// shown, since it may be a password given out of order.
+    pub(crate) fn stdin_address(&mut self, what: &str, sync: bool) -> Result<Secret> {
+        let value = self.stdin_value(what)?;
+        if !self.app.cli_address_reads(value.expose(), sync) {
+            return Err(Plain(format!(
+                "Not done: the {what} on standard input, line {}, is not an http or https address. {STDIN_ORDER}",
+                self.lines_read
+            ))
+            .into());
+        }
+        Ok(value)
+    }
+
+    /// The password from standard input (`--password-stdin`), kept for
+    /// the one prompt. A line that reads as an address is refused without
+    /// being shown: the lines are likely out of order.
+    pub(crate) fn stdin_password(&mut self) -> Result<()> {
+        let value = self.stdin_value("password")?;
+        if self.app.cli_address_reads(value.expose(), false) {
+            return Err(Plain(format!(
+                "Not done: the password on standard input, line {}, looks like an address. {STDIN_ORDER}",
+                self.lines_read
+            ))
+            .into());
+        }
+        self.give_password(value);
+        Ok(())
     }
 
     /// The announcements since the last call, oldest first.
@@ -373,7 +447,7 @@ impl Driver {
             )
             .into());
         }
-        read_password(PasswordFrom::Terminal, label)
+        read_password(label)
     }
 
     /// The password for the server form (`tw catalog add`), read now: the
@@ -493,24 +567,14 @@ fn refusal(question: &str, flag: Option<&str>) -> String {
     }
 }
 
-/// Reads one line of standard input, without its line end: one value of
-/// the `--…-stdin` options, which are read in a fixed order.
-pub(crate) fn read_stdin_line() -> Result<String> {
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line)?;
-    let end = line.trim_end_matches(['\r', '\n']).len();
-    line.truncate(end);
-    Ok(line)
-}
+/// The order of the `--…-stdin` values, said with every refusal of one.
+const STDIN_ORDER: &str =
+    "Standard input holds one value a line: catalog address, sync address, password.";
 
-/// Reads the password: one line of standard input with
-/// `--password-stdin`, else asked on the terminal without echo, with the
-/// app's own words for it (`label`, which names the server). With no
-/// terminal, fails in words: a password is never waited for unseen.
-pub(crate) fn read_password(from: PasswordFrom, label: &str) -> Result<Secret> {
-    if from == PasswordFrom::Stdin {
-        return read_stdin_line().map(Secret::new);
-    }
+/// Asks for the password on the terminal without echo, with the app's
+/// own words for it (`label`, which names the server). With no terminal,
+/// fails in words: a password is never waited for unseen.
+fn read_password(label: &str) -> Result<Secret> {
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return Err(Plain(
             "No password: the server asks for one. Give it with --password-stdin, or run this in a terminal to be asked."

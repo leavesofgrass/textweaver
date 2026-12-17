@@ -18,14 +18,12 @@
 
 use std::path::PathBuf;
 
+use crate::cmd::catalog::{Common, Output, PasswordArg, failed_json};
+use crate::cmd::catalog_drive::{Answers, Driver, SyncConsents};
+use crate::cmd::{Plain, outln};
 use anyhow::Result;
 use serde_json::json;
 use textweaver_app::catalog_cli::PositionOp;
-use textweaver_app::catalog_http::Secret;
-
-use crate::cmd::catalog::{Common, Output, PasswordArg, failed_json};
-use crate::cmd::catalog_drive::{Answers, Driver, SyncConsents, read_stdin_line};
-use crate::cmd::{Plain, outln};
 
 /// The yes the reader gave for the book's sync address, the only address
 /// `tw position` uses.
@@ -119,10 +117,10 @@ pub(crate) fn execute(
         ..Answers::default()
     };
     let mut d = Driver::new(book.common.home.clone(), answers, book.password.from());
-    if book.password.password_stdin {
-        d.give_password(Secret::new(read_stdin_line()?));
-    }
     prepare(&mut d);
+    if book.password.password_stdin {
+        d.stdin_password()?;
+    }
     let r = position(&mut d, op, &book);
     d.finish();
     r

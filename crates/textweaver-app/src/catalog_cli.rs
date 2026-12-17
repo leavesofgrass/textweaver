@@ -341,6 +341,14 @@ impl App {
         self.catalog_servers_cli_holds_key(text, sync)
     }
 
+    /// True when `text`, given as a catalog address (or a sync address
+    /// when `sync`), reads as an http or https address written with its
+    /// scheme, by the server form's own reader. A word alone is not taken
+    /// for a host.
+    pub fn cli_address_reads(&self, text: &str, sync: bool) -> bool {
+        self.catalog_servers_cli_reads(text, sync)
+    }
+
     /// Stops the run at a refused question, answering nothing: every
     /// question and form is dropped unanswered, every request under way is
     /// stopped as the app's Stop does (a download's partial file goes once

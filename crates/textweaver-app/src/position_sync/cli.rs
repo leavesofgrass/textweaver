@@ -181,7 +181,10 @@ impl App {
             Err(e) => return e,
         };
         if op == PositionOp::Push && !conn.direction.receives() {
-            // A server that only takes places: nothing to fetch first.
+            // Set to send only: nothing is fetched from it, as in the
+            // apps, and the command says so.
+            let m = self.msg("position-sync-push-no-fetch");
+            self.tell(&m);
             return self.ps_send_here(&id, &book, true);
         }
         self.ps_spawn(&id, &book, path, conn, Op::Fetch, true, true);
@@ -208,12 +211,22 @@ impl App {
         let (Some(spot), Some((target, label))) =
             (landing.spot(shape.book()), shape.target(landing))
         else {
-            // No place in this book: nothing to weigh, so push sends, as
-            // "Sync my place now" does.
-            if op == PositionOp::Push {
-                return self.ps_send_here(&job.server, &job.book, true);
-            }
             let device = self.ps_device_said(&p.device);
+            // No place in this book: it cannot be weighed, so push holds
+            // back as for a place further on, unless told to go over it.
+            if op == PositionOp::Push {
+                if self.position_sync.cli_run.over_further {
+                    return self.ps_send_here(&job.server, &job.book, true);
+                }
+                self.position_sync.cli_run.held = true;
+                let name = self.catalog_server_name(&job.server);
+                let m = self.msg_args(
+                    "position-sync-push-unweighed",
+                    &args!["server" => name, "device" => device],
+                );
+                self.error(&m);
+                return vec![Effect::Redraw];
+            }
             let m = self.msg_args("position-sync-not-found", &args!["device" => device]);
             self.tell(&m);
             return vec![Effect::Redraw];
@@ -382,6 +395,32 @@ impl App {
             return Vec::new();
         };
         let name = self.catalog_server_name(&check.server);
+        // The sync address's own questions, as a sync asks them: the
+        // command line answers each with its flag, and the check runs
+        // again after a yes.
+        let question = match &answer {
+            Err(Failure::PlainHttpNotAllowed) => Some(Question::PlainHttp {
+                server: check.server.clone(),
+                epoch: check.epoch,
+                manual: true,
+            }),
+            Err(Failure::PrivateAddress {
+                host,
+                own_server: true,
+            }) => Some(Question::Home {
+                server: check.server.clone(),
+                epoch: check.epoch,
+                host: host.clone(),
+                manual: true,
+            }),
+            _ => None,
+        };
+        if let Some(q) = question {
+            return self.ps_question(q, true);
+        }
+        // The check is over: nothing runs again after an answer.
+        self.position_sync.cli_run.check_id = None;
+        self.position_sync.cli = None;
         // An answer to a request made before the server changed is thrown
         // away whole, as a sync's is.
         if !self.ps_epoch_ok(&check.server, check.epoch) {

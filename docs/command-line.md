@@ -113,10 +113,10 @@ A question needs a terminal. When standard input is a pipe or a file, as in a sc
 - `tw catalog search NAME WORDS` searches one catalog; `tw catalog search --all WORDS` searches every saved catalog, as Search all does.
 - `tw catalog get NAME PATH [--as FORMAT] [--to FOLDER]` downloads the book at `PATH` and prints its file. The book goes where the app's downloads go, under textweaver's own name for it; a book downloaded before is not fetched again. `--as epub` chooses one of the formats the book offers. `--to FOLDER` also copies it into a folder of your own, under the same name, numbered when the name is taken, never over a file.
 - `tw catalog new [NAME] [--get]` checks one server, or every saved catalog, for new books now and lists them. `--get` downloads them too, except from a catalog that asks for use by people only, which is refused in words.
-- `tw catalog check NAME` tests the server, one line each: "Pass: catalog answers." when its catalog's first page opens, with its sign-in if it asks for one, and "Pass: sync signed in." when its sync address accepts the sign-in. A server with only one address is checked on that one. Any "Fail" line gives exit status 1.
+- `tw catalog check NAME` tests the server, one line each: "Pass: catalog answers." when its catalog's first page opens, with its sign-in if it asks for one, and "Pass: sync signed in." when its sync address accepts the sign-in. A server with only one address is checked on that one. The sync address's own questions are asked as a sync asks them, and answered with `--allow-plain-http-sync` and `--home-network-sync`. Any "Fail" line gives exit status 1. After "Fail: sync" for a refused sign-in, the saved sync password is not used again in that run.
 - `tw position status FILE` says where the book's sync server holds its place, then what `pull` would do. Nothing moves and nothing is sent.
 - `tw position pull FILE` goes to the server's place, unless the place here is newer, and keeps it as the book's place. The place you left is not kept. Nothing is sent.
-- `tw position push FILE` first fetches the server's place, as the app does, then sends the place here. When the server holds another device's place further on, it sends nothing and stops with exit status 1, naming `--over-further`.
+- `tw position push FILE` first fetches the server's place, as the app does, then sends the place here. When the server holds another device's place further on, or a place that cannot be found in this book, it sends nothing and stops with exit status 1, naming `--over-further`. When the fetch fails, nothing is sent and the status is 1. A server set to send only is not fetched from, as in the app, and the command says so first: "No fetch: sync is set to send only."
 
 The book's sync server is the one the app chose for it: its own choice, the server it was downloaded from, or the server for other books. Sync turned off for the book, no sync server, or a direction that does not allow the command (a server that only sends places, or only receives them) stops the command with exit status 1: nothing was done.
 
@@ -124,7 +124,13 @@ The book's sync server is the one the app chose for it: its own choice, the serv
 
 A password is never an argument and never read from the environment. When a server asks for one, `tw` asks on the terminal, naming the server first, and what you type is not shown or spoken. In a script, give `--password-stdin` and the password as one line on standard input. With no terminal and no `--password-stdin`, the command stops with exit status 1 and says how to give it. A password is kept only as the app keeps it, by the server's own setting.
 
-With more than one of `--address-stdin`, `--sync-stdin` and `--password-stdin`, standard input holds one value a line, in this order: the catalog address, the sync address, the password.
+Standard input holds one value a line, only those asked for, in this order:
+
+1. The catalog address, with `--address-stdin`.
+2. The sync address, with `--sync-stdin`.
+3. The password, with `--password-stdin`.
+
+Each value is checked before any request. A missing or empty line, an address that is not an http or https address written with its scheme, or a password line that reads as an address stops the command with exit status 1, naming the value and its line. The line itself is never printed, since it may be a password given out of order.
 
 A command run by a schedule is still your request. On macOS and Linux, reading a remembered password may bring up the system's own dialog for the password store, even from a scheduled command.
 

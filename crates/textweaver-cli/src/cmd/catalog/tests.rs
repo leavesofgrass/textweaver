@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use clap::Parser as _;
-use textweaver_app::catalog_http::Secret;
 
 use super::{CatalogCommand, execute_with};
 use crate::cmd::position::{self, PositionCommand};
@@ -70,6 +69,21 @@ fn answer(method: &str, path: &str, basic: bool) -> (u16, &'static str, Vec<u8>)
     if let Some(rest) = path.strip_prefix("/far") {
         if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
             return (200, "application/json", further_place());
+        }
+        return answer(method, rest, basic);
+    }
+    // Under `/lost/`, the place held does not land in any book here.
+    if let Some(rest) = path.strip_prefix("/lost") {
+        if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
+            let body = br#"{"percentage":"half","progress":"x","device":"Reader","device_id":"other-device-2","timestamp":1765000000}"#;
+            return (200, "application/json", body.to_vec());
+        }
+        return answer(method, rest, basic);
+    }
+    // Under `/broken/`, the fetch of a place fails.
+    if let Some(rest) = path.strip_prefix("/broken") {
+        if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
+            return (500, "text/plain", b"down".to_vec());
         }
         return answer(method, rest, basic);
     }
@@ -200,6 +214,15 @@ fn catalog(home: &Path, args: &[&str]) -> anyhow::Result<super::Output> {
     })
 }
 
+/// `tw catalog ARGS --home HOME`, with `input` as standard input.
+fn catalog_in(home: &Path, args: &[&str], input: &str) -> anyhow::Result<super::Output> {
+    let mut argv = vec!["tw-catalog".to_owned()];
+    argv.extend(args.iter().map(|s| (*s).to_owned()));
+    argv.extend(["--home".to_owned(), home.display().to_string()]);
+    let cli = CatalogCli::try_parse_from(argv).unwrap();
+    execute_with(cli.command, |d| d.set_input(input))
+}
+
 fn lines(out: &super::Output) -> String {
     out.lines.join("\n")
 }
@@ -227,15 +250,15 @@ fn a_book(home: &Path) -> String {
 }
 
 /// `tw position ARGS --home HOME`, with the book's sync server set to the
-/// saved server `server`; the password given as `--password-stdin` gives
-/// it, before any request.
+/// saved server `server`; standard input holds the password, read only
+/// with `--password-stdin`, before any request.
 fn position_cmd(home: &Path, server: &str, args: &[&str]) -> anyhow::Result<super::Output> {
     let mut argv = vec!["tw-position".to_owned()];
     argv.extend(args.iter().map(|s| (*s).to_owned()));
     argv.extend(["--home".to_owned(), home.display().to_string()]);
     let cli = PositionCli::try_parse_from(argv).unwrap();
     position::execute(cli.command, |d| {
-        d.give_password(Secret::new("correct horse"));
+        d.set_input("correct horse\n");
         if let Some(id) = d.app.cli_find_server(server) {
             d.app
                 .update_settings(|s| s.catalogs.sync_other_books = id)
@@ -694,6 +717,58 @@ fn push_never_goes_over_a_place_further_on_unasked() {
 }
 
 #[test]
+fn push_never_goes_over_a_place_it_cannot_weigh() {
+    let (base, log) = stand_in();
+    let home = home();
+    let book = a_book(home.path());
+    add_sync(home.path(), "Lost", &format!("{base}/lost/kosync"));
+    log.lock().unwrap().clear();
+    let err =
+        position_cmd(home.path(), "Lost", &["push", &book, "--allow-plain-http"]).unwrap_err();
+    let line = error_line(&err);
+    assert!(line.contains("Not sent: the place on Lost"), "{line}");
+    assert!(line.contains("not found in this book"), "{line}");
+    assert!(line.contains("--over-further"), "{line}");
+    assert!(
+        seen(&log).iter().all(|s| s.method == "GET"),
+        "{:?}",
+        seen(&log)
+    );
+    let out = position_cmd(
+        home.path(),
+        "Lost",
+        &["push", &book, "--allow-plain-http", "--over-further"],
+    )
+    .unwrap();
+    assert!(
+        lines(&out).contains("Place sent to Lost"),
+        "{}",
+        lines(&out)
+    );
+    assert!(seen(&log).iter().any(|s| s.method == "PUT"));
+}
+
+#[test]
+fn push_sends_nothing_when_the_fetch_fails() {
+    let (base, log) = stand_in();
+    let home = home();
+    let book = a_book(home.path());
+    add_sync(home.path(), "Broken", &format!("{base}/broken/kosync"));
+    log.lock().unwrap().clear();
+    for flags in [&[][..], &["--over-further"][..]] {
+        let mut args = vec!["push", book.as_str(), "--allow-plain-http"];
+        args.extend_from_slice(flags);
+        assert!(position_cmd(home.path(), "Broken", &args).is_err());
+    }
+    assert!(!seen(&log).is_empty());
+    assert!(
+        seen(&log).iter().all(|s| s.method == "GET"),
+        "{:?}",
+        seen(&log)
+    );
+}
+
+#[test]
 fn position_fails_when_the_direction_does_not_allow_it() {
     let (base, log) = stand_in();
     let home = home();
@@ -722,4 +797,156 @@ fn position_fails_when_the_direction_does_not_allow_it() {
         assert!(error_line(&err).contains("only sends"), "{op}: {err}");
     }
     assert!(seen(&log).is_empty(), "{:?}", seen(&log));
+    // Push to a server set to send only: sent with no fetch, and said so
+    // first, within 40 characters.
+    let out = position_cmd(
+        home.path(),
+        "OnlySends",
+        &["push", &book, "--allow-plain-http"],
+    )
+    .unwrap();
+    let said = lines(&out);
+    let first = out.lines.first().cloned().unwrap_or_default();
+    assert_eq!(first, "No fetch: sync is set to send only.", "{said}");
+    assert!(first.chars().count() <= 40);
+    assert!(said.contains("Place sent to OnlySends"), "{said}");
+    let log_now = seen(&log);
+    assert!(log_now.iter().all(|s| s.method == "PUT"), "{log_now:?}");
+    assert!(!log_now.is_empty());
+}
+
+#[test]
+fn check_asks_the_sync_address_its_own_questions() {
+    let (base, log) = stand_in();
+    let home = home();
+    add_sync(home.path(), "AskSync", &format!("{base}/kosync"));
+    // The plain http yes forgotten: the check must ask it again.
+    let mut d = super::Driver::new(
+        Some(home.path().to_owned()),
+        super::Answers::default(),
+        super::PasswordFrom::Terminal,
+    );
+    let id = d.app.cli_find_server("AskSync").unwrap();
+    d.app
+        .update_settings(|s| {
+            if let Some(server) = s.catalogs.servers.get_mut(&id) {
+                server.sync_plain_http_allowed = false;
+            }
+        })
+        .unwrap();
+    d.finish();
+    drop(d);
+    log.lock().unwrap().clear();
+    // The catalog's flag does not answer the sync address's question.
+    let err = catalog(home.path(), &["check", "AskSync", "--allow-plain-http"]).unwrap_err();
+    let line = error_line(&err);
+    assert!(line.contains("Add --allow-plain-http-sync"), "{line}");
+    assert!(seen(&log).iter().all(|s| !s.key), "{:?}", seen(&log));
+    let out = catalog(
+        home.path(),
+        &["check", "AskSync", "--allow-plain-http-sync"],
+    )
+    .unwrap();
+    assert_eq!(lines(&out), "Pass: sync signed in.");
+    assert!(seen(&log).iter().any(|s| s.key));
+}
+
+#[test]
+fn standard_input_values_are_checked_before_any_request() {
+    let (base, log) = stand_in();
+    let home = home();
+    let address = format!("{base}/opds");
+    let sync = format!("{base}/kosync");
+    let password = "correct horse";
+    let cases: [(&[&str], String, &str); 5] = [
+        // Out of order: the password where the address belongs.
+        (
+            &["--address-stdin", "--password-stdin"],
+            format!("{password}\n{address}\n"),
+            "line 1, is not an http or https address",
+        ),
+        // Out of order: an address where the password belongs.
+        (
+            &["--sync-stdin", "--password-stdin"],
+            format!("{sync}\n{address}\n"),
+            "line 2, looks like an address",
+        ),
+        // A line missing.
+        (
+            &["--address-stdin", "--password-stdin"],
+            format!("{address}\n"),
+            "no password on standard input, line 2 is missing",
+        ),
+        // An empty line.
+        (
+            &["--address-stdin", "--sync-stdin"],
+            format!("\n{sync}\n"),
+            "no catalog address on standard input, line 1 was empty",
+        ),
+        // Nothing at all.
+        (
+            &["--sync-stdin"],
+            String::new(),
+            "no sync address on standard input, line 1 is missing",
+        ),
+    ];
+    for (flags, input, said) in cases {
+        let mut args = vec![
+            "add",
+            "FromStdin",
+            "--user",
+            "reader",
+            "--allow-plain-http",
+            "--home-network",
+            "--allow-plain-http-sync",
+            "--home-network-sync",
+        ];
+        args.extend_from_slice(flags);
+        let err = catalog_in(home.path(), &args, &input).unwrap_err();
+        let line = error_line(&err);
+        assert!(line.contains(said), "{flags:?}: {line}");
+        assert!(
+            line.contains("catalog address, sync address, password"),
+            "{line}"
+        );
+        for value in [password, address.as_str(), sync.as_str(), "127.0.0.1"] {
+            assert!(!line.contains(value), "{flags:?}: {line}");
+        }
+    }
+    assert!(seen(&log).is_empty(), "{:?}", seen(&log));
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).contains("No saved servers"), "{}", lines(&out));
+    // In order, the same values save the server.
+    catalog_in(
+        home.path(),
+        &[
+            "add",
+            "FromStdin",
+            "--address-stdin",
+            "--allow-plain-http",
+            "--home-network",
+        ],
+        &format!("{address}\n"),
+    )
+    .unwrap();
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).starts_with("FromStdin"), "{}", lines(&out));
+}
+
+#[test]
+fn the_help_gives_the_order_of_standard_input() {
+    use clap::CommandFactory as _;
+    let mut cmd = CatalogCli::command();
+    let help = cmd
+        .find_subcommand_mut("add")
+        .unwrap()
+        .render_long_help()
+        .to_string();
+    for line in [
+        "1. The catalog address, with --address-stdin.",
+        "2. The sync address, with --sync-stdin.",
+        "3. The password, with --password-stdin.",
+    ] {
+        assert!(help.contains(line), "{help}");
+    }
 }

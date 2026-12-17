@@ -38,7 +38,7 @@ use textweaver_app::catalog_http::Secret;
 use textweaver_app::keymap::ActionId;
 
 use crate::cmd::catalog_drive::{
-    Answers, Consents, Driver, PasswordFrom, SyncConsents, plain_line, read_stdin_line,
+    Answers, Consents, Driver, PasswordFrom, SyncConsents, plain_line,
 };
 use crate::cmd::{NothingFound, Plain, outln};
 
@@ -61,6 +61,13 @@ pub struct Common {
     #[arg(long, value_name = "DIR")]
     pub home: Option<PathBuf>,
 }
+
+/// The order of the values on standard input, in `tw catalog add`'s help.
+const STDIN_ORDER_HELP: &str = "Standard input, one value a line, only those asked for, in this order:
+1. The catalog address, with --address-stdin.
+2. The sync address, with --sync-stdin.
+3. The password, with --password-stdin.
+A missing or empty line, or an address that is not http or https, stops the command before any request.";
 
 /// How the password is given: never as an argument.
 #[derive(clap::Args, Debug, Clone, Default)]
@@ -94,6 +101,7 @@ pub enum CatalogCommand {
         common: Common,
     },
     /// Save a server: its addresses tested, then saved.
+    #[command(after_help = STDIN_ORDER_HELP)]
     Add {
         /// The server's name.
         name: String,
@@ -350,6 +358,7 @@ pub(crate) fn execute_with(
                 ..Answers::default()
             };
             let mut d = Driver::new(common.home.clone(), answers, password.from());
+            prepare(&mut d);
             // An address that holds a key is a secret: refused as an
             // argument, before standard input is read or any request.
             for (given, sync, flag) in [
@@ -363,19 +372,19 @@ pub(crate) fn execute_with(
                     .into());
                 }
             }
-            // Standard input: one value a line, in this order.
+            // Standard input: one value a line, in this order, each
+            // checked before any request.
             let address = match address_stdin {
-                true => Secret::new(read_stdin_line()?),
+                true => d.stdin_address("catalog address", false)?,
                 false => Secret::new(address.unwrap_or_default()),
             };
             let sync = match sync_stdin {
-                true => Secret::new(read_stdin_line()?),
+                true => d.stdin_address("sync address", true)?,
                 false => Secret::new(sync.unwrap_or_default()),
             };
             if password.password_stdin {
-                d.give_password(Secret::new(read_stdin_line()?));
+                d.stdin_password()?;
             }
-            prepare(&mut d);
             let r = add(
                 &mut d,
                 &name,
@@ -410,8 +419,7 @@ pub(crate) fn execute_with(
                 consents,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
-            prepare(&mut d);
+            let mut d = driver(&common, answers, &password, prepare)?;
             let r = browse(&mut d, &name, path.as_deref(), &common);
             d.finish();
             r
@@ -427,8 +435,7 @@ pub(crate) fn execute_with(
                 consents,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
-            prepare(&mut d);
+            let mut d = driver(&common, answers, &password, prepare)?;
             let r = search(&mut d, &words, all, &common);
             d.finish();
             r
@@ -450,8 +457,7 @@ pub(crate) fn execute_with(
                 unreadable: save_unreadable,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
-            prepare(&mut d);
+            let mut d = driver(&common, answers, &password, prepare)?;
             let r = get(
                 &mut d,
                 &name,
@@ -478,8 +484,7 @@ pub(crate) fn execute_with(
                 unreadable: save_unreadable,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
-            prepare(&mut d);
+            let mut d = driver(&common, answers, &password, prepare)?;
             let r = new_books(&mut d, name.as_deref(), get, &common);
             d.finish();
             r
@@ -496,8 +501,7 @@ pub(crate) fn execute_with(
                 sync: sync_consents,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
-            prepare(&mut d);
+            let mut d = driver(&common, answers, &password, prepare)?;
             let r = check(&mut d, &name, &common);
             d.finish();
             r
@@ -505,12 +509,19 @@ pub(crate) fn execute_with(
     }
 }
 
-/// The driver, with the password read first when `--password-stdin` was
-/// given (standard input is read before any request).
-fn driver(common: &Common, answers: Answers, password: &PasswordArg) -> Result<Driver> {
+/// The driver, `prepare` run on it, then the password read when
+/// `--password-stdin` was given (standard input is read before any
+/// request).
+fn driver(
+    common: &Common,
+    answers: Answers,
+    password: &PasswordArg,
+    prepare: impl FnOnce(&mut Driver),
+) -> Result<Driver> {
     let mut d = Driver::new(common.home.clone(), answers, password.from());
+    prepare(&mut d);
     if password.password_stdin {
-        d.give_password(Secret::new(read_stdin_line()?));
+        d.stdin_password()?;
     }
     Ok(d)
 }

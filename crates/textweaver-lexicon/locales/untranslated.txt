@@ -576,6 +576,8 @@ position-sync-pull-stays
 position-sync-pull-would-go
 position-sync-pull-would-stay
 position-sync-push-further
+position-sync-push-no-fetch
+position-sync-push-unweighed
 position-sync-receive-only
 position-sync-refused
 position-sync-refused-catalog-kept
