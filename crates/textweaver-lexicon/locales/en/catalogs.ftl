@@ -273,6 +273,31 @@ catalog-shelves-changed =
 catalog-check-needs-password = Quiet check skipped for { $server }: no saved password. Save one with Edit a server.
 catalog-check-stopped = Quiet checks stopped for { $server }: its password was refused. Sign in by hand to start them again.
 catalog-check-unavailable = No quiet check for { $server }: it asks for use by people only. Browse it with Catalogs instead.
+catalog-check-unreachable = { $server } cannot be reached. The quiet check tries again at the next start.
+catalog-check-skipped = Quiet check skipped for { $server }. Open it in Catalogs to see why.
+catalog-check-declined = Quiet check off for { $server }.
+catalog-check-now-started =
+    { $count ->
+        [one] Checking 1 catalog for new books.
+       *[other] Checking { $count } catalogs for new books.
+    }
+catalog-check-now-done =
+    { $count ->
+        [one] 1 catalog checked.
+       *[other] { $count } catalogs checked.
+    }
+catalog-check-now-none = No catalog could be checked now.
+name-catalog-new-since =
+    New since my last visit, { $count ->
+        [one] 1 book
+       *[other] { $count } books
+    }
+name-catalog-new-since-title = New since my last visit
+name-catalog-row-new-books =
+    { $count ->
+        [one] 1 new book
+       *[other] { $count } new books
+    }
 
 ## Position sync.
 position-sync-signed-in = Signed in to sync on { $server }.

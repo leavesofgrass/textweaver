@@ -81,6 +81,7 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-download-running-ask",
     "catalog-download-newer",
     "catalog-download-exists",
+    // The quiet check (lane 6a, crate::catalog_check).
     "catalog-check-ask",
     "catalog-check-first",
     "catalog-new-books",
@@ -88,6 +89,13 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-shelves-changed",
     "catalog-check-needs-password",
     "catalog-check-stopped",
+    "catalog-check-unreachable",
+    "catalog-check-skipped",
+    "catalog-check-declined",
+    "catalog-check-now-started",
+    "catalog-check-now-done",
+    "catalog-check-now-none",
+    // Not yet said by any lane.
     "position-sync-sent",
     "position-sync-up-to-date",
     "position-sync-ahead-ask",
@@ -166,6 +174,7 @@ pub(crate) fn register(app: &mut App) {
             // (crate::catalog_browse), then the stubs.
             let handler = crate::catalog_servers::handler(action)
                 .or_else(|| crate::catalog_browse::handler(action))
+                .or_else(|| crate::catalog_check::handler(action))
                 .unwrap_or(stub);
             app.register_handler(action, handler);
         }
@@ -231,6 +240,7 @@ mod tests {
             #[cfg(feature = "catalogs")]
             if crate::catalog_servers::handler(action).is_some()
                 || crate::catalog_browse::COMMANDS.contains(&action)
+                || crate::catalog_check::handler(action).is_some()
             {
                 continue;
             }

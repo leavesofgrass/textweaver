@@ -719,6 +719,28 @@ impl App {
             .map(|p| Secret::new(p.reveal()))
     }
 
+    /// The password the quiet check may send for server `id`'s catalog
+    /// (Part G): only a remembered one, read from the store now. None
+    /// when "Remember the password" is off, when this session holds one
+    /// for it (asked each time, or typed and not yet proven), after Sign
+    /// out or a refusal, while the address no longer matches its
+    /// fingerprint, and when the store does not answer (fail closed).
+    pub(crate) fn catalog_remembered_password(&self, id: &str) -> Option<Secret> {
+        let server = self.catalog_server(id)?;
+        if !server.remember_password || !self.catalog_origin_ok(id, Endpoint::Catalog) {
+            return None;
+        }
+        let account = Endpoint::Catalog.password_account(id, server);
+        let s = &self.catalog_servers;
+        if s.session.contains_key(&account)
+            || s.stored_unused.contains(&account)
+            || s.unproven.contains(&account)
+        {
+            return None;
+        }
+        credentials::stored_catalog_secret(&account).map(|p| Secret::new(p.reveal()))
+    }
+
     /// The server refused the password for server `id`'s `end`: one held
     /// for this session is dropped and never remembered; a remembered one
     /// is not used again in this session (it is not deleted without
@@ -919,6 +941,8 @@ impl App {
         // saved place. A question or prompt has the screen: no list to
         // show again.
         let _ = self.catalog_server_forgotten(id);
+        // The quiet check's record of what it saw (crate::catalog_check).
+        self.catalog_check_forget(id);
     }
 
     // ----- Asking for a password -------------------------------------------

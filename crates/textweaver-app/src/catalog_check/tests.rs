@@ -1,0 +1,879 @@
+//! The quiet check against a stand-in catalog in this process, on the
+//! loopback address, on a port the system picks. Nothing here reaches any
+//! network or the system's password store: every secret goes to the
+//! in-memory credential store, shared by the tests of this process, so
+//! each test that keeps a password uses a server id of its own. The two
+//! minutes and the hours come through the test's own clock; no test waits
+//! for them.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use textweaver_a11y::{LogAnnouncer, Shared};
+use textweaver_components::credentials;
+use textweaver_keymap::ActionId;
+use textweaver_store::catalog_settings::credential_accounts;
+use textweaver_store::{CatalogServer, Paths};
+
+use super::{Checker, Skip, record};
+use crate::app::{App, AppConfig};
+use crate::catalog_servers::Endpoint;
+use crate::command::{Command, Confirm};
+use crate::list_model::PromptKey;
+use crate::playback::Playback;
+
+/// A day after the first check, in seconds.
+const NEXT_DAY: u64 = 25 * 60 * 60;
+
+/// The test clock's first day, in seconds since 1970.
+const DAY_ONE: u64 = 1_800_000_000;
+
+/// The Basic sign-in of "ada" with "example-pass".
+const GOOD: &str = "Basic YWRhOmV4YW1wbGUtcGFzcw==";
+
+/// What the stand-in serves now: the books on each page and the shelves'
+/// dates; the tests change it between checks.
+#[derive(Clone, Default)]
+struct Shelf {
+    /// Book numbers on the first page.
+    books: Vec<usize>,
+    /// Book numbers on the "newest" level; with any, the first page names
+    /// it.
+    newest: Vec<usize>,
+    /// Shelves on the first page, each with its date.
+    shelves: Vec<(&'static str, &'static str)>,
+    /// Only this sign-in is let in; with `None`, anyone.
+    members: bool,
+    /// Answer every request with a server fault.
+    broken: bool,
+}
+
+/// The requests seen: each one's path and sign-in header.
+type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
+struct StandIn {
+    port: u16,
+    seen: Seen,
+    shelf: Arc<Mutex<Shelf>>,
+}
+
+impl StandIn {
+    fn start(shelf: Shelf) -> StandIn {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let shelf = Arc::new(Mutex::new(shelf));
+        let (log, now) = (Arc::clone(&seen), Arc::clone(&shelf));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(stream) = stream else { continue };
+                let shelf = now.lock().unwrap().clone();
+                serve(stream, &shelf, &log);
+            }
+        });
+        StandIn { port, seen, shelf }
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{}", self.port, path)
+    }
+
+    fn paths(&self) -> Vec<String> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(p, _)| p.clone())
+            .collect()
+    }
+
+    fn sign_ins(&self) -> Vec<Option<String>> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, a)| a.clone())
+            .collect()
+    }
+
+    fn set(&self, f: impl FnOnce(&mut Shelf)) {
+        f(&mut self.shelf.lock().unwrap());
+    }
+}
+
+const FEED_HEAD: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+<id>urn:example:feed</id><updated>2026-12-01T00:00:00Z</updated>"#;
+
+fn feed(title: &str, links: &str, entries: &str) -> String {
+    format!("{FEED_HEAD}<title>{title}</title>{links}{entries}</feed>")
+}
+
+fn book_entry(n: usize) -> String {
+    format!(
+        r#"<entry><title>Book {n}</title><id>urn:example:book{n}</id><updated>2026-12-01T00:00:00Z</updated>
+<link rel="http://opds-spec.org/acquisition" href="/get/{n}.epub" type="application/epub+zip"/></entry>"#
+    )
+}
+
+fn shelf_entry(name: &str, date: &str) -> String {
+    format!(
+        r#"<entry><title>{name}</title><id>urn:example:shelf-{name}</id><updated>{date}</updated>
+<link rel="subsection" href="/shelf-{name}" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/></entry>"#
+    )
+}
+
+fn page_for(path: &str, shelf: &Shelf) -> Option<String> {
+    let books = |list: &[usize]| list.iter().map(|n| book_entry(*n)).collect::<String>();
+    match path {
+        "/opds" => {
+            let links = if shelf.newest.is_empty() {
+                String::new()
+            } else {
+                r#"<link rel="http://opds-spec.org/sort/new" href="/new" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>"#.to_owned()
+            };
+            let shelves: String = shelf
+                .shelves
+                .iter()
+                .map(|(n, d)| shelf_entry(n, d))
+                .collect();
+            Some(feed(
+                "Home shelf",
+                &links,
+                &format!("{shelves}{}", books(&shelf.books)),
+            ))
+        }
+        "/new" if !shelf.newest.is_empty() => Some(feed("Newest", "", &books(&shelf.newest))),
+        _ => None,
+    }
+}
+
+fn serve(mut stream: std::net::TcpStream, shelf: &Shelf, log: &Seen) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut data = Vec::new();
+    let mut buf = [0u8; 4096];
+    let end = loop {
+        if let Some(i) = data.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => return,
+            Ok(n) => data.extend_from_slice(&buf[..n]),
+        }
+    };
+    let head = String::from_utf8_lossy(&data[..end]).to_string();
+    let mut lines = head.split("\r\n");
+    let path = lines
+        .next()
+        .and_then(|l| l.split(' ').nth(1))
+        .unwrap_or("")
+        .to_owned();
+    let auth = lines
+        .filter_map(|l| l.split_once(':'))
+        .find(|(n, _)| n.trim().eq_ignore_ascii_case("authorization"))
+        .map(|(_, v)| v.trim().to_owned());
+    log.lock().unwrap().push((path.clone(), auth.clone()));
+    let (status, extra, body) = if shelf.broken {
+        (500, String::new(), String::new())
+    } else if shelf.members && auth.as_deref() != Some(GOOD) {
+        (
+            401,
+            "WWW-Authenticate: Basic realm=\"members\"\r\n".to_owned(),
+            String::new(),
+        )
+    } else {
+        match page_for(&path, shelf) {
+            Some(b) => (
+                200,
+                "Content-Type: application/atom+xml;profile=opds-catalog\r\n".to_owned(),
+                b,
+            ),
+            None => (404, String::new(), String::new()),
+        }
+    };
+    let out = format!(
+        "HTTP/1.1 {status} Answer\r\nConnection: close\r\nContent-Length: {}\r\n{extra}\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(out.as_bytes());
+}
+
+/// A test app with its own state folder and the test clock.
+struct Rig {
+    app: App,
+    said: Shared<LogAnnouncer>,
+    tmp: tempfile::TempDir,
+}
+
+impl Rig {
+    fn new(servers: &[(&str, CatalogServer)]) -> Rig {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut rig = Rig::at(tmp);
+        for (id, s) in servers {
+            rig.app
+                .settings
+                .catalogs
+                .servers
+                .insert((*id).to_owned(), s.clone());
+            rig.app.catalog_bind_addresses(id);
+        }
+        rig
+    }
+
+    /// An app on the state folder of `tmp`: textweaver started again.
+    fn at(tmp: tempfile::TempDir) -> Rig {
+        textweaver_components::fake::memory_credentials();
+        let said = Shared::new(LogAnnouncer::default());
+        let mut app = App::new(AppConfig {
+            announcer: Box::new(said.clone()),
+            paths: Some(Paths::under(tmp.path())),
+            ..AppConfig::for_tests()
+        });
+        app.catalog_check.wall = Some(DAY_ONE);
+        Rig { app, said, tmp }
+    }
+
+    /// textweaver started again, with the same settings and state folder,
+    /// `after` seconds later.
+    fn restart(self, after: u64) -> Rig {
+        let settings = self.app.settings.clone();
+        let wall = self.app.catalog_check.wall.unwrap_or(DAY_ONE) + after;
+        drop(self.app);
+        let mut rig = Rig::at(self.tmp);
+        rig.app.settings = settings;
+        rig.app.catalog_check.wall = Some(wall);
+        rig
+    }
+
+    fn texts(&self) -> Vec<String> {
+        self.said
+            .lock()
+            .texts()
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    fn all(&self) -> String {
+        self.texts().join("\n")
+    }
+
+    fn any(&self, needle: &str) -> bool {
+        self.texts().iter().any(|t| t.contains(needle))
+    }
+
+    /// The start's tick, then the tick two minutes on, and every request
+    /// answered.
+    fn run(&mut self) {
+        let t0 = Instant::now();
+        self.app.tick(t0);
+        self.app.tick(t0 + Duration::from_secs(119));
+        self.app.tick(t0 + Duration::from_secs(121));
+        self.settle();
+    }
+
+    /// Waits for each request's answer on its own channel (no clock), and
+    /// goes on to the next server.
+    fn settle(&mut self) {
+        while let Some(job) = self.app.catalog_check.job.take() {
+            let fetched = job
+                .rx
+                .recv_timeout(Duration::from_secs(20))
+                .expect("the request never ended");
+            self.app.catalog_check_result(job, fetched);
+            self.app.catalog_check_next();
+        }
+        self.app.tick(Instant::now() + Duration::from_secs(200));
+    }
+
+    fn record(&self, id: &str) -> record::Record {
+        record::load(&self.state_dir(), id)
+    }
+
+    fn state_dir(&self) -> std::path::PathBuf {
+        Paths::under(self.tmp.path()).state_dir()
+    }
+
+    fn set_server(&mut self, id: &str, f: impl FnOnce(&mut CatalogServer)) {
+        let id = id.to_owned();
+        let _ = self.app.update_settings(|s| {
+            if let Some(server) = s.catalogs.servers.get_mut(&id) {
+                f(server);
+            }
+        });
+    }
+}
+
+fn checked(name: &str, address: &str) -> CatalogServer {
+    CatalogServer {
+        name: name.into(),
+        catalog: address.into(),
+        check_new: true,
+        ..CatalogServer::default()
+    }
+}
+
+fn record_file(dir: &Path, id: &str) -> std::path::PathBuf {
+    dir.join(format!("catalog-new-{id}.json"))
+}
+
+#[test]
+fn the_first_check_only_takes_note_and_a_later_one_says_what_is_new() {
+    let s = StandIn::start(Shelf {
+        books: vec![1, 2],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("home", checked("Home shelf", &s.url("/opds")))]);
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(119));
+    assert!(s.paths().is_empty(), "not before two minutes");
+    rig.app.tick(t0 + Duration::from_secs(121));
+    rig.settle();
+    assert_eq!(s.paths(), ["/opds"], "one request");
+    assert!(
+        rig.any("First check of Home shelf done. It only takes note"),
+        "{}",
+        rig.all()
+    );
+    assert!(!rig.any("new book in"), "{}", rig.all());
+    assert_eq!(rig.record("home").entries.len(), 2);
+    // Started again a day later, with a third book.
+    s.set(|sh| sh.books = vec![1, 2, 3]);
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths().len(), 2);
+    assert!(rig.any("1 new book in Home shelf."), "{}", rig.all());
+    let row = rig
+        .app
+        .catalog_check_row("home", "Home shelf, 127.0.0.1".into());
+    assert_eq!(row, "Home shelf, 127.0.0.1. 1 new book.");
+    let (_, found) = rig.app.catalog_found("home").expect("found");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].title, "Book 3");
+    assert_eq!(
+        rig.app.catalog_new_since_row("home"),
+        "New since my last visit, 1 book"
+    );
+    // Opened: the servers list stops counting; the level stays.
+    rig.app.catalog_check_opened("home");
+    assert_eq!(
+        rig.app.catalog_check_row("home", "Home shelf".into()),
+        "Home shelf"
+    );
+    assert!(rig.app.catalog_found("home").is_some());
+    // Nothing new a day later: nothing is said.
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths().len(), 3);
+    assert!(!rig.any("Home shelf"), "{}", rig.all());
+}
+
+#[test]
+fn a_server_is_checked_once_within_its_hours() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("hours", checked("Hours", &s.url("/opds")))]);
+    rig.run();
+    assert_eq!(s.paths().len(), 1);
+    // Started again 23 hours later: not again.
+    let mut rig = rig.restart(23 * 60 * 60);
+    rig.run();
+    assert_eq!(s.paths().len(), 1, "within 24 hours");
+    // The hours are the reader's: 12.
+    let _ = rig.app.update_settings(|st| st.catalogs.check_hours = 12);
+    let mut rig = rig.restart(0);
+    rig.run();
+    assert_eq!(s.paths().len(), 2);
+    // Once a start: ticks later in the same run ask for nothing more.
+    let _ = rig.app.update_settings(|st| st.catalogs.check_hours = 1);
+    rig.app.catalog_check.wall = rig.app.catalog_check.wall.map(|w| w + NEXT_DAY);
+    rig.app.tick(Instant::now() + Duration::from_secs(4000));
+    rig.settle();
+    assert_eq!(s.paths().len(), 2);
+}
+
+#[test]
+fn the_newest_level_is_read_when_the_catalog_names_one() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        newest: vec![10, 11],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("newest", checked("Newest", &s.url("/opds")))]);
+    rig.run();
+    assert_eq!(s.paths(), ["/opds"]);
+    assert!(!rig.record("newest").newest.is_empty());
+    // Next time: only the newest level, one request, taken note of.
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths(), ["/opds", "/new"]);
+    assert!(!rig.any("new book in"), "{}", rig.all());
+    s.set(|sh| sh.newest = vec![12, 10, 11]);
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths(), ["/opds", "/new", "/new"]);
+    assert!(rig.any("1 new book in Newest."), "{}", rig.all());
+    // The level gone: the first page again next time.
+    s.set(|sh| sh.newest.clear());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(rig.record("newest").newest.is_empty());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths().last().map(String::as_str), Some("/opds"));
+}
+
+#[test]
+fn a_shelf_whose_date_changed_is_reported() {
+    let s = StandIn::start(Shelf {
+        shelves: vec![
+            ("fiction", "2026-12-01T00:00:00Z"),
+            ("poetry", "2026-12-01T00:00:00Z"),
+        ],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("shelves", checked("Shelves", &s.url("/opds")))]);
+    rig.run();
+    s.set(|sh| {
+        sh.shelves = vec![
+            ("fiction", "2026-12-03T00:00:00Z"),
+            ("poetry", "2026-12-01T00:00:00Z"),
+        ];
+    });
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(rig.any("1 shelf changed in Shelves."), "{}", rig.all());
+}
+
+#[test]
+fn a_switch_turned_off_sends_nothing() {
+    let s = StandIn::start(Shelf::default());
+    let mut off = checked("Off", &s.url("/opds"));
+    off.check_new = false;
+    let mut rig = Rig::new(&[("off", off)]);
+    rig.run();
+    assert!(s.paths().is_empty());
+    assert!(!record_file(&rig.state_dir(), "off").exists());
+}
+
+#[test]
+fn a_consent_taken_back_after_the_timer_sends_nothing() {
+    let a = StandIn::start(Shelf::default());
+    let b = StandIn::start(Shelf::default());
+    let mut rig = Rig::new(&[
+        ("a-first", checked("First", &a.url("/opds"))),
+        ("b-second", checked("Second", &b.url("/opds"))),
+    ]);
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(121));
+    // The first server's request is under way; the second's switch goes
+    // off before its turn.
+    assert!(rig.app.catalog_check.job.is_some());
+    rig.set_server("b-second", |s| s.check_new = false);
+    rig.settle();
+    assert_eq!(a.paths().len(), 1);
+    assert!(b.paths().is_empty(), "{:?}", b.paths());
+}
+
+#[test]
+fn an_answer_that_comes_after_the_consent_went_is_dropped() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("late", checked("Late", &s.url("/opds")))]);
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(121));
+    rig.set_server("late", |s| s.check_new = false);
+    rig.settle();
+    assert!(!rig.any("Late"), "{}", rig.all());
+    assert!(!record_file(&rig.state_dir(), "late").exists());
+}
+
+#[test]
+fn a_moved_address_sends_nothing_and_starts_over() {
+    let old = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let new = StandIn::start(Shelf {
+        books: vec![1, 2],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("moved", checked("Moved", &old.url("/opds")))]);
+    rig.run();
+    assert_eq!(old.paths().len(), 1);
+    // Moved by a hand edit or an import: not checked, the switch goes off.
+    let to = new.url("/opds");
+    rig.set_server("moved", |s| s.catalog = to.clone());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(new.paths().is_empty(), "{:?}", new.paths());
+    assert_eq!(old.paths().len(), 1);
+    assert!(!rig.app.settings.catalogs.servers["moved"].check_new);
+    // The reader takes the new address and turns the check on again: it
+    // starts over, and only takes note.
+    rig.app.catalog_bind_addresses("moved");
+    rig.set_server("moved", |s| s.check_new = true);
+    let mut rig = rig.restart(0);
+    rig.run();
+    assert_eq!(new.paths().len(), 1);
+    assert!(rig.any("First check of Moved done"), "{}", rig.all());
+}
+
+#[test]
+fn reading_aloud_holds_the_check_and_its_words() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("aloud", checked("Aloud", &s.url("/opds")))]);
+    rig.app.playback = Playback::Reading;
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(300));
+    assert!(rig.app.catalog_check.job.is_none());
+    assert!(s.paths().is_empty(), "it waits");
+    rig.app.playback = Playback::Idle;
+    rig.app.tick(t0 + Duration::from_secs(301));
+    assert!(
+        rig.app.catalog_check.job.is_some(),
+        "and goes once reading stops"
+    );
+    // Its answer comes while reading again: the words wait.
+    rig.app.playback = Playback::Reading;
+    rig.settle();
+    assert!(!rig.any("First check"), "{}", rig.all());
+    rig.app.playback = Playback::Idle;
+    rig.app.tick(t0 + Duration::from_secs(302));
+    assert!(rig.any("First check of Aloud done"), "{}", rig.all());
+}
+
+#[test]
+fn only_a_remembered_password_is_sent() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Members", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    let id = "check-remembered";
+    let p = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut rig = Rig::new(&[(id, entry)]);
+    rig.run();
+    assert!(
+        s.sign_ins().iter().flatten().any(|a| a == GOOD),
+        "{:?}",
+        s.sign_ins()
+    );
+    assert!(rig.any("First check of Members done"), "{}", rig.all());
+}
+
+#[test]
+fn a_password_asked_each_time_is_never_sent() {
+    let s = StandIn::start(Shelf {
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Each time", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    entry.remember_password = false;
+    let id = "check-each-time";
+    let _ = credentials::forget_catalog_secret(&credential_accounts(id)[0]);
+    let mut rig = Rig::new(&[(id, entry)]);
+    assert_eq!(
+        rig.app.catalog_check_gate(id, false).err(),
+        Some(Skip::NeedsPassword)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert!(!rig.any("Each time"), "{}", rig.all());
+}
+
+#[test]
+fn a_held_back_or_signed_out_password_is_never_sent() {
+    let s = StandIn::start(Shelf {
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Held", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    let id = "check-held";
+    let p = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut rig = Rig::new(&[(id, entry)]);
+    // Not to be used again in this session, as after Sign out.
+    rig.app.catalog_password_refused(id, Endpoint::Catalog);
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+}
+
+#[test]
+fn plain_http_with_a_password_waits_for_its_warning() {
+    let s = StandIn::start(Shelf {
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Plain", &s.url("/opds"));
+    entry.username = "ada".into();
+    let id = "check-plain";
+    let p = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut rig = Rig::new(&[(id, entry)]);
+    assert_eq!(
+        rig.app.catalog_check_gate(id, false).err(),
+        Some(Skip::PlainHttp)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+}
+
+#[test]
+fn a_refused_password_stops_the_checks_until_a_sign_in_by_hand() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Refused", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    let id = "check-refused";
+    let wrong = credentials::Password::new("wrong-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &wrong).unwrap();
+    let mut rig = Rig::new(&[(id, entry)]);
+    rig.run();
+    let tries = s.paths().len();
+    assert!(tries >= 1);
+    assert!(
+        rig.any("Quiet checks stopped for Refused: its password was refused"),
+        "{}",
+        rig.all()
+    );
+    assert!(rig.record(id).stopped);
+    assert_eq!(
+        credentials::stored_catalog_secret(&credential_accounts(id)[0])
+            .map(|p| p.reveal().to_owned())
+            .as_deref(),
+        Some("wrong-pass"),
+        "not deleted unasked"
+    );
+    // Started again the next day: no retry, nothing said again.
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert_eq!(s.paths().len(), tries, "no daily retry");
+    assert!(!rig.any("Refused"), "{}", rig.all());
+    // The reader signs in by hand with the right password.
+    let right = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &right).unwrap();
+    rig.app.catalog_mark_signed_in(id, Endpoint::Catalog);
+    let mut rig2 = rig;
+    rig2.app.catalog_check = Checker {
+        wall: rig2.app.catalog_check.wall,
+        ..Checker::default()
+    };
+    rig2.run();
+    assert!(s.paths().len() > tries, "checks start again");
+    assert!(!rig2.record(id).stopped);
+}
+
+#[test]
+fn a_catalog_for_people_only_is_never_checked() {
+    let mut entry = checked(
+        "Project Gutenberg",
+        "https://www.gutenberg.org/ebooks.opds/",
+    );
+    entry.check_new = true;
+    let mut rig = Rig::new(&[("gutenberg", entry)]);
+    assert_eq!(
+        rig.app.catalog_check_gate("gutenberg", false).err(),
+        Some(Skip::HumanUseOnly)
+    );
+    assert_eq!(
+        rig.app.catalog_check_gate("gutenberg", true).err(),
+        Some(Skip::HumanUseOnly)
+    );
+    rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
+    assert!(rig.app.catalog_check.job.is_none());
+    assert!(
+        rig.any("No quiet check for Project Gutenberg: it asks for use by people only"),
+        "{}",
+        rig.all()
+    );
+    let t0 = Instant::now();
+    rig.app.tick(t0);
+    rig.app.tick(t0 + Duration::from_secs(121));
+    assert!(rig.app.catalog_check.job.is_none());
+}
+
+#[test]
+fn cannot_be_reached_is_said_at_most_once_a_day() {
+    let s = StandIn::start(Shelf {
+        broken: true,
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("down", checked("Down", &s.url("/opds")))]);
+    rig.run();
+    assert!(rig.any("Down cannot be reached."), "{}", rig.all());
+    // Started again an hour later: tried again, said nothing.
+    let mut rig = rig.restart(60 * 60);
+    rig.run();
+    assert_eq!(s.paths().len(), 2);
+    assert!(!rig.any("Down"), "{}", rig.all());
+    let mut rig = rig.restart(NEXT_DAY);
+    rig.run();
+    assert!(rig.any("Down cannot be reached."), "{}", rig.all());
+}
+
+#[test]
+fn check_now_asks_every_catalog_and_says_a_summary() {
+    let a = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let b = StandIn::start(Shelf {
+        members: true,
+        ..Shelf::default()
+    });
+    let mut each = checked("Each time", &b.url("/opds"));
+    each.username = "ada".into();
+    each.remember_password = false;
+    each.plain_http_allowed = true;
+    let mut quiet_off = checked("Open shelf", &a.url("/opds"));
+    quiet_off.check_new = false;
+    let _ = credentials::forget_catalog_secret(&credential_accounts("check-now-each")[0]);
+    let mut rig = Rig::new(&[("check-now-each", each), ("check-now-open", quiet_off)]);
+    rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
+    assert!(
+        rig.any("Checking 2 catalogs for new books."),
+        "{}",
+        rig.all()
+    );
+    rig.settle();
+    assert!(
+        rig.any("Quiet check skipped for Each time: no saved password"),
+        "{}",
+        rig.all()
+    );
+    assert!(rig.any("First check of Open shelf done"), "{}", rig.all());
+    assert!(rig.any("1 catalog checked."), "{}", rig.all());
+    assert!(b.paths().is_empty());
+    // Again at once: the reader's press is not held to the hours.
+    rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
+    rig.settle();
+    assert_eq!(a.paths().len(), 2);
+    assert!(rig.any("No new books in Open shelf."), "{}", rig.all());
+}
+
+#[test]
+fn forgetting_a_server_removes_its_record() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("gone", checked("Gone", &s.url("/opds")))]);
+    rig.run();
+    let file = record_file(&rig.state_dir(), "gone");
+    assert!(file.exists());
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        !text.contains("127.0.0.1") && !text.contains("urn:example"),
+        "{text}"
+    );
+    rig.app.catalog_forget_server_data("gone");
+    assert!(!file.exists());
+}
+
+#[test]
+fn without_a_state_folder_nothing_is_sent() {
+    let s = StandIn::start(Shelf::default());
+    textweaver_components::fake::memory_credentials();
+    let mut app = App::new(AppConfig::for_tests());
+    app.settings
+        .catalogs
+        .servers
+        .insert("nostate".into(), checked("No state", &s.url("/opds")));
+    app.catalog_bind_addresses("nostate");
+    assert_eq!(
+        app.catalog_check_gate("nostate", true).err(),
+        Some(Skip::NoState)
+    );
+}
+
+// ----- The question when the switch is turned on ----------------------------
+
+fn field_label(app: &App) -> String {
+    app.prompt_model()
+        .map(|p| p.label.clone())
+        .unwrap_or_default()
+}
+
+fn go_to_field(app: &mut App, label: &str) {
+    for _ in 0..40 {
+        if field_label(app).starts_with(label) {
+            return;
+        }
+        app.dispatch(Command::PromptKey(PromptKey::Tab));
+    }
+    panic!("no field {label}");
+}
+
+fn fill(app: &mut App, label: &str, text: &str) {
+    go_to_field(app, label);
+    app.dispatch(Command::PromptKey(PromptKey::SetText(text.to_owned())));
+}
+
+/// Ticks until the save's test answered.
+fn wait_for_test(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while app.catalog_testing() && Instant::now() < deadline {
+        app.tick(Instant::now());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!app.catalog_testing(), "the test never answered");
+}
+
+fn add_with_check(rig: &mut Rig, name: &str, address: &str) {
+    rig.app.dispatch(Command::Action(ActionId::CatalogAdd));
+    fill(&mut rig.app, "Name", name);
+    fill(&mut rig.app, "Catalog address", address);
+    go_to_field(&mut rig.app, "Check quietly");
+    rig.app.dispatch(Command::PromptKey(PromptKey::Up));
+    rig.app.dispatch(Command::PromptKey(PromptKey::Enter));
+}
+
+#[test]
+fn turning_the_check_on_asks_once_before_anything_is_sent() {
+    let s = StandIn::start(Shelf::default());
+    let mut rig = Rig::new(&[]);
+    add_with_check(&mut rig, "Asked shelf", &s.url("/opds"));
+    assert!(
+        rig.any("Let textweaver check Asked shelf daily? y or n"),
+        "{}",
+        rig.all()
+    );
+    assert!(s.paths().is_empty(), "nothing before the answer");
+    rig.app.dispatch(Command::Confirm(Confirm::No));
+    wait_for_test(&mut rig.app);
+    assert!(rig.any("Quiet check off for Asked shelf."), "{}", rig.all());
+    let saved = &rig.app.settings.catalogs.servers["asked-shelf"];
+    assert!(!saved.check_new);
+    // Yes keeps it, and editing the server again does not ask again.
+    add_with_check(&mut rig, "Kept shelf", &s.url("/opds"));
+    rig.app.dispatch(Command::Confirm(Confirm::Yes));
+    wait_for_test(&mut rig.app);
+    assert!(rig.app.settings.catalogs.servers["kept-shelf"].check_new);
+}
