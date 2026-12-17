@@ -1,6 +1,6 @@
 # Privacy
 
-textweaver sends nothing over the network unless you ask it to. It has no account, no analytics, and no crash reports. Your documents, notes, and settings stay on your computer.
+textweaver sends nothing over the network unless you ask it to, with one exception that you turn on yourself: the quiet check for new books in a catalog (see [Catalogs and position sync](#catalogs-and-position-sync)). It has no account, no analytics, and no crash reports. Your documents, notes, and settings stay on your computer.
 
 ## What stays on your computer
 
@@ -13,7 +13,7 @@ textweaver sends nothing over the network unless you ask it to. It has no accoun
 
 ## When textweaver uses the network
 
-Only when you ask. Each item below happens after an action of yours.
+Only when you ask. Each item below happens after an action of yours, except the quiet check for new books, which happens by itself, but only for a catalog where you turned it on.
 
 - **Optional downloads.** The dictation model, the OCR models, the Lexend font, Piper voices, and the helper programs ffmpeg, liblouis, and Pandoc are not in the packages. textweaver asks first, names the size and the license, and downloads only when you say yes. Saying no is always fine. See [Optional components](components.md).
 - **Update checks.** Only if you say yes to the one question about them, textweaver reads the list of releases from GitHub once a day, and Help, Check for updates and `tw update` do it when you ask. A newer release is downloaded only after another yes (`tw update` is itself the yes), and it is checked against the release's checksums. See [Updates](updates.md).
@@ -24,6 +24,7 @@ Only when you ask. Each item below happens after an action of yours.
 - **Live sources.** When you open a live source, textweaver connects to the MQTT broker you named in your settings. The broker sees your computer's network address, your user name, the topics you subscribe to, and when you connect, and with no encryption anyone on the path can read the password and the messages. An address in the range Tailscale uses (100.64.0.0/10) is said to be one only as "If this is Tailscale, the link is encrypted", because phone and internet providers use the same range; textweaver cannot confirm Tailscale from the reader's side. The connection uses a neutral client id, `tw-` and random digits, new at each start, and sends no name, computer name, or account name. A live source only receives; it publishes nothing. See [Live documents](live-documents.md#privacy).
 - **Sending and the broker, only when you run them.** `tw publish`, and in the app Publish a check-in and Publish this document live, publish exactly the entry or the document you give them, to the broker you name or to the broker the app runs, with the same neutral client id. `tw broker`, and Start your broker in the app, accept connections on the addresses you give them (this computer only, by default) and keep the accounts' password hashes, a key and a certificate in textweaver's data folder (the key and the accounts file are set to their owner only on Linux and macOS; on Windows they take the data folder's permissions, which under your profile are yours alone); they show each client's network address and user name while they run and write them nowhere else. See [Running the broker for a live log](live-broker.md#textweavers-own-broker).
 - **Join codes, links and QR codes.** A join link holds the broker's address and a join code, so it is as private as the code. textweaver copies a link or a code to the clipboard only when you choose Copy, and says so without saying the code. It marks the copied code or link as private, so it stays out of clipboard history: on Windows it is left out of the clipboard history list (Windows+V) and is not uploaded to the cloud clipboard; on macOS it is marked concealed, which clipboard managers that follow the convention skip; on Linux it is marked for clipboard managers to skip. In a terminal that receives copied text through its own escape sequence (OSC 52, the usual way over SSH), the terminal decides what to keep, and textweaver cannot mark it. A QR code is drawn or saved only when you ask, to the file you name, and textweaver keeps no copy. Join from a QR image reads the clipboard's image, or the image file you name, only then, and keeps neither the image nor the link. A join code resists guessing, not eavesdropping on a connection that is not encrypted: its secret part is one of about a million values, the password it gives travels only inside TLS to the key its pin names, and the broker limits guesses (five wrong logins within a minute lock an address out for five minutes, connections are capped, and after 200 wrong codes the code turns off), as [the broker guide](live-broker.md#a-join-code-for-a-quick-session) explains. The code itself is kept nowhere: a reader keeps the code's pin in its settings, which is not a secret, and the password the code gives in the system credential store.
+- **Book catalogs and position sync.** When you open a saved catalog, download a book, search, or press Sync my place now, textweaver contacts the server you saved, and only that server. The next part says what is sent.
 - **Install and update scripts.** They download a release from GitHub and check it. Each says what it will do first.
 
 Every request textweaver makes over HTTP, whether the components downloader, a web page you open, a reference lookup or the update check, carries one neutral User-Agent, `textweaver-research (+https://github.com/leavesofgrass/textweaver)`, the same in every release and without a version. It carries nothing about you or your computer.
@@ -38,7 +39,20 @@ When the preview follows your saves or typing, the page comes from a small serve
 
 ## Syncing between computers
 
-textweaver has no sync server and no network code for sync. If you turn sync on, it writes files into a folder you chose. Something else you run, such as Syncthing or a USB stick, moves them. No name, path, or computer name is written to that folder. See [Syncing between computers](sync.md).
+textweaver has no sync server, and the sync between your computers has no network code. If you turn it on, it writes files into a folder you chose. Something else you run, such as Syncthing or a USB stick, moves them. No name, path, or computer name is written to that folder. See [Syncing between computers](sync.md). Position sync is a separate thing, with a server you name; see the next part.
+
+## Catalogs and position sync
+
+A catalog server or a position sync server is one that you added. textweaver talks to no other server for this, with one exception it asks about: a download link may lead to another address, and a link into your own network is asked about first.
+
+- **What a catalog server sees.** Your computer's network address, the address of each page you open, what you search for, and the book you download. A password is sent only to the address it was saved for, and over plain HTTP, which crosses the network as text, only after you said yes to the question for that address.
+- **What a position sync server sees.** Your user name, a key made from your password, a fingerprint of the book, your place, the device name and a random device identity. Book titles and file names are sent only when you turn on Send book titles to sync. On plain HTTP the key can reveal the password, so textweaver asks first.
+- **Where passwords are kept.** In the system's own credential store, or asked each time; never in the settings file. A password, a key, or an address that holds a key is never written to an exported settings file, a server file, the log, a message, the status line, the clipboard or a saved place. Forget a saved password removes it; Forget a server removes everything saved for the server and keeps the books.
+- **The quiet check for new books.** It is off until you turn it on for a server, and it makes one request, at most once a day (the interval is a setting, from 1 to 168 hours), only for servers where you turned it on. It does not run while reading aloud. It remembers what it saw as hashes, with no titles, user names, passwords or keys.
+- **Your answers stay with you.** The answers to the plain HTTP and own-network questions are not carried by an export, an import or a server file.
+- **Only the neutral User-Agent** described above is sent, and a device name you can change, which is never the computer's own name.
+
+See [Book catalogs](catalogs.md) and [Position sync](position-sync.md).
 
 ## A components mirror
 
@@ -47,7 +61,7 @@ If you set a components mirror, textweaver reads that mirror's list of component
 ## What textweaver does not do
 
 - It does not collect telemetry.
-- It does not store a password in a file. The two secrets it can keep, a GitHub token for a components source of your own and the password of a live source (which a join code gives), go only into your system's credential store, and only if you type them in or join with a code. The join code field is masked, and nothing typed in a secret field is kept in the prompt's history or written to the log.
+- It does not store a password in a file. The secrets it can keep, a GitHub token for a components source of your own, the password of a live source (which a join code gives), and the passwords and keys of catalog and position sync servers, go only into your system's credential store, and only if you type them in or join with a code. The join code field is masked, and nothing typed in a secret field is kept in the prompt's history or written to the log.
 - It does not send your documents anywhere.
 - It does not let a document write to your terminal. `tw text`, `tw search` and `tw info` leave out control characters when their output goes to a terminal, so a document cannot set the terminal's title or write to the clipboard through an escape sequence ([The command line](command-line.md#control-characters-on-a-terminal)).
 - It does not install anything outside its own data folder and its own program folder. An update replaces only the textweaver package you installed, and a downloaded installer starts only after you say yes.
@@ -60,5 +74,7 @@ A bug report is a page on GitHub that you write and send yourself. Read the log 
 
 - [Optional components](components.md)
 - [Syncing between computers](sync.md)
+- [Book catalogs](catalogs.md)
+- [Position sync](position-sync.md)
 - [Citations](citations.md)
 - [Security policy](https://github.com/leavesofgrass/textweaver/blob/main/SECURITY.md)
