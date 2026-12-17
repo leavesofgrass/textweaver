@@ -43,7 +43,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
         - Slider "CW tone level" value="50 percent" description="How loud the Morse tone is, before the speech volume."
         - ComboBox "CW keyer" value="iambic B" description="How a paddle's contacts become dits and dahs when keying Morse code."
         - Slider "CW keying speed" value="12 words per minute" description="The speed of the keyer's dits and dahs when keying Morse code."
-        - ComboBox "CW dot and dash memory" value="both" description="Which paddle tapped during the other's sound is remembered and sent next."
+        - ComboBox "CW dit and dah memory" value="both" description="Which paddle tapped during the other's sound is remembered and sent next."
         - Slider "CW keyer weighting" value="50 percent" description="How much of a dit and the silence after it is tone."
         - Slider "CW keying dah length" value="3 dits" description="How long a dah is, in dits."
         - Slider "CW keying repeat pause" value="0 milliseconds" description="An extra wait before a held paddle repeats, once per hold."

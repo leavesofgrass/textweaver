@@ -751,6 +751,10 @@ pub struct Gui {
     /// Reset all colors was asked from the Colors dialog on this section:
     /// the dialog opens again there once the question is answered.
     colors_after_question: Option<usize>,
+    /// Delete on a settings row that asks first ("CW settings saved per
+    /// key"): the settings dialog, its section and row, opened again there
+    /// once the question is answered.
+    settings_after_question: Option<(SettingsForm, usize, usize)>,
     /// The find and replace panel, while Replace all's question takes its
     /// place: it opens again once the question is answered.
     find_after_question: Option<FindState>,
@@ -4515,6 +4519,16 @@ impl Gui {
             crate::log::line(&format!("setting {} {change:?}", setting.path));
         }
         self.menu_dirty = true;
+        // A reset that asks first: the question takes the dialog's place,
+        // and the dialog comes back on the same row once it is answered.
+        if matches!(change, FormChange::Reset) && self.app.reset_asks_first(&setting.path) {
+            if let Some(OpenDialog::Settings(open)) = &self.dialog {
+                self.settings_after_question = Some((open.form.clone(), open.section, row));
+            }
+            self.app.ask_forget_cw_profiles();
+            self.refresh(ctx);
+            return;
+        }
         let theme_before = self.palette.name.clone();
         match settings_dialog::apply(&mut self.app, setting, change) {
             Ok(said) => {
@@ -5271,6 +5285,12 @@ impl Gui {
                 section,
                 0,
             );
+        }
+        if !self.app.confirmation_pending()
+            && let Some((form, section, row)) = self.settings_after_question.take()
+        {
+            self.menu_dirty = true;
+            self.reopen_settings(ctx, form, section, row);
         }
     }
 
@@ -6658,6 +6678,7 @@ pub fn run(opts: GuiOptions) -> Result<(), String> {
         font_choices: None,
         font_downloads: 0,
         colors_after_question: None,
+        settings_after_question: None,
         find_after_question: None,
         installed: crate::font_chooser::Installed::scan_in_background(),
         window_title: String::new(),

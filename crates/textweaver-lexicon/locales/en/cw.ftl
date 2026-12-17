@@ -132,6 +132,8 @@ cw-keying-same-from-hand = Straight key then sets paddle speed.
 cw-word-gap-in-effect = Word gap in effect: { $units }.
 # A value cut to half a dit at the keying speed.
 cw-in-effect-ms = In effect: { $ms } milliseconds.
+# Asked before Delete clears the settings saved for each key.
+cw-profiles-forget-question = Forget the settings saved per key? y or n
 
 ## Beta 7: where keyed Morse code is typed, and the codes for editing.
 ## $key and $palette are key names, $char a character, $name and $other
@@ -305,7 +307,7 @@ cw-setup-row-list = Enter: choose from a list instead
 cw-setup-row-close = Enter: close this list
 # Beta 7, wave 4: shown after a key is saved; Left and Right change it.
 cw-setup-row-speed = Keying speed: { $wpm } words per minute
-cw-setup-speed-how = Left and Right change the keying speed.
+cw-setup-speed-how = Left and Right change the keying speed. Close, then key to try it.
 cw-setup-learn-title = Dit and dah
 cw-setup-learn-dit-wait = Dit: press that side now
 cw-setup-learn-dit = Dit: { $what }

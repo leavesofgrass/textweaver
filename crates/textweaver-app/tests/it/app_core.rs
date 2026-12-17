@@ -455,6 +455,48 @@ fn a_named_first_step_reads_and_steps_on_the_settings_screen() {
     );
 }
 
+/// The review's should-fix 5 (D9): Delete on "CW settings saved per key"
+/// asks first; no keeps them, yes forgets them; with none saved it asks
+/// nothing.
+#[test]
+fn forgetting_the_settings_saved_per_key_asks_first() {
+    use textweaver_app::{Confirm, DestructiveVerb};
+    let (mut app, said) = app("Text.");
+    app.set_setting("speech.cw.profile_per_input", serde_json::json!(true))
+        .unwrap();
+    app.set_setting("speech.cw.keyer_weight", serde_json::json!(60))
+        .unwrap();
+    assert_eq!(app.settings().speech.cw.profiles.len(), 1);
+    app.dispatch(Command::Action(ActionId::Settings));
+    for c in "saved per key".chars() {
+        list_key(&mut app, ListKey::Char(c));
+    }
+    let i = app
+        .list_model()
+        .unwrap()
+        .items
+        .iter()
+        .position(|x| x.starts_with("CW settings saved per key"))
+        .expect("the saved settings row");
+    app.dispatch(Command::ListFocus(i));
+    list_key(&mut app, ListKey::Delete);
+    assert!(app.confirmation_pending());
+    assert_eq!(app.destructive_question(), Some(DestructiveVerb::Delete));
+    assert!(said.any("Forget the settings saved per key? y or n"));
+    app.dispatch(Command::Confirm(Confirm::No));
+    assert!(!app.confirmation_pending());
+    assert_eq!(app.settings().speech.cw.profiles.len(), 1);
+    assert!(said.any("Kept."), "{:?}", said.all());
+    list_key(&mut app, ListKey::Delete);
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    assert!(app.settings().speech.cw.profiles.is_empty());
+    assert!(said.any("back to its default"), "{:?}", said.all());
+    // None saved: Delete asks nothing.
+    assert!(!app.reset_asks_first("speech.cw.profiles"));
+    list_key(&mut app, ListKey::Delete);
+    assert!(!app.confirmation_pending());
+}
+
 /// A GUI or JSON-RPC picks a setting with `Choose`: the list comes back
 /// on the same item.
 #[test]

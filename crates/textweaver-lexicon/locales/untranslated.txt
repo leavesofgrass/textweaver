@@ -146,6 +146,7 @@ cw-keying-speed
 cw-keying-speed-fastest
 cw-keying-speed-from-hand
 cw-keying-speed-slowest
+cw-profiles-forget-question
 cw-setup-row-speed
 cw-setup-speed-how
 cw-tree-button-follow

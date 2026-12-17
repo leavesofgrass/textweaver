@@ -714,7 +714,7 @@ pub const INFO: &[Info] = &[
     ),
     choice(
         "speech.cw.keyer_memory",
-        "CW dot and dash memory",
+        "CW dit and dah memory",
         "Which paddle tapped during the other's sound is remembered and sent next. Without memory, a paddle still held at the end is still sent. A bug uses dit memory only.",
         &[
             ("both", "both"),
@@ -740,7 +740,7 @@ pub const INFO: &[Info] = &[
     number(
         "speech.cw.letter_gap",
         "CW keying letter gap",
-        "How long a silence ends a letter, in dits. It goes from 1.5 to 6, and 2 is what the decoder always used. Raise it if your letters break apart. Lower it if they run together. The word gap, from 4, is kept at least one above it.",
+        "How long a silence ends a letter, in units. It goes from 1.5 to 6, and 2 is what the decoder always used. Raise it if your letters break apart. Lower it if they run together. The word gap, from 4, is kept at least one above it.",
         (CW_LETTER_GAP_RANGE.0, CW_LETTER_GAP_RANGE.1, 0.5),
         "units",
     ),
@@ -3271,6 +3271,8 @@ pub const KEYING_NOW: &str = sections::KEYING_NOW;
 const KEYING_NOW_LABEL: &str = "Keying now";
 const KEYING_NOW_HELP: &str = "What keys Morse code now: the keyboard keys, the mouse and each listening MIDI input. Off means CW keying is off. Change it with the rows below.";
 const KEYS_SECTION_TITLE: &str = "Morse code: keys";
+/// "CW settings saved per key": Delete asks before it forgets them (D9).
+const CW_PROFILES: &str = "speech.cw.profiles";
 
 /// `x` in words to a tenth: "6", "7.5".
 fn tenths(x: f64) -> String {
@@ -4291,6 +4293,63 @@ impl App {
         let Some((_, s)) = self.shown_setting(n) else {
             return vec![Effect::Redraw];
         };
+        // Forgetting every key's saved settings asks first (D9).
+        if self.reset_asks_first(&s.path) {
+            self.pending_list_focus = Some(n);
+            self.ask_forget_cw_profiles();
+            return vec![Effect::Redraw];
+        }
+        self.reset_setting_now(&s);
+        self.pending_list_focus = Some(n);
+        self.refresh_settings_screen()
+    }
+
+    /// True when putting the setting at `path` back to its default asks
+    /// y or n first: "CW settings saved per key" while it holds any (D9).
+    pub fn reset_asks_first(&self, path: &str) -> bool {
+        path == CW_PROFILES && !self.settings.speech.cw.profiles.is_empty()
+    }
+
+    /// Asks before every key's saved keying settings are forgotten:
+    /// "Forget the settings saved per key? y or n". A yes forgets them and
+    /// says so as Delete does; a no keeps them.
+    pub fn ask_forget_cw_profiles(&mut self) {
+        self.pending_cw_profiles_reset = true;
+        let question = self.msg("cw-profiles-forget-question");
+        self.ask(&question);
+    }
+
+    /// The answer to [`ask_forget_cw_profiles`](Self::ask_forget_cw_profiles).
+    pub(crate) fn confirm_cw_profiles_reset(
+        &mut self,
+        answer: crate::command::Confirm,
+    ) -> Vec<Effect> {
+        use crate::command::Confirm;
+        match answer {
+            Confirm::Repeat => {
+                let question = self.msg("cw-profiles-forget-question");
+                self.ask(&question);
+                vec![Effect::Redraw]
+            }
+            Confirm::No => {
+                self.pending_cw_profiles_reset = false;
+                let msg = self.msg("common-kept");
+                self.tell(&msg);
+                self.refresh_settings_screen()
+            }
+            Confirm::Yes => {
+                self.pending_cw_profiles_reset = false;
+                if let Some(s) = self.settings_schema().get(CW_PROFILES).cloned() {
+                    self.reset_setting_now(&s);
+                }
+                self.refresh_settings_screen()
+            }
+        }
+    }
+
+    /// Puts `s` back to its default and says so ("Rate back to its
+    /// default, 200 words per minute."), or says why it cannot be.
+    fn reset_setting_now(&mut self, s: &Setting) {
         match self.set_setting(&s.path, Value::Null) {
             Ok(_) => {
                 let c = self.catalog();
@@ -4303,8 +4362,6 @@ impl App {
             }
             Err(why) => self.error(&why),
         }
-        self.pending_list_focus = Some(n);
-        self.refresh_settings_screen()
     }
 
     /// F1 on item `n`: the setting's value, its default, and its help.
