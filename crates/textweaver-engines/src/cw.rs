@@ -848,15 +848,21 @@ impl SidetoneWatch {
 fn generator(key: Arc<AtomicBool>, tone: Arc<AtomicU32>) -> impl FnMut() -> f32 + Send + 'static {
     let packed = tone.load(Ordering::Relaxed);
     let (pitch, level) = unpack(packed);
-    let mut osc =
-        textweaver_cw::Sidetone::new(SAMPLE_RATE, pitch, level, RenderOptions::default().edge_ms);
+    let mut osc = textweaver_cw::Sidetone::new(SAMPLE_RATE, pitch, level, unpack_edge(packed));
     let mut current = packed;
     move || {
         let now = tone.load(Ordering::Relaxed);
         if now != current {
+            if now & TONE_BITS != current & TONE_BITS {
+                let (pitch, level) = unpack(now);
+                osc.retune(SAMPLE_RATE, pitch, level);
+            }
+            if now >> EDGE_SHIFT != current >> EDGE_SHIFT {
+                // Already the edge in effect for the speed (set by
+                // `Sidetone::set_edge`); from the next tone, never inside one.
+                osc.set_edge(SAMPLE_RATE, unpack_edge(now), f64::INFINITY);
+            }
             current = now;
-            let (pitch, level) = unpack(now);
-            osc.retune(SAMPLE_RATE, pitch, level);
         }
         osc.next(key.load(Ordering::Relaxed))
     }
@@ -924,14 +930,33 @@ pub struct Sidetone {
     _stop: Sender<()>,
 }
 
-/// `hz` and `volume` in one word, for the generator to read at once.
+/// `hz` and `volume` in one word, for the generator to read at once. The
+/// top byte is the edge ([`Sidetone::set_edge`]); 0 there is the
+/// renderer's own edge.
 fn pack(hz: u16, volume: u8) -> u32 {
-    (u32::from(hz) << 8) | u32::from(volume.min(100))
+    ((u32::from(hz) << 8) | u32::from(volume.min(100))) & TONE_BITS
 }
+
+/// The bits [`pack`] fills; the edge is above them.
+const TONE_BITS: u32 = 0x00ff_ffff;
+/// Where the edge, in tenths of a millisecond, sits in the packed word.
+const EDGE_SHIFT: u32 = 24;
 
 /// The pitch in hertz and the level from 0 to 1 that [`pack`] packed.
 fn unpack(tone: u32) -> (f64, f64) {
-    (f64::from(tone >> 8), f64::from(tone & 0xff) / 100.0)
+    (
+        f64::from((tone & TONE_BITS) >> 8),
+        f64::from(tone & 0xff) / 100.0,
+    )
+}
+
+/// The edge in milliseconds the packed word holds: the renderer's own
+/// when none was set.
+fn unpack_edge(tone: u32) -> f64 {
+    match tone >> EDGE_SHIFT {
+        0 => RenderOptions::default().edge_ms,
+        tenths => f64::from(tenths) / 10.0,
+    }
 }
 
 impl std::fmt::Debug for Sidetone {
@@ -993,8 +1018,39 @@ impl Sidetone {
     /// The pitch or level changed: heard from the next sample, without a
     /// click, even with the key down.
     pub fn set_tone(&self, hz: u16, volume: u8) {
-        self.tone.store(pack(hz, volume), Ordering::Relaxed);
+        let tone = pack(hz, volume);
+        let _ = self
+            .tone
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |was| {
+                Some((was & !TONE_BITS) | tone)
+            });
     }
+
+    /// The edge of each tone, in milliseconds, as it is to be heard: the
+    /// caller gives the edge in effect for the keying speed
+    /// (`textweaver_cw::Sidetone::edge_in_effect_ms`). Heard from the next
+    /// tone that starts in silence, so it never clicks. Kept to tenths of
+    /// a millisecond, from 0.1 to 25.5.
+    pub fn set_edge(&self, edge_ms: f64) {
+        let _ = self
+            .tone
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |was| {
+                Some(with_edge(was, edge_ms))
+            });
+    }
+}
+
+/// The packed word `was` with the edge `edge_ms` in its top byte, in
+/// tenths of a millisecond (0.1 to 25.5; a value that is not a number is
+/// the renderer's own edge).
+fn with_edge(was: u32, edge_ms: f64) -> u32 {
+    let tenths = if edge_ms.is_finite() {
+        // Within 1 to 255 after the clamp, so the cast is exact.
+        (edge_ms * 10.0).round().clamp(1.0, 255.0) as u32
+    } else {
+        0
+    };
+    (was & TONE_BITS) | (tenths << EDGE_SHIFT)
 }
 
 #[cfg(test)]
@@ -1702,6 +1758,50 @@ mod tests {
         key.store(false, Ordering::Relaxed);
         let _ = peak(&mut next, 1_000);
         assert!((0..1_000).all(|_| next() == 0.0), "key up again: zeros");
+    }
+
+    /// The keying edge (beta 7, wave 4, D7): packed beside the pitch and
+    /// level without changing them, taken from the next tone, and none
+    /// set is the renderer's own.
+    #[test]
+    fn the_generator_takes_the_edge_at_the_next_tone() {
+        let plain = pack(600, 100);
+        assert_eq!(unpack_edge(plain), RenderOptions::default().edge_ms);
+        let edged = with_edge(plain, 15.0);
+        assert_eq!(unpack(edged), unpack(plain));
+        assert!((unpack_edge(edged) - 15.0).abs() < 1e-9);
+        assert!((unpack_edge(with_edge(edged, 2.0)) - 2.0).abs() < 1e-9);
+        assert_eq!(with_edge(edged, f64::NAN) >> EDGE_SHIFT, 0);
+        // A rise of 15 ms at the generator's rate, counted in samples.
+        let rise = |edge: f64| {
+            let key = Arc::new(AtomicBool::new(false));
+            let tone = Arc::new(AtomicU32::new(plain));
+            let mut next = generator(Arc::clone(&key), Arc::clone(&tone));
+            let _ = next();
+            tone.store(with_edge(plain, edge), Ordering::Relaxed);
+            let _ = next();
+            key.store(true, Ordering::Relaxed);
+            let peak = (0..2_000).map(|_| next().abs()).fold(0.0_f32, f32::max);
+            let mut first_full = None;
+            key.store(false, Ordering::Relaxed);
+            (0..2_000).for_each(|_| {
+                let _ = next();
+            });
+            key.store(true, Ordering::Relaxed);
+            for i in 0..4_000 {
+                if next().abs() > peak * 0.95 {
+                    first_full = Some(i);
+                    break;
+                }
+            }
+            first_full.unwrap_or(usize::MAX)
+        };
+        assert!(rise(2.0) < rise(15.0), "a longer edge rises later");
+        // The pitch changes without touching the edge.
+        let mut t = with_edge(plain, 8.0);
+        t = (t & !TONE_BITS) | pack(700, 50);
+        assert!((unpack_edge(t) - 8.0).abs() < 1e-9);
+        assert_eq!(unpack(t), (700.0, 0.5));
     }
 
     #[test]

@@ -120,6 +120,20 @@ cw-mouse-terminal-failed = Mouse keying fails in this terminal: { $error } Key w
 cw-keyer-status = Keyer: { $keyer }, { $wpm } words per minute.
 cw-keyer-status-straight = Keyer: straight key.
 cw-decoder-spaces-off = Automatic spaces are off.
+## Beta 7, wave 4: the commands CW keying slower and faster. $wpm is the
+## keying speed in words per minute.
+cw-keying-speed = Keying speed { $wpm }.
+cw-keying-speed-slowest = Keying speed { $wpm }, the slowest.
+cw-keying-speed-fastest = Keying speed { $wpm }, the fastest.
+# Said at the first paddle press after the speed moved to the straight key's.
+cw-keying-speed-from-hand = Keying speed { $wpm }, from your hand.
+## Said after a keying setting changes. $units is a number of dits.
+cw-keying-same-from-hand = Straight key then sets paddle speed.
+cw-word-gap-in-effect = Word gap in effect: { $units }.
+# A value cut to half a dit at the keying speed.
+cw-in-effect-ms = In effect: { $ms } milliseconds.
+# Asked before Delete clears the settings saved for each key.
+cw-profiles-forget-question = Forget the settings saved per key? y or n
 
 ## Beta 7: where keyed Morse code is typed, and the codes for editing.
 ## $key and $palette are key names, $char a character, $name and $other
@@ -291,6 +305,9 @@ cw-setup-row-mouse-unavailable = Mouse buttons: not available here
 cw-setup-row-automatic = Enter: automatic MIDI input
 cw-setup-row-list = Enter: choose from a list instead
 cw-setup-row-close = Enter: close this list
+# Beta 7, wave 4: shown after a key is saved; Left and Right change it.
+cw-setup-row-speed = Keying speed: { $wpm } words per minute
+cw-setup-speed-how = Left and Right change the keying speed. Close, then key to try it.
 cw-setup-learn-title = Dit and dah
 cw-setup-learn-dit-wait = Dit: press that side now
 cw-setup-learn-dit = Dit: { $what }

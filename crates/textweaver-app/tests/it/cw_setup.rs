@@ -2213,3 +2213,72 @@ fn odd_device_names_are_shown_plainly() {
     r.escape();
     r.done();
 }
+
+/// Beta 7 (B2): once something is saved, the find list has a row for the
+/// keying speed. It names the speed in words; Left and Right step it by
+/// one and say it, with the list kept where it is; Enter says how; and
+/// the closing line names the speed the key will key at.
+#[test]
+fn the_speed_row_steps_and_names_the_keying_speed() {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    r.settle();
+    assert!(
+        r.rows().iter().all(|x| !x.starts_with("Keying speed")),
+        "no speed row before a save: {:?}",
+        r.rows()
+    );
+    r.escape();
+    // A choice saved in the chooser, then back to the find list.
+    r.act(ActionId::CwChooseInput);
+    r.enter(2);
+    assert_eq!(r.app.settings().speech.cw.midi_input, "off");
+    let find = r.row_starting("Enter: find my key");
+    r.enter(find);
+    r.settle();
+    let row = r.row_starting("Keying speed:");
+    assert_eq!(r.row(row), "Keying speed: 12 words per minute");
+    for _ in 0..r.rows().len() {
+        if r.focus() == row {
+            break;
+        }
+        r.key(if r.focus() < row {
+            ListKey::Down
+        } else {
+            ListKey::Up
+        });
+    }
+    assert_eq!(r.focus(), row);
+    let mark = r.mark();
+    r.key(ListKey::Right);
+    assert_eq!(
+        r.app.settings().speech.cw.keying_wpm,
+        textweaver_app::store::CwOrSame::Own(13)
+    );
+    assert!(
+        r.said_since(mark)
+            .iter()
+            .any(|s| s.contains("Keying speed 13.")),
+        "{:?}",
+        r.said_since(mark)
+    );
+    assert_eq!(r.focus(), row);
+    assert_eq!(r.row(row), "Keying speed: 13 words per minute");
+    r.key(ListKey::Left);
+    r.key(ListKey::Left);
+    assert_eq!(r.row(row), "Keying speed: 11 words per minute");
+    let mark = r.mark();
+    r.enter(row);
+    assert!(
+        r.said_since(mark)
+            .iter()
+            .any(|s| s.contains("Left and Right change the keying speed.")),
+        "{:?}",
+        r.said_since(mark)
+    );
+    let mark = r.mark();
+    r.escape();
+    let closing = r.said_since(mark).join(" ");
+    assert!(closing.contains("Keying speed 11."), "{closing}");
+    r.done();
+}

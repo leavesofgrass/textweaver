@@ -387,6 +387,116 @@ fn the_settings_screen_changes_values_with_the_arrows() {
     assert_eq!(said.last(), "Settings closed.");
 }
 
+/// Beta 7, wave 4: a number row with a named first step reads and steps
+/// in words on the settings screen the terminal shows. Left from the
+/// smallest number takes the named step; Left there stays and says the
+/// smallest value; an empty entry chooses it; a number leaves it.
+#[test]
+fn a_named_first_step_reads_and_steps_on_the_settings_screen() {
+    let (mut app, said) = app("Text.");
+    app.dispatch(Command::Action(ActionId::Settings));
+    for c in "cw keying speed".chars() {
+        list_key(&mut app, ListKey::Char(c));
+    }
+    let row = |app: &App| {
+        app.list_model()
+            .unwrap()
+            .items
+            .iter()
+            .position(|x| x.starts_with("CW keying speed: "))
+            .expect("the keying speed row")
+    };
+    let i = row(&app);
+    app.dispatch(Command::ListFocus(i));
+    assert_eq!(
+        app.list_model().unwrap().items[i],
+        "CW keying speed: 12 words per minute"
+    );
+    // Typed: a number, then an empty entry for the named step.
+    list_key(&mut app, ListKey::Enter);
+    prompt_key(&mut app, PromptKey::SetText("5".into()));
+    prompt_key(&mut app, PromptKey::Enter);
+    list_key(&mut app, ListKey::Left);
+    assert!(
+        said.any("CW keying speed, same as character speed."),
+        "{:?}",
+        said.all()
+    );
+    let i = row(&app);
+    assert_eq!(
+        app.list_model().unwrap().items[i],
+        "CW keying speed: same as character speed"
+    );
+    list_key(&mut app, ListKey::Left);
+    assert!(
+        said.any("Smallest value, same as character speed."),
+        "{:?}",
+        said.all()
+    );
+    list_key(&mut app, ListKey::Right);
+    assert!(said.any("CW keying speed, 5 words per minute."));
+    list_key(&mut app, ListKey::Enter);
+    let p = app.prompt_model().expect("a value prompt");
+    assert_eq!(p.text(), "5");
+    prompt_key(&mut app, PromptKey::SetText(String::new()));
+    prompt_key(&mut app, PromptKey::Enter);
+    assert_eq!(
+        app.settings().speech.cw.keying_wpm,
+        textweaver_app::store::CwOrSame::Same
+    );
+    // At the named step the prompt starts empty.
+    list_key(&mut app, ListKey::Enter);
+    assert_eq!(app.prompt_model().expect("a value prompt").text(), "");
+    prompt_key(&mut app, PromptKey::SetText("14".into()));
+    prompt_key(&mut app, PromptKey::Enter);
+    assert_eq!(
+        app.settings().speech.cw.keying_wpm,
+        textweaver_app::store::CwOrSame::Own(14)
+    );
+}
+
+/// The review's should-fix 5 (D9): Delete on "CW settings saved per key"
+/// asks first; no keeps them, yes forgets them; with none saved it asks
+/// nothing.
+#[test]
+fn forgetting_the_settings_saved_per_key_asks_first() {
+    use textweaver_app::{Confirm, DestructiveVerb};
+    let (mut app, said) = app("Text.");
+    app.set_setting("speech.cw.profile_per_input", serde_json::json!(true))
+        .unwrap();
+    app.set_setting("speech.cw.keyer_weight", serde_json::json!(60))
+        .unwrap();
+    assert_eq!(app.settings().speech.cw.profiles.len(), 1);
+    app.dispatch(Command::Action(ActionId::Settings));
+    for c in "saved per key".chars() {
+        list_key(&mut app, ListKey::Char(c));
+    }
+    let i = app
+        .list_model()
+        .unwrap()
+        .items
+        .iter()
+        .position(|x| x.starts_with("CW settings saved per key"))
+        .expect("the saved settings row");
+    app.dispatch(Command::ListFocus(i));
+    list_key(&mut app, ListKey::Delete);
+    assert!(app.confirmation_pending());
+    assert_eq!(app.destructive_question(), Some(DestructiveVerb::Delete));
+    assert!(said.any("Forget the settings saved per key? y or n"));
+    app.dispatch(Command::Confirm(Confirm::No));
+    assert!(!app.confirmation_pending());
+    assert_eq!(app.settings().speech.cw.profiles.len(), 1);
+    assert!(said.any("Kept."), "{:?}", said.all());
+    list_key(&mut app, ListKey::Delete);
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    assert!(app.settings().speech.cw.profiles.is_empty());
+    assert!(said.any("back to its default"), "{:?}", said.all());
+    // None saved: Delete asks nothing.
+    assert!(!app.reset_asks_first("speech.cw.profiles"));
+    list_key(&mut app, ListKey::Delete);
+    assert!(!app.confirmation_pending());
+}
+
 /// A GUI or JSON-RPC picks a setting with `Choose`: the list comes back
 /// on the same item.
 #[test]

@@ -36,6 +36,8 @@ fn settings() -> Settings {
     learning_tools_on(&mut s);
     s.speech.cw.keyer = CwKeyer::Straight;
     s.speech.cw.mouse_keying = true;
+    // The keying speed's default is 12 since beta 7; this keys at 20.
+    s.speech.cw.keying_wpm = textweaver_app::store::CwOrSame::Own(20);
     s.speech.cw.sidetone = false;
     s.speech.cw.tree_sound = false;
     s.speech.cw.midi_input = "off".into();

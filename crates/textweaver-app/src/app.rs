@@ -496,6 +496,8 @@ pub struct App {
     pub(crate) pending_list_delete: Option<(ListKind, usize)>,
     /// The window's Reset all colors, waiting for y or n.
     pub(crate) pending_colors_reset: bool,
+    /// Delete on "CW settings saved per key", waiting for y or n (D9).
+    pub(crate) pending_cw_profiles_reset: bool,
     /// The page and text colors a frontend draws with when they are not
     /// the theme's ([`App::set_drawn_colors`]).
     pub(crate) drawn_colors: Option<(textweaver_theme::Rgb, textweaver_theme::Rgb)>,
@@ -759,6 +761,7 @@ impl App {
             snapshot_trouble: false,
             pending_list_delete: None,
             pending_colors_reset: false,
+            pending_cw_profiles_reset: false,
             drawn_colors: None,
             system_colors_win: false,
             voices: crate::voice::VoicesState::default(),
@@ -871,6 +874,7 @@ impl App {
             || self.pending_disk.is_some()
             || self.pending_list_delete.is_some()
             || self.pending_colors_reset
+            || self.pending_cw_profiles_reset
             || self.authoring.question.is_some()
             || self.study.question.is_some()
             || self.study.stats_question
@@ -929,6 +933,12 @@ impl App {
         }
         if let Some(q) = &self.components.question {
             return matches!(q, crate::components::Question::Remove(_)).then_some(V::Remove);
+        }
+        if self.updates.question.is_some() || self.pending_colors_reset {
+            return None;
+        }
+        if self.pending_cw_profiles_reset {
+            return Some(V::Delete);
         }
         if let Some((kind, _)) = &self.pending_list_delete {
             return Some(match kind {
@@ -992,6 +1002,9 @@ impl App {
         }
         if self.pending_colors_reset {
             return self.confirm_colors_reset(answer);
+        }
+        if self.pending_cw_profiles_reset {
+            return self.confirm_cw_profiles_reset(answer);
         }
         if let Some((kind, n)) = self.pending_list_delete.clone() {
             return match answer {
@@ -2643,6 +2656,8 @@ impl App {
             | A::CwPracticeProgress => return self.cw_practice_action(a),
             A::CwTree => return self.cw_tree_open(),
             A::CwMouseKeying => return self.cw_mouse_keying_toggle(),
+            A::CwKeyingSlower => return self.cw_keying_speed_step(false),
+            A::CwKeyingFaster => return self.cw_keying_speed_step(true),
             A::CwSetupKey => return self.cw_setup_key_command(),
             A::CwChooseInput => return self.cw_choose_input_command(),
             A::AcceptAllChanges => return self.decide_all(true, None),

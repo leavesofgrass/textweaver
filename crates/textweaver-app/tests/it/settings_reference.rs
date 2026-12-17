@@ -93,6 +93,7 @@ fn values_text(s: &Setting) -> Option<String> {
             max,
             step,
             unit,
+            first,
         } => {
             if *min <= f64::MIN || *max >= f64::MAX {
                 return None;
@@ -104,11 +105,16 @@ fn values_text(s: &Setting) -> Option<String> {
             } else {
                 s.describe(&serde_json::json!(*max))
             };
-            Some(format!(
+            let mut out = format!(
                 "From {} to {to}, in steps of {}.",
                 number(*min),
                 number(*step)
-            ))
+            );
+            // A named first step: how it is written.
+            if let Some(f) = first {
+                out.push_str(&format!(" Or `{}`: {}.", toml_value(&f.value), f.label));
+            }
+            Some(out)
         }
         SettingKind::Choice { choices, open } => {
             let list: Vec<String> = choices

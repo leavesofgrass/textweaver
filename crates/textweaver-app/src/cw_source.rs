@@ -141,8 +141,134 @@ pub(crate) struct ToneState {
     pub(crate) pass_ms: f64,
 }
 
+/// One contact of one source in the contact filter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Filtered {
+    /// The state last passed on.
+    acted: bool,
+    /// The state the source gave last.
+    real: bool,
+    /// The filter time ends; changes before it are held back.
+    until_ms: f64,
+}
+
+/// The contact filter (beta 7, wave 4, D2 with K4): the first change of a
+/// contact passes at once, further changes of that contact are ignored
+/// for the filter's time, and when the time ends a state that differs
+/// from the one passed on is passed on then. Per source and per contact,
+/// before the merge, so one contact's chatter never blocks another. Off
+/// (0 ms), every change passes as before and nothing is kept.
+#[derive(Debug, Default)]
+pub(crate) struct ContactFilter {
+    /// The filter time in effect, in milliseconds (already cut to half a
+    /// dit at the keying speed).
+    ms: f64,
+    held: HashMap<(SourceId, Input), Filtered>,
+}
+
+impl ContactFilter {
+    /// The filter time in effect, in milliseconds.
+    #[cfg(test)]
+    pub(crate) fn ms(&self) -> f64 {
+        self.ms
+    }
+
+    /// A new filter time. Set to 0, nothing more is held back.
+    pub(crate) fn set_ms(&mut self, ms: f64) {
+        self.ms = if ms.is_finite() { ms.max(0.0) } else { 0.0 };
+        if self.ms == 0.0 {
+            self.held.clear();
+        }
+    }
+
+    /// A change from a source at `at_ms`: whether it passes now.
+    fn admit(&mut self, id: SourceId, input: Input, down: bool, at_ms: f64) -> bool {
+        if self.ms <= 0.0 {
+            return true;
+        }
+        let ms = self.ms;
+        match self.held.get_mut(&(id, input)) {
+            Some(f) if at_ms < f.until_ms => {
+                f.real = down;
+                false
+            }
+            Some(f) if f.acted == down => {
+                f.real = down;
+                false
+            }
+            Some(f) => {
+                *f = Filtered {
+                    acted: down,
+                    real: down,
+                    until_ms: at_ms + ms,
+                };
+                true
+            }
+            // Nothing kept: the change passes and starts a filter time
+            // (an up passes too, for a hold made before the filter was on).
+            None => {
+                self.held.insert(
+                    (id, input),
+                    Filtered {
+                        acted: down,
+                        real: down,
+                        until_ms: at_ms + ms,
+                    },
+                );
+                true
+            }
+        }
+    }
+
+    /// The changes whose filter time has ended by `now_ms` and whose real
+    /// state differs from the one passed on, each at the end of its time.
+    /// A change passed on this way starts a new filter time.
+    pub(crate) fn due(&mut self, now_ms: f64) -> Vec<(SourceId, Input, bool, f64)> {
+        let ms = self.ms;
+        let mut out = Vec::new();
+        self.held.retain(|&(id, input), f| {
+            if f.until_ms > now_ms {
+                return true;
+            }
+            if f.real != f.acted {
+                out.push((id, input, f.real, f.until_ms));
+                f.acted = f.real;
+                f.until_ms += ms;
+                return true;
+            }
+            // Settled and up: nothing to keep.
+            f.acted
+        });
+        out.sort_by(|a, b| a.3.total_cmp(&b.3));
+        out
+    }
+
+    /// When the next filter time ends that would pass a change on.
+    pub(crate) fn next_due(&self) -> Option<f64> {
+        self.held
+            .values()
+            .filter(|f| f.real != f.acted)
+            .map(|f| f.until_ms)
+            .min_by(f64::total_cmp)
+    }
+
+    /// Forgets what one source holds: a release that passes straight
+    /// through (let go of everything, keying off, focus lost).
+    fn clear_source(&mut self, id: SourceId) {
+        self.held.retain(|&(source, _), _| source != id);
+    }
+
+    /// Forgets one contact in every source: the held-contact limit.
+    pub(crate) fn clear_input(&mut self, input: Input) {
+        self.held.retain(|&(_, i), _| i != input);
+    }
+}
+
 /// What the sources and the keying thread share.
 pub(crate) struct Shared {
+    /// The contact filter, before the merge. Lock order: the filter,
+    /// then the merge.
+    pub(crate) filter: Mutex<ContactFilter>,
     pub(crate) merge: Mutex<ContactMerge>,
     pub(crate) to_keyer: Sender<ToKeyer>,
     pub(crate) origin: Instant,
@@ -153,6 +279,7 @@ pub(crate) struct Shared {
 impl Shared {
     pub(crate) fn new(to_keyer: Sender<ToKeyer>, origin: Instant) -> Arc<Self> {
         Arc::new(Shared {
+            filter: Mutex::default(),
             merge: Mutex::new(ContactMerge::new()),
             to_keyer,
             origin,
@@ -198,15 +325,22 @@ impl ContactSource {
     /// Updates the merge and, when the keyer must see the change, sends
     /// it, both under the lock.
     pub(crate) fn contact(&self, input: Input, down: bool, at: Instant) {
-        let mut merge = lock(&self.shared.merge);
+        let mut filter = lock(&self.shared.filter);
         let at_ms = self.shared.ms(at);
+        if !filter.admit(self.id, input, down, at_ms) {
+            return;
+        }
+        let mut merge = lock(&self.shared.merge);
         if let Some(edge) = merge.set(self.id, input, down, at_ms) {
             let _ = self.shared.to_keyer.send(ToKeyer::Contact(input, edge, at));
         }
     }
 
-    /// Opens every contact this source holds.
+    /// Opens every contact this source holds. Passes straight through
+    /// the contact filter and clears it.
     pub(crate) fn release_all(&self, at: Instant) {
+        let mut filter = lock(&self.shared.filter);
+        filter.clear_source(self.id);
         let mut merge = lock(&self.shared.merge);
         for input in merge.release_all(self.id) {
             let _ = self
@@ -224,6 +358,8 @@ impl ContactSource {
 
 impl Drop for ContactSource {
     fn drop(&mut self) {
+        let mut filter = lock(&self.shared.filter);
+        filter.clear_source(self.id);
         let mut merge = lock(&self.shared.merge);
         let at = Instant::now();
         for input in merge.remove(self.id) {
@@ -309,6 +445,9 @@ pub(crate) struct CwInput {
     pub(crate) said_all: bool,
     /// `speech.cw.mouse_keying` as last followed.
     pub(crate) mouse_wanted: bool,
+    /// The key in use whose settings are in effect, while settings per
+    /// key are on (D9); `None` until it is known.
+    pub(crate) profile_key: Option<String>,
 }
 
 impl CwInput {
@@ -565,6 +704,60 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A filter of `ms` and one source in it.
+    fn filter(ms: f64) -> (ContactFilter, SourceId, SourceId) {
+        let mut merge = ContactMerge::new();
+        let (a, b) = (merge.add(SourceKind::Keys), merge.add(SourceKind::Midi));
+        let mut f = ContactFilter::default();
+        f.set_ms(ms);
+        (f, a, b)
+    }
+
+    /// D2: chatter within the time is one press; a release hidden in
+    /// the time is passed on when it ends.
+    #[test]
+    fn the_filter_takes_one_press_from_chatter() {
+        let (mut f, a, _) = filter(10.0);
+        assert!(f.admit(a, Input::Dit, true, 0.0));
+        assert!(!f.admit(a, Input::Dit, false, 2.0));
+        assert!(!f.admit(a, Input::Dit, true, 3.0));
+        assert_eq!(f.next_due(), None, "settled down: nothing to pass");
+        assert!(f.due(10.0).is_empty());
+        // A later real release passes at once.
+        assert!(f.admit(a, Input::Dit, false, 50.0));
+        // A touch shorter than the time: one press, and its release at
+        // the end of the time.
+        assert!(f.admit(a, Input::Dit, true, 100.0));
+        assert!(!f.admit(a, Input::Dit, false, 104.0));
+        assert_eq!(f.next_due(), Some(110.0));
+        assert!(f.due(109.0).is_empty());
+        assert_eq!(f.due(110.0), [(a, Input::Dit, false, 110.0)]);
+        assert_eq!(f.next_due(), None);
+    }
+
+    /// Each source and contact has its own time; 0 passes everything.
+    #[test]
+    fn the_filter_is_per_source_and_contact_and_off_at_zero() {
+        let (mut f, a, b) = filter(10.0);
+        assert!(f.admit(a, Input::Dit, true, 0.0));
+        assert!(f.admit(a, Input::Dah, true, 1.0), "another contact");
+        assert!(f.admit(b, Input::Dit, true, 2.0), "another source");
+        // An up with nothing kept passes (a hold from before).
+        assert!(f.admit(b, Input::Straight, false, 3.0));
+        // Let go of everything clears one source.
+        assert!(!f.admit(a, Input::Dit, false, 4.0));
+        f.clear_source(a);
+        assert!(f.next_due().is_none());
+        assert!(f.admit(a, Input::Dit, true, 5.0));
+        f.clear_input(Input::Dit);
+        assert!(f.admit(b, Input::Dit, false, 6.0));
+        let (mut off, a, _) = filter(0.0);
+        for (i, down) in [true, false, true, false].into_iter().enumerate() {
+            assert!(off.admit(a, Input::Dit, down, i as f64));
+        }
+        assert!(off.held.is_empty() && off.next_due().is_none());
+    }
 
     fn frontend(releases: Releases, control: bool) -> CwFrontend {
         CwFrontend {

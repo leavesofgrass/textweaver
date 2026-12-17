@@ -246,7 +246,11 @@ fn a_keyed_path_reaches_the_open_dialog() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(dir.path());
     // A straight key, stepped: each contact at its time, each tick a pass.
-    let _ = app.update_settings(|s| s.speech.cw.keyer = CwKeyer::Straight);
+    // The keying speed's default is 12 since beta 7; this keys at 20.
+    let _ = app.update_settings(|s| {
+        s.speech.cw.keyer = CwKeyer::Straight;
+        s.speech.cw.keying_wpm = textweaver_app::store::CwOrSame::Own(20);
+    });
     app.cw_keying_stepped();
     app.set_cw_frontend(CwFrontend::app());
     let _ = app.dispatch(Command::Action(ActionId::CwKeying));

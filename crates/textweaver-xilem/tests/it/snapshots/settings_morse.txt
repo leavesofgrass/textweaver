@@ -1,0 +1,59 @@
+Accessibility tree in the textweaver app: the settings dialog, section morse. One node per line.
+Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+- Dialog "Settings" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - GenericContainer
+      - GenericContainer
+        - ListBox "Sections" [active item "Morse code, 15 settings"]
+          - ListBoxOption "Voice and speech, 11 settings"
+          - ListBoxOption "Pauses and verbosity, 8 settings"
+          - ListBoxOption "Speaking text, 13 settings"
+          - ListBoxOption "Accessibility and announcements, 6 settings"
+          - ListBoxOption "Reading, 9 settings"
+          - ListBoxOption "Documents, 7 settings"
+          - ListBoxOption "Highlight, 8 settings"
+          - ListBoxOption "Math, 5 settings"
+          - ListBoxOption "Braille, 8 settings"
+          - ListBoxOption "Morse code, 15 settings" [selected]
+          - ListBoxOption "Morse code: keys, 15 settings"
+          - ListBoxOption "Morse code: typing, 15 settings"
+          - ListBoxOption "Morse code: learning, 1 setting"
+          - ListBoxOption "Display, 4 settings"
+          - ListBoxOption "Colors, 13 settings"
+          - ListBoxOption "Spacing, font and ruler, 12 settings"
+          - ListBoxOption "Word aids, 15 settings"
+          - ListBoxOption "Word by word (RSVP), 13 settings"
+          - ListBoxOption "Editing, 14 settings"
+          - ListBoxOption "Library and study tools, 6 settings"
+          - ListBoxOption "Dictation, 3 settings"
+          - ListBoxOption "Keyboard and language, 3 settings"
+          - ListBoxOption "Toolbars and panels, 8 settings"
+          - ListBoxOption "Export, 6 settings"
+          - ListBoxOption "Live documents, 13 settings"
+          - ListBoxOption "Catalogs, 10 settings"
+          - ListBoxOption "Sync, 15 settings"
+          - ListBoxOption "Updates and components, 3 settings"
+          - ListBoxOption "All settings, 287 settings"
+      - Group "Morse code settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "CW character speed"]
+        - Slider "CW character speed" value="20 words per minute" description="How fast each Morse character is sent, in words per minute." [selected]
+        - Slider "CW effective speed" value="10 words per minute" description="The overall speed, set by stretching the gaps between characters and words (Farnsworth spacing)."
+        - Slider "CW tone" value="600 hertz" description="The pitch of sent Morse code."
+        - Slider "CW tone level" value="50 percent" description="How loud the Morse tone is, before the speech volume."
+        - ComboBox "CW keyer" value="iambic B" description="How a paddle's contacts become dits and dahs when keying Morse code."
+        - Slider "CW keying speed" value="12 words per minute" description="The speed of the keyer's dits and dahs when keying Morse code."
+        - ComboBox "CW dit and dah memory" value="both" description="Which paddle tapped during the other's sound is remembered and sent next."
+        - Slider "CW keyer weighting" value="50 percent" description="How much of a dit and the silence after it is tone."
+        - Slider "CW keying dah length" value="3 dits" description="How long a dah is, in dits."
+        - Slider "CW keying repeat pause" value="0 milliseconds" description="An extra wait before a held paddle repeats, once per hold."
+        - CheckBox "CW sidetone" description="Play a tone while the key is down when keying Morse code." [checked]
+        - Slider "CW sidetone pitch" value="600 hertz" description="The pitch of the tone heard while keying Morse code."
+        - CheckBox "CW sidetone low delay" description="Ask the sound device for a smaller buffer for the keying sidetone." [checked]
+        - Slider "CW sidetone level" value="same as CW tone level" description="How loud the tone heard while keying is."
+        - Slider "CW sidetone edge" value="5 milliseconds" description="How fast each tone rises and falls."
+    - GenericContainer
+      - Label [hidden]
+      - Button "Close" description="Close the settings. Every change is already saved."
+        - Label [hidden]
+        - Label [hidden]

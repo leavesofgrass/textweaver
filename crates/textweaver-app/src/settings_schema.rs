@@ -43,6 +43,11 @@ use textweaver_store::{
     CW_PRACTICE_SESSION_MINUTES, CW_PRACTICE_THRESHOLD, CW_TONE_RANGE_HZ, CW_WEIGHT_RANGE,
     CW_WORD_GAP_RANGE, CwSettings, DISPLAY_CELLS_RANGE, PREVIEW_DELAY_RANGE_MS, Settings,
 };
+// Keying comfort (beta 7, wave 4).
+use textweaver_store::{
+    CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_LETTER_GAP_RANGE, CW_REPEAT_PAUSE_MS, CW_SAME,
+    CW_SIDETONE_EDGE_MS,
+};
 
 use crate::app::{App, ListKind};
 use crate::command::{Effect, PromptPurpose};
@@ -65,6 +70,11 @@ pub enum SettingKind {
         step: f64,
         /// The unit, spoken after the value; may be empty.
         unit: &'static str,
+        /// A named step before `min`, with a name instead of a number
+        /// ("same as character speed"): its stored value and label. Left
+        /// from `min` takes it, Right from it takes `min`, and an empty
+        /// entry or its name types it. `None` for a plain number.
+        first: Option<Choice>,
     },
     /// One of a list of values. With `open`, other values are allowed too
     /// (a theme of your own, an installed font, a folder).
@@ -214,6 +224,8 @@ pub struct Info {
 enum InfoKind {
     Toggle,
     Number(f64, f64, f64, &'static str),
+    /// A number with a named first step: its stored value and label.
+    NumberOr(f64, f64, f64, &'static str, &'static str, &'static str),
     Choice(&'static [(&'static str, &'static str)], bool),
     Text(bool),
     List,
@@ -242,6 +254,24 @@ const fn number(
         label,
         help,
         kind: InfoKind::Number(range.0, range.1, range.2, unit),
+    }
+}
+
+/// A [`number`] with a named first step before its smallest value:
+/// `first` is the stored value and its English label.
+const fn number_or(
+    path: &'static str,
+    label: &'static str,
+    help: &'static str,
+    range: (f64, f64, f64),
+    unit: &'static str,
+    first: (&'static str, &'static str),
+) -> Info {
+    Info {
+        path,
+        label,
+        help,
+        kind: InfoKind::NumberOr(range.0, range.1, range.2, unit, first.0, first.1),
     }
 }
 
@@ -641,7 +671,7 @@ pub const INFO: &[Info] = &[
     choice(
         "speech.cw.keyer",
         "CW keyer",
-        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
+        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Iambic A sends nothing more after a squeeze is let go, and is the calmer one to learn on. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
         &[
             ("iambic_b", "iambic B"),
             ("iambic_a", "iambic A"),
@@ -651,22 +681,47 @@ pub const INFO: &[Info] = &[
             ("straight", "straight key"),
         ],
     ),
-    toggle(
-        "speech.cw.keying_follows",
-        "CW keying follows character speed",
-        "On, the keyer's dits and dahs run at CW character speed, as before. Off, they run at CW keying speed, so you can key at one speed and listen at another.",
-    ),
-    number(
+    number_or(
         "speech.cw.keying_wpm",
         "CW keying speed",
-        "The speed of the keyer's dits and dahs when keying Morse code. The decoder expects it at first. Used only when CW keying follows character speed is off.",
+        "The speed of the keyer's dits and dahs when keying Morse code. The decoder expects it at first. Its first step, same as character speed, keys at CW character speed, so you key at the speed you listen at; a number lets you key at one speed and listen at another.",
         (CW_MIN_WPM as f64, CW_MAX_KEYING_WPM as f64, 1.0),
         "words per minute",
+        (CW_SAME, "same as character speed"),
     ),
     toggle(
+        "speech.cw.keying_speed_from_hand",
+        "CW paddle speed follows my straight key",
+        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. A number of its own for CW keying speed is where it starts, and the speed is saved there when keying turns off; same as character speed starts from CW character speed each time.",
+    ),
+    number(
+        "speech.cw.keyer_dah",
+        "CW keying dah length",
+        "How long a dah is, in dits. 3 is standard. Longer is easier to tell from a dit at low speed. Keying only: it acts in the iambic, ultimatic and single lever keyers, not on a bug's dahs or a straight key, which are made by hand.",
+        (CW_DAH_RANGE.0, CW_DAH_RANGE.1, 0.1),
+        "dits",
+    ),
+    number(
+        "speech.cw.repeat_pause_ms",
+        "CW keying repeat pause",
+        "An extra wait before a held paddle repeats, once per hold. Gives time to let go after one dit or dah. 0 is standard keying. It is a learning aid: the pause is heard, inside letters too, and the decoder does not count it.",
+        (
+            0.0,
+            CW_REPEAT_PAUSE_MS.0 as f64,
+            CW_REPEAT_PAUSE_MS.1 as f64,
+        ),
+        "milliseconds",
+    ),
+    choice(
         "speech.cw.keyer_memory",
-        "CW dot and dash memory",
-        "Remember a paddle tapped during an element or its silence, and send it next. Off, only a paddle still held when the element ends is sent. Iambic B's extra element does not depend on it.",
+        "CW dit and dah memory",
+        "Which paddle tapped during the other's sound is remembered and sent next. Without memory, a paddle still held at the end is still sent. A bug uses dit memory only.",
+        &[
+            ("both", "both"),
+            ("dit", "dit only"),
+            ("dah", "dah only"),
+            ("off", "off"),
+        ],
     ),
     number(
         "speech.cw.keyer_weight",
@@ -674,6 +729,20 @@ pub const INFO: &[Info] = &[
         "How much of a dit and the silence after it is tone. 50 is standard. Higher makes every dit and dah longer and every silence shorter by the same time; lower does the reverse. The speed does not change, and what you key is read the same.",
         (CW_WEIGHT_RANGE.0 as f64, CW_WEIGHT_RANGE.1 as f64, 1.0),
         "percent",
+    ),
+    number(
+        "speech.cw.contact_filter_ms",
+        "CW keying contact filter",
+        "Ignores a contact's chatter for this many milliseconds after it changes. For keys and switches that send stray dits. 0 is off. It adds no delay to a press, and a single touch shorter than it still sends one element. In effect never more than half a dit at the keying speed.",
+        (0.0, CW_CONTACT_FILTER_MS as f64, 1.0),
+        "milliseconds",
+    ),
+    number(
+        "speech.cw.letter_gap",
+        "CW keying letter gap",
+        "How long a silence ends a letter, in units. It goes from 1.5 to 6, and 2 is what the decoder always used. Raise it if your letters break apart. Lower it if they run together. The word gap, from 4, is kept at least one above it.",
+        (CW_LETTER_GAP_RANGE.0, CW_LETTER_GAP_RANGE.1, 0.5),
+        "units",
     ),
     toggle(
         "speech.cw.auto_space",
@@ -683,9 +752,19 @@ pub const INFO: &[Info] = &[
     number(
         "speech.cw.word_gap",
         "CW keying word gap",
-        "How long a silence types a space when keying Morse code. It is counted in units of the speed the decoder has learned; a dit is one unit. 5 is standard. Raise it if spaces appear where you did not mean them.",
+        "How long a silence types a space when keying Morse code. It is counted in units of the speed the decoder has learned; a dit is one unit. 5 is standard. Raise it if spaces appear where you did not mean them. From 4 to 20, and at least one above CW keying letter gap, which is 1.5 to 6.",
         (CW_WORD_GAP_RANGE.0 as f64, CW_WORD_GAP_RANGE.1 as f64, 1.0),
         "units",
+    ),
+    choice(
+        "speech.cw.decoder_patience",
+        "CW keying decoder patience",
+        "How the decoder follows your hand. Loose forgives uneven dits and dahs. Steady follows a change of speed sooner. Normal is the decoder as it always was.",
+        &[
+            ("normal", "normal"),
+            ("steady", "steady"),
+            ("loose", "loose"),
+        ],
     ),
     toggle(
         "speech.cw.swap_paddles",
@@ -708,6 +787,35 @@ pub const INFO: &[Info] = &[
         "speech.cw.sidetone_low_delay",
         "CW sidetone low delay",
         "Ask the sound device for a smaller buffer for the keying sidetone. The tone then follows the key sooner. Turn it off if the sidetone crackles. Applies the next time keying turns on.",
+    ),
+    number_or(
+        "speech.cw.sidetone_level",
+        "CW sidetone level",
+        "How loud the tone heard while keying is. Its first step, same as CW tone level, is as loud as Morse code being read; a number sets the sidetone apart, and reading keeps CW tone level. A change is heard at the next tone.",
+        (0.0, 100.0, 5.0),
+        "percent",
+        (CW_SAME, "same as CW tone level"),
+    ),
+    number(
+        "speech.cw.sidetone_edge_ms",
+        "CW sidetone edge",
+        "How fast each tone rises and falls. Higher is softer and easier on the ear. Lower is crisper. Keying only. A change applies from the next tone, and it is never more than half a dit at the keying speed.",
+        (
+            CW_SIDETONE_EDGE_MS.0 as f64,
+            CW_SIDETONE_EDGE_MS.1 as f64,
+            1.0,
+        ),
+        "milliseconds",
+    ),
+    toggle(
+        "speech.cw.profile_per_input",
+        "CW settings remembered per key",
+        "Each Morse key keeps its own keyer settings. They are the keyer, keying speed, paddle swap, memories, weighting, dah length, contact filter and repeat pause. The key in use is the MIDI input that is open, else the keyboard keys, else the mouse. Choosing another key brings its settings back.",
+    ),
+    table(
+        "speech.cw.profiles",
+        "CW settings saved per key",
+        "The keyer settings saved for each Morse key. They are saved while CW settings remembered per key is on. Delete forgets them all; the settings in effect stay as they are.",
     ),
     choice(
         "speech.cw.keys_preset",
@@ -2496,6 +2604,17 @@ fn kind_of(kind: InfoKind, default: &Value) -> SettingKind {
             max,
             step,
             unit,
+            first: None,
+        },
+        InfoKind::NumberOr(min, max, step, unit, value, label) => SettingKind::Number {
+            min,
+            max,
+            step,
+            unit,
+            first: Some(Choice {
+                value: Value::String(value.to_owned()),
+                label: label.to_owned(),
+            }),
         },
         InfoKind::Choice(choices, open) => SettingKind::Choice {
             choices: choices
@@ -2674,6 +2793,15 @@ impl Setting {
                 && value.as_str() == Some("self-voicing"))
     }
 
+    /// True when `value` is a number's named first step ("same as
+    /// character speed"); false for every other kind and value.
+    pub fn is_first_step(&self, value: &Value) -> bool {
+        matches!(
+            &self.kind,
+            SettingKind::Number { first: Some(f), .. } if self.shows_as(&f.value, value)
+        )
+    }
+
     /// The help's first sentence in the catalog's language: what is shown
     /// under the row and said as its description. F1 says the whole help.
     pub fn short_help_in(&self, c: &Catalog) -> String {
@@ -2769,6 +2897,13 @@ impl Setting {
                     .unwrap_or_default()
             }
             (_, Value::Null) => c.tr("settings-not-set"),
+            // A number's named first step reads as its name.
+            (
+                SettingKind::Number {
+                    first: Some(first), ..
+                },
+                v,
+            ) if self.shows_as(&first.value, v) => self.choice_label_in(c, first),
             (SettingKind::Toggle, Value::Bool(b)) => crate::words::on_off(c, *b),
             (SettingKind::Number { unit, .. }, Value::Number(n)) => {
                 let value = n.as_f64().unwrap_or_default();
@@ -2822,6 +2957,11 @@ impl Setting {
     /// The value as text for a prompt: a number, the text, or the list's
     /// items joined by [`list_separator`](Self::list_separator).
     pub fn edit_text(&self, value: &Value) -> String {
+        // A number at its named first step starts empty: an empty entry
+        // keeps it, and a number leaves it.
+        if self.is_first_step(value) {
+            return String::new();
+        }
         match value {
             Value::Array(items) => items
                 .iter()
@@ -2859,12 +2999,38 @@ impl Setting {
                     Err(c.tr("settings-type-on-or-off"))
                 }
             }
-            SettingKind::Number { min, max, step, .. } => {
-                let n: f64 = t.replace(',', ".").parse().map_err(|_| {
-                    c.fmt(
+            SettingKind::Number {
+                min,
+                max,
+                step,
+                first,
+                ..
+            } => {
+                // The named first step: an empty entry, its value, or its
+                // name in English or the catalog's language.
+                if let Some(f) = first {
+                    let lower = t.to_lowercase();
+                    if t.is_empty()
+                        || plain(&f.value).to_lowercase() == lower
+                        || f.label.to_lowercase() == lower
+                        || self.choice_label_in(c, f).to_lowercase() == lower
+                    {
+                        return Ok(f.value.clone());
+                    }
+                }
+                let n: f64 = t.replace(',', ".").parse().map_err(|_| match first {
+                    Some(f) => c.fmt(
+                        "settings-type-a-number-or-empty",
+                        &args![
+                            "min" => number_text(*min),
+                            "max" => number_text(*max),
+                            "name" => self.choice_label_in(c, f)
+                        ],
+                    ),
+                    None => c.fmt(
                         "settings-type-a-number",
                         &args!["min" => number_text(*min), "max" => number_text(*max)],
-                    )
+                    ),
                 })?;
                 if n < *min || n > *max {
                     return Err(c.fmt(
@@ -2922,7 +3088,28 @@ impl Setting {
     pub fn stepped(&self, value: &Value, forward: bool) -> Option<Value> {
         match &self.kind {
             SettingKind::Toggle => Some(Value::Bool(!value.as_bool().unwrap_or(false))),
-            SettingKind::Number { min, max, step, .. } => {
+            SettingKind::Number {
+                min,
+                max,
+                step,
+                first,
+                ..
+            } => {
+                // The named first step sits just before the smallest value:
+                // Right from it takes the smallest, Left stays on it, and
+                // Left from the smallest takes it. Nothing wraps.
+                if let Some(f) = first {
+                    if self.shows_as(&f.value, value) {
+                        return Some(if forward {
+                            number_value(*min, *step, &self.default)
+                        } else {
+                            f.value.clone()
+                        });
+                    }
+                    if !forward && value.as_f64().is_some_and(|n| n <= *min) {
+                        return Some(f.value.clone());
+                    }
+                }
                 let n = value.as_f64().unwrap_or(*min);
                 let next = if forward { n + step } else { n - step };
                 // Rounded, so 0.30000000000000004 reads 0.3.
@@ -2967,11 +3154,20 @@ impl Setting {
                 max,
                 step,
                 unit,
+                first,
             } => {
                 m.insert("min".into(), serde_json::json!(min));
                 m.insert("max".into(), serde_json::json!(max));
                 m.insert("step".into(), serde_json::json!(step));
                 m.insert("unit".into(), Value::String((*unit).into()));
+                // Only a number with a named first step has `first`: the
+                // value written for it, and its label.
+                if let Some(f) = first {
+                    m.insert(
+                        "first".into(),
+                        serde_json::json!({ "value": f.value, "label": f.label }),
+                    );
+                }
                 "number"
             }
             SettingKind::Choice { choices, open } => {
@@ -2998,7 +3194,10 @@ impl Setting {
 /// A number stored as the key's own type: whole for whole steps and whole
 /// defaults.
 fn number_value(n: f64, step: f64, default: &Value) -> Value {
-    let whole = step.fract() == 0.0 && (default.is_i64() || default.is_u64());
+    // A default that is text is a named first step ("same"): its numbers
+    // are whole when its steps are. No other number has a text default.
+    let whole =
+        step.fract() == 0.0 && (default.is_i64() || default.is_u64() || default.is_string());
     if whole {
         serde_json::json!(n.round() as i64)
     } else {
@@ -3072,6 +3271,13 @@ pub const KEYING_NOW: &str = sections::KEYING_NOW;
 const KEYING_NOW_LABEL: &str = "Keying now";
 const KEYING_NOW_HELP: &str = "What keys Morse code now: the keyboard keys, the mouse and each listening MIDI input. Off means CW keying is off. Change it with the rows below.";
 const KEYS_SECTION_TITLE: &str = "Morse code: keys";
+/// "CW settings saved per key": Delete asks before it forgets them (D9).
+const CW_PROFILES: &str = "speech.cw.profiles";
+
+/// `x` in words to a tenth: "6", "7.5".
+fn tenths(x: f64) -> String {
+    format!("{}", (x * 10.0).round() / 10.0)
+}
 
 /// The own-key settings, whose names are checked when they change.
 const OWN_KEYS: [&str; 3] = [
@@ -3403,10 +3609,22 @@ impl App {
 
     /// The current value of the setting at `path`, as JSON.
     pub fn setting_value(&self, path: &str) -> Option<Value> {
-        if path == KEYING_NOW {
-            return Some(Value::String(self.keying_now_words()));
+        if let Some(live) = self.live_setting_value(path) {
+            return Some(live);
         }
         get(&json(&self.settings), path).cloned()
+    }
+
+    /// A row whose value is what is in effect now rather than what is
+    /// saved: "Keying now", and the keying speed while a speed taken from
+    /// the hand is in effect (D10), so the row says and steps from the
+    /// speed the keyer uses.
+    fn live_setting_value(&self, path: &str) -> Option<Value> {
+        match path {
+            KEYING_NOW => Some(Value::String(self.keying_now_words())),
+            "speech.cw.keying_wpm" => self.cw_hand_speed().map(Value::from),
+            _ => None,
+        }
     }
 
     /// The values at each of `paths`, as [`setting_value`](Self::setting_value)
@@ -3416,11 +3634,8 @@ impl App {
         paths
             .iter()
             .map(|p| {
-                if *p == KEYING_NOW {
-                    Some(Value::String(self.keying_now_words()))
-                } else {
-                    get(&tree, p).cloned()
-                }
+                self.live_setting_value(p)
+                    .or_else(|| get(&tree, p).cloned())
             })
             .collect()
     }
@@ -3466,6 +3681,7 @@ impl App {
             self.mark_learning_set();
         }
         self.settings_changed(&old, path);
+        self.cw_keying_setting_set(path);
         let now = self.setting_value(path).unwrap_or(Value::Null);
         // Said in the language now in effect (a language change is heard
         // in the new language).
@@ -3493,6 +3709,43 @@ impl App {
             if !note.is_empty() {
                 said.push(' ');
                 said.push_str(&note);
+            }
+        }
+        // An edge or a filter cut to half a dit at the keying speed in
+        // effect says the value in effect (D2, D7, K4).
+        let unit_ms = 1200.0 / f64::from(self.cw_keying_speed_in_effect());
+        let cut = match path {
+            "speech.cw.sidetone_edge_ms" => Some((
+                f64::from(self.settings.speech.cw.sidetone_edge_ms),
+                crate::cw_keying::sidetone_edge_ms(&self.settings, unit_ms),
+            )),
+            "speech.cw.contact_filter_ms" => Some((
+                f64::from(self.settings.speech.cw.contact_filter_ms),
+                crate::cw_keying::contact_filter_ms(&self.settings, unit_ms),
+            )),
+            _ => None,
+        };
+        if let Some((set_to, in_effect)) = cut
+            && in_effect + 1e-9 < set_to
+        {
+            said.push(' ');
+            said.push_str(&c.fmt("cw-in-effect-ms", &args!["ms" => tenths(in_effect)]));
+        }
+        // The character speed is only where keying starts while the speed
+        // is taken from the straight key (D10).
+        if path == "speech.cw.keying_wpm"
+            && self.settings.speech.cw.keying_wpm == textweaver_store::CwOrSame::Same
+            && self.settings.speech.cw.keying_speed_from_hand
+        {
+            said.push(' ');
+            said.push_str(&c.tr("cw-keying-same-from-hand"));
+        }
+        // The letter gap that lifts the word gap above its row (D5).
+        if path == "speech.cw.letter_gap" || path == "speech.cw.word_gap" {
+            let lifted = crate::cw_keying::decoder_options(&self.settings).word_gap_units;
+            if lifted > f64::from(self.settings.speech.cw.word_gap) {
+                said.push(' ');
+                said.push_str(&c.fmt("cw-word-gap-in-effect", &args!["units" => tenths(lifted)]));
             }
         }
         // Letters spaced wider than words run the words together (QW4).
@@ -4040,6 +4293,63 @@ impl App {
         let Some((_, s)) = self.shown_setting(n) else {
             return vec![Effect::Redraw];
         };
+        // Forgetting every key's saved settings asks first (D9).
+        if self.reset_asks_first(&s.path) {
+            self.pending_list_focus = Some(n);
+            self.ask_forget_cw_profiles();
+            return vec![Effect::Redraw];
+        }
+        self.reset_setting_now(&s);
+        self.pending_list_focus = Some(n);
+        self.refresh_settings_screen()
+    }
+
+    /// True when putting the setting at `path` back to its default asks
+    /// y or n first: "CW settings saved per key" while it holds any (D9).
+    pub fn reset_asks_first(&self, path: &str) -> bool {
+        path == CW_PROFILES && !self.settings.speech.cw.profiles.is_empty()
+    }
+
+    /// Asks before every key's saved keying settings are forgotten:
+    /// "Forget the settings saved per key? y or n". A yes forgets them and
+    /// says so as Delete does; a no keeps them.
+    pub fn ask_forget_cw_profiles(&mut self) {
+        self.pending_cw_profiles_reset = true;
+        let question = self.msg("cw-profiles-forget-question");
+        self.ask(&question);
+    }
+
+    /// The answer to [`ask_forget_cw_profiles`](Self::ask_forget_cw_profiles).
+    pub(crate) fn confirm_cw_profiles_reset(
+        &mut self,
+        answer: crate::command::Confirm,
+    ) -> Vec<Effect> {
+        use crate::command::Confirm;
+        match answer {
+            Confirm::Repeat => {
+                let question = self.msg("cw-profiles-forget-question");
+                self.ask(&question);
+                vec![Effect::Redraw]
+            }
+            Confirm::No => {
+                self.pending_cw_profiles_reset = false;
+                let msg = self.msg("common-kept");
+                self.tell(&msg);
+                self.refresh_settings_screen()
+            }
+            Confirm::Yes => {
+                self.pending_cw_profiles_reset = false;
+                if let Some(s) = self.settings_schema().get(CW_PROFILES).cloned() {
+                    self.reset_setting_now(&s);
+                }
+                self.refresh_settings_screen()
+            }
+        }
+    }
+
+    /// Puts `s` back to its default and says so ("Rate back to its
+    /// default, 200 words per minute."), or says why it cannot be.
+    fn reset_setting_now(&mut self, s: &Setting) {
         match self.set_setting(&s.path, Value::Null) {
             Ok(_) => {
                 let c = self.catalog();
@@ -4052,8 +4362,6 @@ impl App {
             }
             Err(why) => self.error(&why),
         }
-        self.pending_list_focus = Some(n);
-        self.refresh_settings_screen()
     }
 
     /// F1 on item `n`: the setting's value, its default, and its help.
@@ -4184,7 +4492,12 @@ impl App {
             return vec![Effect::Redraw];
         };
         let now = self.setting_value(&s.path).unwrap_or(Value::Null);
-        let may_unset = matches!(s.kind, SettingKind::Text { optional: true });
+        // An empty entry clears an optional text, and chooses a number's
+        // named first step ("same as character speed").
+        let may_unset = matches!(
+            s.kind,
+            SettingKind::Text { optional: true } | SettingKind::Number { first: Some(_), .. }
+        );
         let shown = self.setting_edit_text(&s, &now);
         if text.trim() == shown.trim() || (text.trim().is_empty() && !may_unset) {
             let msg = self.msg("common-kept");
@@ -4308,8 +4621,9 @@ mod tests {
         assert_eq!(ids.first().copied(), Some(KEYING_NOW), "{ids:?}");
     }
 
-    /// The keying speed is a plain number from 5 to 60, by 1 (the keyer
-    /// spec's request 4).
+    /// The keying speed is a number from 5 to 60, by 1 (the keyer spec's
+    /// request 4), with "same as character speed" before 5, and 12 by
+    /// default (K1). The sidetone level has "same as CW volume" before 0.
     #[test]
     fn the_keying_speed_steps_within_5_to_60() {
         let schema = SettingsSchema::generate();
@@ -4319,11 +4633,25 @@ mod tests {
             max,
             step,
             unit,
+            ref first,
         } = s.kind
         else {
             panic!("not a number: {:?}", s.kind);
         };
         assert_eq!((min, max, step, unit), (5.0, 60.0, 1.0, "words per minute"));
+        let first = first.as_ref().expect("a named first step");
+        assert_eq!(first.value, serde_json::json!("same"));
+        assert_eq!(first.label, "same as character speed");
+        assert_eq!(s.default, serde_json::json!(12));
+        assert_eq!(s.describe(&serde_json::json!(12)), "12 words per minute");
+        let level = schema.get("speech.cw.sidetone_level").unwrap();
+        assert_eq!(level.default, serde_json::json!("same"));
+        assert_eq!(level.describe(&level.default), "same as CW tone level");
+        assert_eq!(level.describe(&serde_json::json!(40)), "40 percent");
+        assert_eq!(
+            level.stepped(&serde_json::json!(0), false),
+            Some(serde_json::json!("same"))
+        );
     }
 
     /// The RSVP rate takes on screen exactly the range the engine keeps a
@@ -4719,6 +5047,87 @@ mod tests {
                 assert_eq!(get(&again, &s.path), Some(&c.value), "{}", s.path);
             }
         }
+    }
+
+    /// Every number without a named first step behaves as before the
+    /// named step existed: no `first` in its JSON, no text default, an
+    /// empty entry refused, Left at the smallest value stays there, and
+    /// its edit text is the number.
+    #[test]
+    fn plain_numbers_are_unchanged_by_the_named_step() {
+        let schema = SettingsSchema::generate();
+        let mut seen = 0;
+        for s in &schema.settings {
+            let SettingKind::Number {
+                min, first: None, ..
+            } = &s.kind
+            else {
+                continue;
+            };
+            seen += 1;
+            let json = s.to_json();
+            assert!(json.get("first").is_none(), "{}", s.path);
+            assert!(!s.default.is_string(), "{}", s.path);
+            assert!(s.parse("").is_err(), "{}", s.path);
+            assert!(!s.is_first_step(&s.default), "{}", s.path);
+            if *min > f64::MIN {
+                let low = serde_json::json!(*min);
+                let stepped = s.stepped(&low, false).and_then(|v| v.as_f64());
+                assert_eq!(stepped, Some(*min), "{}", s.path);
+                assert_eq!(s.edit_text(&low), plain(&low), "{}", s.path);
+            }
+        }
+        assert!(seen > 50, "{seen}");
+    }
+
+    /// A number with a named first step: its name read, typed and
+    /// stepped to, with nothing wrapping, and its JSON naming it.
+    #[test]
+    fn a_named_first_step_reads_types_and_steps() {
+        let s = Setting {
+            path: "speech.cw.keying_wpm".into(),
+            section: "Morse code",
+            section_id: "morse",
+            label: "Test",
+            help: "",
+            kind: kind_of(
+                InfoKind::NumberOr(
+                    5.0,
+                    60.0,
+                    1.0,
+                    "words per minute",
+                    "same",
+                    "same as character speed",
+                ),
+                &serde_json::json!(12),
+            ),
+            default: serde_json::json!(12),
+            internal: false,
+            frontend: Frontend::Both,
+        };
+        let same = serde_json::json!("same");
+        assert_eq!(s.describe(&same), "same as character speed");
+        assert_eq!(s.describe(&serde_json::json!(12)), "12 words per minute");
+        assert!(s.is_first_step(&same));
+        // Typed: empty, the value or the name; a number in range.
+        for t in ["", "same", "Same as character speed"] {
+            assert_eq!(s.parse(t), Ok(same.clone()), "{t:?}");
+        }
+        assert_eq!(s.parse("14"), Ok(serde_json::json!(14)));
+        assert!(s.parse("4").is_err());
+        assert!(s.parse("fast").unwrap_err().contains("Leave it empty for"));
+        assert_eq!(s.edit_text(&same), "");
+        // Stepped: never wraps.
+        assert_eq!(s.stepped(&same, false), Some(same.clone()));
+        assert_eq!(s.stepped(&same, true), Some(serde_json::json!(5)));
+        assert_eq!(s.stepped(&serde_json::json!(5), false), Some(same.clone()));
+        assert_eq!(
+            s.stepped(&serde_json::json!(60), true),
+            Some(serde_json::json!(60))
+        );
+        let json = s.to_json();
+        assert_eq!(json["first"]["value"], same);
+        assert_eq!(json["kind"], "number");
     }
 
     #[test]

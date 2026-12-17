@@ -898,7 +898,9 @@ pub fn plan_import(
         let renamed = json_object_to_toml(&map, "").ok().and_then(|mut t| {
             let renamed = !crate::settings::rename_legacy_settings(&mut t).is_empty();
             let migrated = crate::settings::migrate_preview_follow(&mut t);
-            (renamed || migrated).then_some(t)
+            let memory = crate::settings::migrate_keyer_memory(&mut t);
+            let follows = crate::settings::migrate_keying_follows(&mut t);
+            (renamed || migrated || memory || follows).then_some(t)
         });
         incoming.settings = Some(match renamed {
             Some(t) => match toml_to_json(&toml::Value::Table(t)) {

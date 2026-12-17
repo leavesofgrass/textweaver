@@ -116,6 +116,9 @@ enum RowKey {
     Off,
     /// A MIDI input of the chooser, by its full identity.
     Input(String),
+    /// The keying speed, after a key was saved (beta 7, wave 4, B2): Left
+    /// and Right change it.
+    Speed,
 }
 
 /// A note heard from a MIDI input: the channel, the note, and the contact
@@ -729,6 +732,13 @@ impl App {
         rows.push((RowKey::Mouse, self.msg(mouse)));
         rows.push((RowKey::Automatic, self.msg("cw-setup-row-automatic")));
         rows.push((RowKey::List, self.msg("cw-setup-row-list")));
+        if s.saved_any {
+            let wpm = self.settings.speech.cw.keying_speed();
+            rows.push((
+                RowKey::Speed,
+                self.msg_args("cw-setup-row-speed", &args!["wpm" => wpm]),
+            ));
+        }
         rows.push((RowKey::Close, self.msg("cw-setup-row-close")));
         rows
     }
@@ -1159,6 +1169,9 @@ impl App {
             }));
             if e.saved_any {
                 parts.extend(e.saved.iter().cloned());
+                // The speed the key will key at (B2).
+                let wpm = self.settings.speech.cw.keying_speed();
+                parts.push(self.msg_args("cw-keying-speed", &args!["wpm" => wpm]));
             } else if restored {
                 parts.push(self.msg("cw-setup-nothing-changed"));
             }
@@ -2130,6 +2143,11 @@ impl App {
                 }
                 Some(vec![Effect::Redraw])
             }
+            ListKey::Left | ListKey::Right if self.setup_on_speed_row() => {
+                // The row says its new value; the list stays where it is.
+                let _ = self.cw_keying_speed_step(key == ListKey::Right);
+                Some(self.setup_stay(Instant::now()))
+            }
             ListKey::Delete | ListKey::Rename | ListKey::Left | ListKey::Right => {
                 Some(vec![Effect::Redraw])
             }
@@ -2144,6 +2162,16 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    /// The focus is on the keying speed's row.
+    fn setup_on_speed_row(&self) -> bool {
+        let selected = self.list_model.as_ref().map_or(0, |l| l.selected);
+        self.cw_setup
+            .run
+            .as_ref()
+            .and_then(|s| s.shown_keys.get(selected))
+            == Some(&RowKey::Speed)
     }
 
     /// A moving key, as the plain list moves.
@@ -2351,6 +2379,10 @@ impl App {
             RowKey::Close => {
                 self.setup_leave(Leave::Closed(SetupList::Find));
                 vec![Effect::Redraw]
+            }
+            RowKey::Speed => {
+                let msg = self.msg("cw-setup-speed-how");
+                self.setup_say_stay(&msg, now)
             }
             _ => self.setup_stay(now),
         }
