@@ -42,10 +42,18 @@ catalog-book-sample
 catalog-book-subscribe
 catalog-certificate-bad
 catalog-check-ask
+catalog-check-asks-each-time
+catalog-check-declined
 catalog-check-first
 catalog-check-needs-password
+catalog-check-now-done
+catalog-check-now-none
+catalog-check-now-skipped
+catalog-check-now-started
+catalog-check-skipped
 catalog-check-stopped
 catalog-check-unavailable
+catalog-check-unreachable
 catalog-comic-pages
 catalog-digest-unsupported
 catalog-download-cancel-ask
@@ -442,6 +450,8 @@ name-catalog-kind-other
 name-catalog-kind-pdf
 name-catalog-kind-xml
 name-catalog-more
+name-catalog-new-since
+name-catalog-new-since-title
 name-catalog-other-formats
 name-catalog-protection-adobe
 name-catalog-protection-lcp
@@ -453,6 +463,7 @@ name-catalog-row-borrow
 name-catalog-row-buy
 name-catalog-row-count
 name-catalog-row-downloaded
+name-catalog-row-new-books
 name-catalog-row-newer
 name-catalog-row-protected
 name-catalog-row-sample

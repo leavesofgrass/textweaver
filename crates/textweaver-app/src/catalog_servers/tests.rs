@@ -1250,6 +1250,8 @@ fn a_new_address_turns_off_what_was_set_for_the_old_one_and_says_so() {
         );
     });
     rig.app.catalog_write_print("moved-off", Endpoint::Catalog);
+    // The quiet check's yes, as the form keeps it (crate::catalog_check).
+    rig.app.catalog_check_saved("moved-off", true);
     rig.action(ActionId::CatalogEdit);
     rig.fill("Catalog address", &second.address("/opds"));
     rig.save();

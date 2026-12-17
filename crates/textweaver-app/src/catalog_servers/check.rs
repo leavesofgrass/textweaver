@@ -104,6 +104,9 @@ enum SaveAsk {
     TryHttp(Endpoint),
     /// Save without a working test? No opens the form again there.
     Untested(Endpoint),
+    /// The quiet check turned on: may textweaver contact the server by
+    /// itself (Part G)?
+    CheckNew,
 }
 
 /// What an address the form moved needs before the save goes on.
@@ -256,7 +259,28 @@ impl App {
             let q = self.catalog_same_login_ask_text(&id, &draft);
             return self.catalog_save_ask(SaveAsk::SameLogin, id, form, draft, &q);
         }
+        // Turning the quiet check on asks once, last: the answer goes
+        // straight on to the test (Part G). Only a yes given in this app
+        // for this address counts as asked.
+        let had_check = matches!(form.origin, Origin::Edit(_))
+            && form.base.check_new
+            && self.catalog_check_consented(&id);
+        if draft.server.check_new && !had_check && !draft.check_yes {
+            let q = self.catalog_check_ask_text(&draft);
+            return self.catalog_save_ask(SaveAsk::CheckNew, id, form, draft, &q);
+        }
         self.catalog_test(id, form, draft)
+    }
+
+    /// "Let textweaver contact Home shelf by itself? y or n", with the
+    /// hours between checks.
+    fn catalog_check_ask_text(&self, draft: &Draft) -> String {
+        let name = draft.server.name.as_str();
+        let hours = self.settings.catalogs.check_hours.max(1);
+        self.msg_args(
+            "catalog-check-ask",
+            &args!["server" => name, "hours" => hours],
+        )
     }
 
     /// True when "same sign-in" is on for a sync address on another host
@@ -830,6 +854,7 @@ impl App {
                 SaveAsk::Untested(_) => {
                     self.msg_args("catalog-save-untested", &args!["server" => name])
                 }
+                SaveAsk::CheckNew => self.catalog_check_ask_text(&draft),
             };
             return self.catalog_save_ask(kind, id, form, draft, &text);
         }
@@ -922,6 +947,18 @@ impl App {
                 } else {
                     self.catalog_form_reopen_at(form, end)
                 }
+            }
+            SaveAsk::CheckNew => {
+                draft.check_yes = yes;
+                if !yes {
+                    draft.server.check_new = false;
+                    let m = self.msg_args(
+                        "catalog-check-declined",
+                        &args!["server" => draft.server.name.as_str()],
+                    );
+                    self.tell(&m);
+                }
+                self.catalog_test(id, form, draft)
             }
         }
     }
@@ -1040,6 +1077,8 @@ impl App {
         // to them.
         self.catalog_write_print(&id, Endpoint::Catalog);
         self.catalog_write_print(&id, Endpoint::Sync);
+        // The quiet check's yes is kept with the address it was given for.
+        self.catalog_check_saved(&id, draft.check_yes);
         self.catalog_bump(&id);
         // Browsing drops the server open under what was there before.
         let _ = self.catalog_server_changed(&id);

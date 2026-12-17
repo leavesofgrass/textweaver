@@ -316,6 +316,9 @@ pub(crate) struct Draft {
     pub(crate) asked_keep: [bool; 2],
     /// "Send the catalog password to sync too?" answered.
     pub(crate) asked_same_login: bool,
+    /// Yes to the quiet check's question in this save
+    /// (crate::catalog_check).
+    pub(crate) check_yes: bool,
     /// The last test was refused the password, for the catalog and sync:
     /// "Save anyway" then saves the server without it.
     pub(crate) refused: [bool; 2],
@@ -961,6 +964,7 @@ impl App {
             forget_sync_password: false,
             asked_keep: [false; 2],
             asked_same_login: false,
+            check_yes: false,
             refused: [false; 2],
             turned_off,
             from_file: matches!(form.origin, Origin::File(_)),

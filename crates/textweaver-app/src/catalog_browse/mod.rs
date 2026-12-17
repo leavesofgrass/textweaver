@@ -70,7 +70,8 @@ use crate::list_model::ListKey;
 /// its mark: for a download (lane 4b).
 #[allow(unused_imports)]
 pub(crate) use fetch::address_of;
-use fetch::{Fetched, Target, Want};
+// The quiet check (crate::catalog_check) asks through the same request.
+pub(crate) use fetch::{Fetched, Target, Want, start as start_fetch};
 
 /// How long a request runs before "Loading" is said.
 const LOADING_AFTER: Duration = Duration::from_millis(500);
@@ -273,6 +274,8 @@ enum Row {
     Facet(usize, usize),
     Found(usize),
     Skipped,
+    /// "New since my last visit" (crate::catalog_check).
+    NewSince,
 }
 
 /// A book's actions (D6, Part F).
@@ -665,6 +668,17 @@ impl App {
                     return rows;
                 };
                 let filter = b.filter.to_lowercase();
+                // On a catalog's first page, the books the quiet check
+                // found new, first (Part G).
+                let first_page = b.current.as_ref().and_then(|id| b.servers.get(id));
+                if filter.is_empty()
+                    && first_page.is_some_and(|s| s.levels.len() == 1)
+                    && b.current
+                        .as_ref()
+                        .is_some_and(|id| self.catalog_found(id).is_some())
+                {
+                    rows.push(Row::NewSince);
+                }
                 if filter.is_empty() {
                     // Every level that can be searched, results included (R8).
                     if self.catalog_search_target().is_some() {
@@ -769,7 +783,7 @@ impl App {
     ) -> String {
         let b = &self.catalog_browse;
         match row {
-            Row::Server(id) => self.catalog_server_row(id),
+            Row::Server(id) => self.catalog_check_row(id, self.catalog_server_row(id)),
             Row::AddServer => self.msg("name-catalog-add"),
             Row::AddKnown => self.msg("name-catalog-add-known"),
             Row::SearchAll => self.msg("name-catalog-search-all"),
@@ -834,6 +848,7 @@ impl App {
                 )
             }
             Row::Skipped => facts.next().unwrap_or_default(),
+            Row::NewSince => self.catalog_new_since_row(b.current.as_deref().unwrap_or_default()),
         }
     }
 
@@ -1367,7 +1382,35 @@ impl App {
                 self.catalog_reshow_quiet()
             }
             Row::Fact | Row::Skipped => self.catalog_reshow_quiet(),
+            Row::NewSince => self.catalog_new_since_level(n),
         }
+    }
+
+    /// "New since my last visit": the books the quiet check found new on
+    /// this server, as a level of their own, from memory; nothing is asked
+    /// for. Reload asks for the level they were found in, whole.
+    fn catalog_new_since_level(&mut self, n: usize) -> Vec<Effect> {
+        let Some(id) = self.catalog_browse.current.clone() else {
+            return self.catalog_reshow_quiet();
+        };
+        let Some((link, entries)) = self.catalog_found(&id) else {
+            return self.catalog_reshow_quiet();
+        };
+        let title = self.msg("name-catalog-new-since-title");
+        let Some(s) = self.catalog_browse.servers.get_mut(&id) else {
+            return self.catalog_reshow_quiet();
+        };
+        if let Some(top) = s.levels.last_mut() {
+            top.focus = n;
+        }
+        let mut level = Level::unloaded(link.clone());
+        level.title = title;
+        level.entries = entries;
+        level.seen.insert(link);
+        level.pages = 1;
+        level.loaded = true;
+        s.levels.push(level);
+        self.catalog_show_level(0, None)
     }
 
     /// An entry chosen: a level is gone into; a book shows its actions,
@@ -1688,6 +1731,8 @@ impl App {
         }
         self.catalog_browse.current = Some(id.to_owned());
         self.catalog_browse.chosen = None;
+        // Opened: the servers list no longer counts its new books.
+        self.catalog_check_opened(id);
         let loaded = match self.catalog_begin(id) {
             Ok(loaded) => loaded,
             Err(m) => {

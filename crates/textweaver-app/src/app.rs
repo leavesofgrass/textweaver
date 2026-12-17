@@ -685,6 +685,9 @@ pub struct App {
     /// (crate::position_sync).
     #[cfg(feature = "catalogs")]
     pub(crate) position_sync: crate::position_sync::PositionSync,
+    /// The quiet check for new books (crate::catalog_check).
+    #[cfg(feature = "catalogs")]
+    pub(crate) catalog_check: crate::catalog_check::Checker,
     /// Relations between notes: the filter and the library's notes
     /// (crate::relations, B1-g1).
     pub(crate) relations: crate::relations::RelationsState,
@@ -864,6 +867,7 @@ impl App {
             catalog_browse: crate::catalog_browse::Browser::default(),
             #[cfg(feature = "catalogs")]
             position_sync: crate::position_sync::PositionSync::default(),
+            catalog_check: crate::catalog_check::Checker::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
         };
@@ -2084,6 +2088,7 @@ impl App {
         {
             effects.extend(self.catalog_tick(now));
             effects.extend(self.position_sync_tick(now));
+            effects.extend(self.catalog_check_tick(now));
         }
         effects.extend(self.spell_count_tick());
         effects.extend(self.restart_tick());

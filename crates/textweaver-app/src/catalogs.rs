@@ -81,6 +81,7 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-download-running-ask",
     "catalog-download-newer",
     "catalog-download-exists",
+    // The quiet check (lane 6a, crate::catalog_check).
     "catalog-check-ask",
     "catalog-check-first",
     "catalog-new-books",
@@ -88,6 +89,14 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-shelves-changed",
     "catalog-check-needs-password",
     "catalog-check-stopped",
+    "catalog-check-unreachable",
+    "catalog-check-skipped",
+    "catalog-check-declined",
+    "catalog-check-now-started",
+    "catalog-check-now-done",
+    "catalog-check-now-none",
+    "catalog-check-now-skipped",
+    "catalog-check-asks-each-time",
 ];
 
 /// The position sync commands, whose messages name position sync rather
@@ -150,6 +159,7 @@ pub(crate) fn register(app: &mut App) {
             let handler = crate::catalog_servers::handler(action)
                 .or_else(|| crate::catalog_browse::handler(action))
                 .or_else(|| crate::position_sync::handler(action))
+                .or_else(|| crate::catalog_check::handler(action))
                 .unwrap_or(stub);
             app.register_handler(action, handler);
         }
@@ -216,6 +226,7 @@ mod tests {
             if crate::catalog_servers::handler(action).is_some()
                 || crate::catalog_browse::COMMANDS.contains(&action)
                 || crate::position_sync::handler(action).is_some()
+                || crate::catalog_check::handler(action).is_some()
             {
                 continue;
             }

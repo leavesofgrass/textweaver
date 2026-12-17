@@ -192,6 +192,23 @@ pub(crate) struct ServersState {
     /// Passwords and secret addresses held until textweaver closes, by
     /// credential store account: "ask each time", or no store.
     session: BTreeMap<String, Password>,
+    /// Secrets the credential store gave at a press of the reader's in
+    /// this session (browsing, signing in, the form's test), by account:
+    /// the only ones the quiet check may use with no press where the store
+    /// may show a dialog of its own (crate::catalog_check). A lookup that
+    /// found nothing is not kept.
+    pressed: std::sync::Mutex<BTreeMap<String, Password>>,
+    /// Set while the quiet check runs with no press: where the store may
+    /// show a dialog, it is not read at all, only `pressed`; elsewhere it
+    /// is read, and what it gives is not kept as pressed.
+    no_press: std::sync::atomic::AtomicBool,
+    /// Set while every address is checked against its fingerprint (at
+    /// the start, after an import or a sync): what the store gives then is
+    /// not kept as read at a press.
+    sweeping: std::sync::atomic::AtomicBool,
+    /// Tests: whether the store may show a dialog (`None`: by system).
+    #[cfg(test)]
+    store_may_ask: Option<bool>,
     /// Who signed in, by server and address, in this session (R9).
     signed_in: BTreeMap<(String, Endpoint), String>,
     /// One gate per server, shared by its two clients.
@@ -251,7 +268,65 @@ impl App {
         if self.catalog_servers.stored_unused.contains(account) {
             return None;
         }
-        credentials::stored_catalog_secret(account)
+        self.catalog_store_secret(account)
+    }
+
+    /// The credential store's secret for `account`. At a press of the
+    /// reader's it is read now and kept for this session as read at a
+    /// press. With no press (the quiet check), where the store may show a
+    /// dialog of its own (macOS asks per item, a Linux keyring may be
+    /// locked again), it is not read: only a value read for this same
+    /// account at a press earlier in this session is given. On Windows the
+    /// store has no dialog, and is read.
+    fn catalog_store_secret(&self, account: &str) -> Option<Password> {
+        use std::sync::atomic::Ordering;
+        let s = &self.catalog_servers;
+        let no_press = s.no_press.load(Ordering::SeqCst);
+        if no_press && self.catalog_store_may_ask() {
+            return s.pressed.lock().ok()?.get(account).cloned();
+        }
+        let found = credentials::stored_catalog_secret(account);
+        if let Some(p) = &found
+            && !no_press
+            && !s.sweeping.load(Ordering::SeqCst)
+            && let Ok(mut pressed) = s.pressed.lock()
+        {
+            pressed.insert(account.to_owned(), p.clone());
+        }
+        found
+    }
+
+    /// True where reading the credential store may show a dialog of the
+    /// system's: everywhere but Windows, whose store has no dialog.
+    fn catalog_store_may_ask(&self) -> bool {
+        #[cfg(test)]
+        if let Some(ask) = self.catalog_servers.store_may_ask {
+            return ask;
+        }
+        !cfg!(windows)
+    }
+
+    /// Tests: whether the store may show a dialog.
+    #[cfg(test)]
+    pub(crate) fn catalog_set_store_may_ask(&mut self, ask: bool) {
+        self.catalog_servers.store_may_ask = Some(ask);
+    }
+
+    /// Runs `f` as the quiet check with no press of the reader's: no store
+    /// read that could show a dialog ([`App::catalog_store_secret`]).
+    pub(crate) fn catalog_without_press<T>(&mut self, f: impl FnOnce(&mut App) -> T) -> T {
+        use std::sync::atomic::Ordering;
+        let was = self.catalog_servers.no_press.swap(true, Ordering::SeqCst);
+        let out = f(self);
+        self.catalog_servers.no_press.store(was, Ordering::SeqCst);
+        out
+    }
+
+    /// Drops what was read at a press for `account`: its secret changed.
+    fn catalog_unpress(&self, account: &str) {
+        if let Ok(mut pressed) = self.catalog_servers.pressed.lock() {
+            pressed.remove(account);
+        }
     }
 
     /// Keeps `secret` for `account`: in the store when `remember` and a
@@ -259,6 +334,7 @@ impl App {
     /// the store; false for the session only, which is also where it goes
     /// when the store refuses it.
     fn catalog_keep_secret(&mut self, account: &str, secret: Password, remember: bool) -> bool {
+        self.catalog_unpress(account);
         self.catalog_servers.stored_unused.remove(account);
         self.catalog_servers.unproven.remove(account);
         if remember && credentials::has_store() {
@@ -280,6 +356,7 @@ impl App {
     /// one was there, `Err(())` when the store refused (logged by its
     /// reason, never the secret).
     fn catalog_drop_secret(&mut self, account: &str) -> Result<bool, ()> {
+        self.catalog_unpress(account);
         let session = self.catalog_servers.session.remove(account).is_some();
         self.catalog_servers.stored_unused.remove(account);
         self.catalog_servers.unproven.remove(account);
@@ -385,6 +462,13 @@ impl App {
     /// session's secrets for it are dropped; its saved password is held
     /// back until the reader answers ([`App::catalog_accept_address`]).
     pub(crate) fn catalog_check_origins(&mut self) {
+        use std::sync::atomic::Ordering;
+        let was = self.catalog_servers.sweeping.swap(true, Ordering::SeqCst);
+        self.catalog_check_origins_now();
+        self.catalog_servers.sweeping.store(was, Ordering::SeqCst);
+    }
+
+    fn catalog_check_origins_now(&mut self) {
         let ids: Vec<String> = self.settings.catalogs.servers.keys().cloned().collect();
         for id in ids {
             for end in [Endpoint::Catalog, Endpoint::Sync] {
@@ -438,6 +522,9 @@ impl App {
                 }
             }
         }
+        // A quiet check with no yes given in this app reads as off
+        // (crate::catalog_check).
+        self.catalog_check_consents();
     }
 
     /// True when server `id`'s sync fingerprint differs from the one its
@@ -719,6 +806,29 @@ impl App {
             .map(|p| Secret::new(p.reveal()))
     }
 
+    /// The password the quiet check may send for server `id`'s catalog
+    /// (Part G): only a remembered one, read from the store now. None
+    /// when "Remember the password" is off, when this session holds one
+    /// for it (asked each time, or typed and not yet proven), after Sign
+    /// out or a refusal, while the address no longer matches its
+    /// fingerprint, and when the store does not answer (fail closed).
+    pub(crate) fn catalog_remembered_password(&self, id: &str) -> Option<Secret> {
+        let server = self.catalog_server(id)?;
+        if !server.remember_password || !self.catalog_origin_ok(id, Endpoint::Catalog) {
+            return None;
+        }
+        let account = Endpoint::Catalog.password_account(id, server);
+        let s = &self.catalog_servers;
+        if s.session.contains_key(&account)
+            || s.stored_unused.contains(&account)
+            || s.unproven.contains(&account)
+        {
+            return None;
+        }
+        self.catalog_store_secret(&account)
+            .map(|p| Secret::new(p.reveal()))
+    }
+
     /// The server refused the password for server `id`'s `end`: one held
     /// for this session is dropped and never remembered; a remembered one
     /// is not used again in this session (it is not deleted without
@@ -733,10 +843,10 @@ impl App {
         let s = &mut self.catalog_servers;
         s.session.remove(&account);
         s.unproven.remove(&account);
-        if credentials::stored_catalog_secret(&account).is_some() {
-            s.stored_unused.insert(account);
+        if self.catalog_store_secret(&account).is_some() {
+            self.catalog_servers.stored_unused.insert(account);
         }
-        s.signed_in.remove(&(id.to_owned(), end));
+        self.catalog_servers.signed_in.remove(&(id.to_owned(), end));
         self.catalog_bump(id);
     }
 
@@ -924,6 +1034,8 @@ impl App {
         let _ = self.catalog_server_forgotten(id);
         // Position sync: its places waiting and the books' choices of it.
         self.position_sync_forget_server(id);
+        // The quiet check's record of what it saw (crate::catalog_check).
+        self.catalog_check_forget(id);
     }
 
     // ----- Asking for a password -------------------------------------------

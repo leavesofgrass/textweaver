@@ -272,6 +272,13 @@ pub fn hide_credential_account(account: &str, on: bool) {
     crate::credentials::hide_in_memory(account, on);
 }
 
+/// With [`memory_credentials`]: how often the store was read for
+/// `account` in this test program, found or not, so a test can show a
+/// path reads nothing.
+pub fn credential_reads(account: &str) -> usize {
+    crate::credentials::reads_in_memory(account)
+}
+
 /// One request a [`FakeGitHub`] answered: its path and query, and its
 /// headers with names in lower case.
 pub type Seen = (String, Vec<(String, String)>);
