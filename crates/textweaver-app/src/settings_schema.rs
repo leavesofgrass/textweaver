@@ -4426,7 +4426,12 @@ impl App {
             return vec![Effect::Redraw];
         };
         let now = self.setting_value(&s.path).unwrap_or(Value::Null);
-        let may_unset = matches!(s.kind, SettingKind::Text { optional: true });
+        // An empty entry clears an optional text, and chooses a number's
+        // named first step ("same as character speed").
+        let may_unset = matches!(
+            s.kind,
+            SettingKind::Text { optional: true } | SettingKind::Number { first: Some(_), .. }
+        );
         let shown = self.setting_edit_text(&s, &now);
         if text.trim() == shown.trim() || (text.trim().is_empty() && !may_unset) {
             let msg = self.msg("common-kept");
