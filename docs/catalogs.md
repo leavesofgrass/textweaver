@@ -69,7 +69,7 @@ A catalog on an encrypted address (https) may link to a book on an unencrypted o
 
 A server that uses a certificate of its own can be given a certificate file in More settings. The file's authority is then trusted for that server only, and the public authorities are no longer trusted for it. The host name is still checked.
 
-Move saved servers to another computer only with [export and import](#exporting-and-importing-servers). A settings file copied by hand carries the saved answers along with the addresses they were given for; the answers are never carried by an export, an import or a server file. The yes to the quiet check is not kept in the settings file at all, so a copied settings file cannot turn that check on.
+Move saved servers to another computer only with [export and import](#exporting-and-importing-servers). A settings file copied by hand carries the saved answers along with the addresses they were given for; the answers are never carried by an export, an import or a server file. The quiet check needs two things: its switch in the settings file, and your yes, which is kept in textweaver's state folder for that server and address. A settings file copied by hand cannot turn the check on without the yes. A settings file and a state folder copied together can carry both.
 
 ## Browsing
 

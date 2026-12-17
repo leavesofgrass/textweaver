@@ -22,7 +22,7 @@ Passwords, keys and secret addresses go only to the system's credential store, o
 
 ### Consent for each address
 
-Plain HTTP, and a server on a private address, are each asked about once for each address, for the catalog and for sync separately, and the answer is saved with the address it was given for. A link into the reader's own network is asked about when it is met. An export, an import or a server file never carries the answers. A settings file copied by hand does, so a copied file can carry them; the yes to the quiet check is kept apart in the state folder, so a copied settings file cannot grant that one.
+Plain HTTP, and a server on a private address, are each asked about once for each address, for the catalog and for sync separately, and the answer is saved with the address it was given for. A link into the reader's own network is asked about when it is met. An export, an import or a server file never carries the answers. A settings file copied by hand does, so a copied file can carry them; the yes to the quiet check is kept in the state folder and must match the switch and the catalog address, so a settings file copied alone cannot grant it; a settings file and a state folder copied together can (an open question for the owner).
 
 ### Nothing by itself, except one quiet check
 
