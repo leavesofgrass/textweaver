@@ -16,7 +16,7 @@
 //! `search`, `speak`, `voices`, `backends`, `eloquence`, `convert` (with
 //! `convert_layout` for the PDF and EPUB layout flags), `export-audio`,
 //! `library`, `vault`, `dictate`, `marks`, `notes`, `lint`, `migrate-star`, `cite`,
-//! `settings` (with `profile`), `define`, `stats`, `study`, `summarize`, `changes`, `serve`, `ocr`, `components`, `update`, and, with the `mqtt` feature, `broker`, `publish` (`tw publish`, with the older names `tw send` and `tw share` as hidden aliases, and `live_conn` for their connection options) and `join_qr`. Each module's docs name the ADR and crate it
+//! `settings` (with `profile`), `define`, `stats`, `study`, `summarize`, `changes`, `serve`, `ocr`, `components`, `update`, with the `catalogs` feature `catalog` and `position` (with `catalog_drive`, which drives the app for both), and, with the `mqtt` feature, `broker`, `publish` (`tw publish`, with the older names `tw send` and `tw share` as hidden aliases, and `live_conn` for their connection options) and `join_qr`. Each module's docs name the ADR and crate it
 //! wraps; the user guides are listed in `docs/README.md`.
 
 use std::ffi::{OsStr, OsString};
@@ -124,6 +124,12 @@ enum Cmd {
     Update(cmd::update::Args),
     /// CW (Morse code) tools: monitor what a key adapter sends (MIDI and keys), in words.
     Cw(cmd::cw::Args),
+    /// Book catalogs (OPDS): list, add and forget servers; browse, search, download, check for new books.
+    #[cfg(feature = "catalogs")]
+    Catalog(cmd::catalog::Args),
+    /// A book's reading position with its sync server: status, pull, or push.
+    #[cfg(feature = "catalogs")]
+    Position(cmd::position::Args),
     /// Run textweaver's own MQTT broker for live documents and net logs, or manage its accounts.
     #[cfg(feature = "mqtt")]
     Broker(cmd::broker::Args),
@@ -218,6 +224,10 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Ocr(a) => cmd::ocr::run(a),
         Cmd::Components(a) => cmd::components::run(a),
         Cmd::Cw(a) => cmd::cw::run(a),
+        #[cfg(feature = "catalogs")]
+        Cmd::Catalog(a) => cmd::catalog::run(a),
+        #[cfg(feature = "catalogs")]
+        Cmd::Position(a) => cmd::position::run(a),
         #[cfg(feature = "mqtt")]
         Cmd::Broker(a) => cmd::broker::run(a),
         #[cfg(feature = "mqtt")]
@@ -291,6 +301,10 @@ mod tests {
             "migrate-star",
             "serve",
             "update",
+            #[cfg(feature = "catalogs")]
+            "catalog",
+            #[cfg(feature = "catalogs")]
+            "position",
         ] {
             assert!(super::is_command(OsStr::new(c)), "{c}");
         }

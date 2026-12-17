@@ -3,6 +3,10 @@
 pub mod backends;
 #[cfg(feature = "mqtt")]
 pub mod broker;
+#[cfg(feature = "catalogs")]
+pub mod catalog;
+#[cfg(feature = "catalogs")]
+pub(crate) mod catalog_drive;
 pub mod changes;
 pub mod cite;
 pub mod components;
@@ -25,6 +29,8 @@ pub mod migrate;
 pub mod notes;
 pub mod ocr;
 pub mod open;
+#[cfg(feature = "catalogs")]
+pub mod position;
 pub mod profiles;
 #[cfg(feature = "mqtt")]
 pub mod publish;
