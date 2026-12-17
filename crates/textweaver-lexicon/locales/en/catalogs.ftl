@@ -271,6 +271,11 @@ catalog-new-books =
        *[other] { $count } new books
     } in { $server }.
 catalog-new-books-none = No new books in { $server }.
+catalog-newer-copies =
+    { $count ->
+        [one] 1 newer copy
+       *[other] { $count } newer copies
+    } in { $server }. Download from its row.
 catalog-shelves-changed =
     { $count ->
         [one] 1 shelf

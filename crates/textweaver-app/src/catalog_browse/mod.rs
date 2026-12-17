@@ -287,6 +287,8 @@ enum BookAction {
     Details,
     WebPage,
     DownloadSample,
+    /// A downloaded book whose entry is newer (Part F, quick win 8).
+    DownloadNewer,
 }
 
 /// Which list is shown.
@@ -718,6 +720,10 @@ impl App {
             }
             View::Actions => {
                 if let Some(c) = &b.chosen {
+                    // A newer copy in the catalog: its download comes first.
+                    if self.catalog_local(&c.server, &c.entry) == Local::NewerCopy {
+                        rows.push(Row::Action(BookAction::DownloadNewer));
+                    }
                     rows.extend(book_actions(&c.entry).into_iter().map(Row::Action));
                 }
             }
@@ -819,6 +825,7 @@ impl App {
                 BookAction::Details => "name-catalog-details",
                 BookAction::WebPage => "name-catalog-web-page",
                 BookAction::DownloadSample => "name-catalog-download-sample",
+                BookAction::DownloadNewer => "name-catalog-download-newer",
             }),
             Row::Format(i) => b
                 .chosen
@@ -1469,6 +1476,9 @@ impl App {
             BookAction::DownloadRead => self.catalog_download(&server, &entry, None, false, true),
             BookAction::DownloadLater => self.catalog_download(&server, &entry, None, false, false),
             BookAction::DownloadSample => self.catalog_download(&server, &entry, None, true, true),
+            // The downloads lane keeps the old file and saves the new one
+            // beside it; it opens when whole, as "Download and read" does.
+            BookAction::DownloadNewer => self.catalog_download(&server, &entry, None, false, true),
             BookAction::OtherFormats => {
                 self.catalog_browse.view = View::Formats;
                 self.catalog_present(0, None)
