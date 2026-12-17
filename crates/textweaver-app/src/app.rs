@@ -874,7 +874,9 @@ impl App {
             catalog_browse: crate::catalog_browse::Browser::default(),
             #[cfg(feature = "catalogs")]
             position_sync: crate::position_sync::PositionSync::default(),
+            #[cfg(feature = "catalogs")]
             catalog_check: crate::catalog_check::Checker::default(),
+            #[cfg(feature = "catalogs")]
             catalog_downloads: crate::catalog_download::Downloads::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
@@ -2445,6 +2447,7 @@ impl App {
             Some(ListKind::CatalogServers(l)) => return self.choose_catalog_servers(l, n),
             #[cfg(feature = "catalogs")]
             Some(ListKind::PositionSync(l)) => return self.choose_position_sync(&l, n),
+            #[cfg(feature = "catalogs")]
             Some(ListKind::CatalogDownloads) => return self.catalog_downloads_choose(n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
