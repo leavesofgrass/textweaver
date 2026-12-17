@@ -32,10 +32,13 @@
 //!   "Follow a link into your own network?" for a link's; neither answer
 //!   covers the other. A sign-in goes only where the client sends it.
 //!
-//! What browsing needs from the saved servers (secret addresses,
-//! passwords, the reader's answers) is the [`SavedServers`] trait; lane
-//! 3b's module implements it. Downloading is lane 4b's: its actions are
-//! here and say they are not built yet ([`App::catalog_download`]).
+//! The saved servers (crate::catalog_servers) are the one source of
+//! truth for a server's address, password and answers ([`servers`]): the
+//! servers list uses their rows, a password is asked for by them, and
+//! they tell browsing when a server is changed or forgotten
+//! ([`App::catalog_server_changed`], [`App::catalog_server_forgotten`]).
+//! Downloading is lane 4b's: its actions are here and say they are not
+//! built yet ([`App::catalog_download`]).
 
 mod details;
 mod fetch;
@@ -45,7 +48,6 @@ mod servers;
 mod tests;
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -57,12 +59,10 @@ use textweaver_catalog::{
 };
 use textweaver_keymap::ActionId;
 use textweaver_lexicon::args;
-use textweaver_store::CatalogServer;
 
 use crate::app::{App, ListKind};
-use crate::catalog_http::{
-    Address, Cancel, Client, Credentials, Failure, Gate, Reason, Secret, ServerConfig,
-};
+use crate::catalog_http::{Cancel, Client, Credentials, Failure, Reason};
+use crate::catalog_servers::{Answer, ConfigProblem, Endpoint};
 use crate::command::{Command, Confirm, Effect, PromptPurpose};
 use crate::list_model::ListKey;
 
@@ -71,7 +71,6 @@ use crate::list_model::ListKey;
 #[allow(unused_imports)]
 pub(crate) use fetch::address_of;
 use fetch::{Fetched, Target, Want};
-pub use servers::{Answer, SavedServers, SessionServers};
 
 /// How long a request runs before "Loading" is said.
 const LOADING_AFTER: Duration = Duration::from_millis(500);
@@ -118,6 +117,25 @@ pub(crate) fn is_own_prompt(purpose: PromptPurpose) -> bool {
     )
 }
 
+/// After the reader answered for a changed address: the server opens,
+/// or, should the address still not be accepted, the servers list says
+/// why.
+fn open_after_answer(app: &mut App, id: &str, _: Endpoint) -> Vec<Effect> {
+    if !app.catalog_address_accepted(id) {
+        let name = app.catalog_server_name(id);
+        let m = app.msg_args("catalog-address-changed", &args!["server" => name]);
+        app.error(&m);
+        return app.catalog_show_servers(false, Some(id));
+    }
+    app.catalog_open_server(id, false)
+}
+
+/// After the reader typed a password the saved servers asked for: the
+/// sign-in under way goes on with it.
+fn signed_in_after_answer(app: &mut App, id: &str, _: Endpoint) -> Vec<Effect> {
+    app.catalog_password_typed(id)
+}
+
 /// One saved server, open in this session.
 struct Server {
     client: Arc<Client>,
@@ -159,36 +177,6 @@ struct Opened {
     digest: bool,
     has_password: bool,
     epoch: u64,
-}
-
-impl Opened {
-    fn of(id: &str, entry: &CatalogServer, saved: &dyn SavedServers) -> Opened {
-        let address = saved.catalog_address(id, entry);
-        let where_ = match &address {
-            Some(a) if entry.address_is_secret => match Address::parse_secret(a) {
-                Ok(addr) => {
-                    let scheme = if addr.is_https() { "https" } else { "http" };
-                    format!("{scheme}://{}:{}", addr.host(), addr.port())
-                }
-                Err(_) => String::new(),
-            },
-            Some(a) => a.expose().trim().to_owned(),
-            None => String::new(),
-        };
-        Opened {
-            catalog: entry.catalog.clone(),
-            secret: entry.address_is_secret,
-            user: entry.username.clone(),
-            ca_file: entry.ca_file.clone(),
-            gap_ms: entry.gap_ms,
-            mark: place::mark(&where_, &entry.username),
-            home: saved.home(id, entry),
-            plain_http: saved.plain_http_allowed(id, entry),
-            digest: saved.digest_used(id, entry),
-            has_password: saved.password(id, entry).is_some(),
-            epoch: saved.epoch(id, entry),
-        }
-    }
 }
 
 /// One level of a catalog: its pages loaded so far.
@@ -406,12 +394,7 @@ impl Question {
 
 /// The browser's state, in [`App`].
 pub(crate) struct Browser {
-    /// What browsing needs from the saved servers.
-    saved: Box<dyn SavedServers>,
     servers: BTreeMap<String, Server>,
-    /// One gate per server id, shared by its catalog and position sync
-    /// clients.
-    gates: BTreeMap<String, Arc<Gate>>,
     current: Option<String>,
     view: View,
     rows: Vec<Row>,
@@ -419,10 +402,12 @@ pub(crate) struct Browser {
     job: Option<Job>,
     pub(crate) question: Option<Question>,
     password_for: Option<Retry>,
-    /// The password the reader typed, held only in the sign-in under way
-    /// until the server accepts it: then, and only then, it goes to
-    /// [`SavedServers::hold_password`]. A refusal, a No or Escape drops it.
-    typed: Option<(String, Secret)>,
+    /// The server whose password the reader typed for the sign-in under
+    /// way, not yet accepted by it. The saved servers hold the password
+    /// itself, and remember it only once the server accepts it
+    /// ([`App::catalog_learned`]); a refusal, a No or Escape drops it
+    /// ([`App::catalog_password_refused`]).
+    typed: Option<String>,
     chosen: Option<Chosen>,
     search_all: Option<SearchAll>,
     /// A password was just typed: the next page says "Signed in as".
@@ -440,9 +425,7 @@ type TestHosts = (Vec<(String, std::net::SocketAddr)>, Vec<String>);
 impl Default for Browser {
     fn default() -> Browser {
         Browser {
-            saved: Box::new(SessionServers::default()),
             servers: BTreeMap::new(),
-            gates: BTreeMap::new(),
             current: None,
             view: View::Servers { switch: false },
             rows: Vec::new(),
@@ -526,21 +509,6 @@ impl Browser {
 }
 
 impl App {
-    /// Sets what browsing needs from the saved servers: lane 3b's module,
-    /// in place of the session-only stand-in.
-    #[allow(dead_code)]
-    pub(crate) fn set_saved_servers(&mut self, saved: Box<dyn SavedServers>) {
-        self.catalog_browse.saved = saved;
-    }
-
-    /// The gate of server `id`, shared by its catalog client and its
-    /// position sync client, so both keep one request at a time and the
-    /// server's gap between two.
-    #[allow(dead_code)]
-    pub(crate) fn catalog_gate(&mut self, id: &str) -> Arc<Gate> {
-        Arc::clone(self.catalog_browse.gates.entry(id.to_owned()).or_default())
-    }
-
     /// Server `id`'s catalog client and secret prefix, opening it if
     /// needed: for a download (lane 4b) to build a book's address with
     /// [`address_of`]. `Err` is the message saying why not.
@@ -779,16 +747,6 @@ impl App {
         }
     }
 
-    /// A server's name as the reader calls it.
-    fn catalog_server_name(&self, id: &str) -> String {
-        self.settings
-            .catalogs
-            .servers
-            .get(id)
-            .map_or(id, |e| e.display_name(id))
-            .to_owned()
-    }
-
     /// The host name of an open server, to show in place of its address.
     fn catalog_host(&self, id: &str) -> String {
         self.catalog_browse
@@ -796,32 +754,6 @@ impl App {
             .get(id)
             .map(|s| s.client.server().host())
             .unwrap_or_default()
-    }
-
-    /// The servers list's row of server `id` (D1).
-    fn catalog_server_row(&self, id: &str) -> String {
-        let name = self.catalog_server_name(id);
-        let mut row = format!("{name}.");
-        let entry = self.settings.catalogs.servers.get(id);
-        let signed_in = self
-            .catalog_browse
-            .servers
-            .get(id)
-            .is_some_and(|s| s.client.signed_in());
-        if let Some(e) = entry {
-            if signed_in && !e.username.is_empty() {
-                row.push(' ');
-                row.push_str(
-                    &self.msg_args("catalog-signed-in", &args!["user" => e.username.as_str()]),
-                );
-            }
-            if !e.has_catalog() && e.has_sync() {
-                row.push(' ');
-                row.push_str(&self.msg("name-catalog-sync-only"));
-                row.push('.');
-            }
-        }
-        row
     }
 
     /// The text of `row`.
@@ -1514,13 +1446,6 @@ impl App {
 
     // ---- Servers ----
 
-    /// What server `id` would be opened with now, read again from its
-    /// entry and the saved servers.
-    fn catalog_opened_now(&self, id: &str) -> Option<Opened> {
-        let entry = self.settings.catalogs.servers.get(id)?;
-        Some(Opened::of(id, entry, self.catalog_browse.saved.as_ref()))
-    }
-
     /// Server `id` is open and still matches its entry and what the saved
     /// servers answer.
     fn catalog_fresh(&self, id: &str) -> bool {
@@ -1558,7 +1483,7 @@ impl App {
             s.client.sign_out();
         }
         let b = &mut self.catalog_browse;
-        if b.typed.as_ref().is_some_and(|(t, _)| t == id) {
+        if b.typed.as_deref() == Some(id) {
             b.typed = None;
         }
         if b.password_for.as_ref().is_some_and(|r| r.server == id) {
@@ -1572,15 +1497,14 @@ impl App {
         }
     }
 
-    /// Server `id` changed outside browsing (lane 3b calls this after an
-    /// edit, an answer taken back, Sign out or Forget a saved password):
+    /// Server `id` changed outside browsing (the saved servers call this
+    /// after a save of its form, Sign out or Forget a saved password):
     /// the open server is dropped with its client, pages and sign-in, and
     /// opened afresh at its next use. The saved place stays, and is used
     /// again only if the address and user name are the same.
     ///
     /// When the server's levels were on screen, the servers list is shown
     /// in their place.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn catalog_server_changed(&mut self, id: &str) -> Vec<Effect> {
         self.catalog_drop_server(id);
         let shown = self.catalog_browse.current.as_deref() == Some(id)
@@ -1598,7 +1522,6 @@ impl App {
     /// its saved place is removed.
     ///
     /// [`catalog_server_changed`]: Self::catalog_server_changed
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn catalog_server_forgotten(&mut self, id: &str) -> Vec<Effect> {
         if let Some(paths) = &self.paths {
             place::forget(&paths.state_dir(), id);
@@ -1611,7 +1534,7 @@ impl App {
     /// not is dropped and opened afresh. `Err` is the message saying why
     /// it cannot be.
     fn catalog_server_open(&mut self, id: &str) -> Result<(), String> {
-        let Some(entry) = self.settings.catalogs.servers.get(id).cloned() else {
+        let Some(entry) = self.catalog_server(id).cloned() else {
             return Err(self.msg_args("catalog-no-address", &args!["server" => id]));
         };
         if self.catalog_browse.servers.contains_key(id) {
@@ -1624,44 +1547,32 @@ impl App {
         }
         let name = entry.display_name(id).to_owned();
         let no_address = || self.msg_args("catalog-no-address", &args!["server" => name.as_str()]);
-        let Some(text) = self.catalog_browse.saved.catalog_address(id, &entry) else {
-            return Err(no_address());
+        // Everything the client is built with comes from the saved
+        // servers: the address (a secret one from the credential store),
+        // its key's place, the answers, Digest, the password held.
+        let config = match self.catalog_server_config(id, Endpoint::Catalog) {
+            Ok(c) => c,
+            Err(ConfigProblem::AddressChanged) => {
+                return Err(
+                    self.msg_args("catalog-address-changed", &args!["server" => name.as_str()])
+                );
+            }
+            Err(_) => return Err(no_address()),
         };
-        let address = if entry.address_is_secret {
-            Address::parse_secret(&text)
-        } else {
-            Address::parse(text.expose())
-        };
-        let Ok(address) = address else {
-            return Err(no_address());
-        };
-        let prefix = if entry.address_is_secret {
-            SecretPrefix::new(text.expose())
+        let text = config.address.expose();
+        let prefix = if config.address.is_secret() {
+            SecretPrefix::new(&text)
         } else {
             None
         };
-        let can_save = !entry.address_is_secret || prefix.is_some();
-        let root = Context::new(&address.expose(), prefix.as_ref())
+        let can_save = !config.address.is_secret() || prefix.is_some();
+        let root = Context::new(&text, prefix.as_ref())
             .ok()
             .and_then(|c| c.page_link());
         let Some(root) = root else {
             return Err(no_address());
         };
-        let opened_as = Opened::of(id, &entry, self.catalog_browse.saved.as_ref());
-        let saved = &self.catalog_browse.saved;
-        let mut config = ServerConfig::new(id, address);
-        config.home |= opened_as.home;
-        config.key = saved.key(id, &entry);
-        config.plain_http_allowed = opened_as.plain_http;
-        config.digest_used = opened_as.digest;
-        config.ca_file =
-            (!entry.ca_file.trim().is_empty()).then(|| PathBuf::from(entry.ca_file.trim()));
-        config.gap = Duration::from_millis(u64::from(entry.gap_ms));
-        if !entry.username.is_empty()
-            && let Some(p) = saved.password(id, &entry)
-        {
-            config.credentials = Credentials::new(entry.username.clone(), p);
-        }
+        let opened_as = Opened::of(&entry, &config, self.catalog_server_epoch(id));
         let gate = self.catalog_gate(id);
         let client = match Client::with_gate(config, gate) {
             Ok(c) => c,
@@ -1734,12 +1645,21 @@ impl App {
     /// Enter on a server: its place kept in memory, else its saved place,
     /// else its first page.
     fn catalog_open_server(&mut self, id: &str, switch: bool) -> Vec<Effect> {
-        let entry = self.settings.catalogs.servers.get(id).cloned();
+        let entry = self.catalog_server(id).cloned();
         if entry.as_ref().is_some_and(|e| !e.has_catalog()) {
             let name = self.catalog_server_name(id);
             let m = self.msg_args("catalog-no-address", &args!["server" => name]);
             self.tell(&m);
             return self.catalog_reshow_quiet();
+        }
+        // An address that is no longer the one its answers and password
+        // were given for: the saved servers ask the reader first, and the
+        // server opens only after the answer.
+        if entry.is_some() && !self.catalog_address_accepted(id) {
+            self.catalog_drop_server(id);
+            self.list = None;
+            self.list_model = None;
+            return self.catalog_accept_address(id, Endpoint::Catalog, Some(open_after_answer));
         }
         // Opened again by the reader: a sign-in stopped after three
         // refusals may be tried again.
@@ -1815,9 +1735,13 @@ impl App {
                 }
                 return;
             }
-            let name = self.catalog_server_name(id);
-            let m = self.msg_args("catalog-server-changed", &args!["server" => name]);
-            self.note(&m);
+            // A changed address waits for the reader's answer, asked when
+            // the server is opened from Catalogs (catalog_open_server).
+            if self.catalog_address_accepted(id) {
+                let name = self.catalog_server_name(id);
+                let m = self.msg_args("catalog-server-changed", &args!["server" => name]);
+                self.note(&m);
+            }
             if self.catalog_browse.current.as_deref() == Some(id) {
                 self.catalog_browse.view = View::Level;
             }
@@ -1922,7 +1846,6 @@ impl App {
             Fetched::Page(p) => p,
             other => return self.catalog_request_failed(retry, other),
         };
-        self.catalog_note_digest(&id);
         self.catalog_proven(&id);
         match retry.what {
             JobWhat::SearchAllRoot => return self.catalog_search_all_root(&id, *page),
@@ -2019,58 +1942,47 @@ impl App {
         self.catalog_show_level(focus, extra)
     }
 
-    /// The client learned the server signs in with Digest: kept, so a
-    /// later request for Basic over plain HTTP is refused (B3).
-    fn catalog_note_digest(&mut self, id: &str) {
-        let Some(s) = self.catalog_browse.servers.get(id) else {
-            return;
-        };
-        let Some(entry) = self.settings.catalogs.servers.get(id) else {
-            return;
-        };
-        let saved = &mut self.catalog_browse.saved;
-        if s.client.digest_used() && !saved.digest_used(id, entry) {
-            saved.answered(id, entry, Answer::DigestUsed);
-            self.catalog_refresh_opened(id);
-        }
-    }
-
-    /// A page came: when the server took a password the reader typed, it
-    /// is proven, and only now goes to the saved servers to be held (and
-    /// remembered as the entry says). The refusals count again from none.
+    /// A page came: what the client learned goes to the saved servers
+    /// ([`App::catalog_learned`]): Digest used, kept so a later request
+    /// for Basic over plain HTTP is refused (B3), and a sign-in that
+    /// worked, which a row may now name, and only now is a password the
+    /// reader typed remembered, when the server's settings say to. The
+    /// refusals count again from none.
     fn catalog_proven(&mut self, id: &str) {
-        let Some(s) = self.catalog_browse.servers.get_mut(id) else {
+        let Some(client) = self
+            .catalog_browse
+            .servers
+            .get(id)
+            .map(|s| Arc::clone(&s.client))
+        else {
             return;
         };
-        if !s.client.signed_in() {
-            return;
+        self.catalog_learned(id, Endpoint::Catalog, &client);
+        if client.signed_in() {
+            if let Some(s) = self.catalog_browse.servers.get_mut(id) {
+                s.refusals = 0;
+            }
+            if self.catalog_browse.typed.as_deref() == Some(id) {
+                self.catalog_browse.typed = None;
+            }
         }
-        s.refusals = 0;
-        let typed = self.catalog_browse.typed.take_if(|(t, _)| t.as_str() == id);
-        if let Some((_, password)) = typed
-            && let Some(entry) = self.settings.catalogs.servers.get(id)
-        {
-            self.catalog_browse.saved.hold_password(id, entry, password);
-            self.catalog_refresh_opened(id);
-        }
+        // The client holds what was learned already.
+        self.catalog_refresh_opened(id);
     }
 
-    /// The server refused the password: a typed one is dropped and never
-    /// reaches the saved servers; a held one is given back to them as
-    /// refused. The reader is asked again, up to three refusals in a row,
-    /// then the sign-in stops (B2). Search all never asks: the server is
-    /// listed as skipped.
+    /// The server refused the password, typed or held: the saved servers
+    /// drop it ([`App::catalog_password_refused`]): one held for this
+    /// session goes and is never remembered; a remembered one is not used
+    /// again in this session. The reader is asked again, up to three
+    /// refusals in a row, then the sign-in stops (B2). Search all never
+    /// asks: the server is listed as skipped.
     fn catalog_refused(&mut self, retry: Retry) -> Vec<Effect> {
         let id = retry.server.clone();
         let name = self.catalog_server_name(&id);
-        let typed = self
-            .catalog_browse
-            .typed
-            .take_if(|(t, _)| *t == id)
-            .is_some();
-        if !typed && let Some(e) = self.settings.catalogs.servers.get(&id) {
-            self.catalog_browse.saved.refused(&id, e);
+        if self.catalog_browse.typed.as_deref() == Some(id.as_str()) {
+            self.catalog_browse.typed = None;
         }
+        self.catalog_password_refused(&id, Endpoint::Catalog);
         let mut refusals = 0;
         if let Some(s) = self.catalog_browse.servers.get_mut(&id) {
             s.client.set_credentials(None);
@@ -2089,10 +2001,57 @@ impl App {
             return self.catalog_failed_with(retry, m);
         }
         self.error(&m);
+        self.catalog_ask_for_password(retry)
+    }
+
+    /// Asks the reader for server `id`'s password through the saved
+    /// servers ([`App::catalog_ask_password`]), which hold it as the
+    /// server's "Remember" says; the sign-in goes on once it is typed
+    /// ([`App::catalog_password_typed`]).
+    fn catalog_ask_for_password(&mut self, retry: Retry) -> Vec<Effect> {
+        let id = retry.server.clone();
         self.catalog_browse.password_for = Some(retry);
         self.list = None;
         self.list_model = None;
-        self.prompt(PromptPurpose::CatalogPassword)
+        self.catalog_ask_password(&id, Endpoint::Catalog, Some(signed_in_after_answer))
+    }
+
+    /// The reader typed server `id`'s password, now held by the saved
+    /// servers: the sign-in under way goes on with it. It is remembered
+    /// only once the server accepts it ([`App::catalog_proven`]).
+    fn catalog_password_typed(&mut self, id: &str) -> Vec<Effect> {
+        let Some(retry) = self.catalog_browse.password_for.take_if(|r| r.server == id) else {
+            return self.catalog_reshow_quiet();
+        };
+        let user = self.catalog_user(id, Endpoint::Catalog);
+        let cred = self
+            .catalog_password(id, Endpoint::Catalog)
+            .and_then(|p| Credentials::new(user, p));
+        if cred.is_none() {
+            return self.catalog_reshow_quiet();
+        }
+        self.catalog_browse.typed = Some(id.to_owned());
+        if let Some(s) = self.catalog_browse.servers.get_mut(id) {
+            s.password_tried = true;
+            s.client.set_credentials(cred);
+        }
+        // The client holds the password the saved servers hold now.
+        self.catalog_refresh_opened(id);
+        self.catalog_browse.just_signed_in = true;
+        self.catalog_start(id, retry.what, retry.want);
+        self.catalog_reshow_quiet()
+    }
+
+    /// The answer to the password prompt, which the saved servers keep:
+    /// an empty one sends nothing, and the list comes back.
+    pub(crate) fn answer_catalog_password_prompt(&mut self, text: &str) -> Vec<Effect> {
+        let effects = self.answer_catalog_password(text);
+        // The sign-in went on (catalog_password_typed took the retry), or
+        // nothing was typed and the list is shown again.
+        if self.catalog_browse.password_for.take().is_some() {
+            return self.catalog_reshow_quiet();
+        }
+        effects
     }
 
     /// A request that did not bring a page: a question, a password, or
@@ -2314,7 +2273,7 @@ impl App {
                     }
                     Question::PlainHttp(r, _) => {
                         self.catalog_with_client(&r.server, |c| c.allow_plain_http());
-                        self.catalog_answered(&r.server, Answer::PlainHttpCatalog);
+                        self.catalog_answered(&r.server, Answer::PlainHttp);
                         r
                     }
                     Question::PlainLink(r, _) => {
@@ -2334,25 +2293,26 @@ impl App {
         }
     }
 
+    /// The reader's yes, saved for the catalog address as it is now
+    /// ([`App::catalog_save_answer`]); the client holds it already.
     fn catalog_answered(&mut self, id: &str, answer: Answer) {
-        if let Some(e) = self.settings.catalogs.servers.get(id) {
-            self.catalog_browse.saved.answered(id, e, answer);
-        }
+        self.catalog_save_answer(id, Endpoint::Catalog, answer);
         self.catalog_refresh_opened(id);
     }
 
-    /// Drops a password typed for server `id` and not yet proven: from
-    /// the flow and from the client. It never reaches the saved servers.
+    /// Drops a password typed for server `id` and not yet accepted by
+    /// it: the saved servers drop it as they do a refused one, so it is
+    /// never remembered, and the client sends it no more.
     fn catalog_drop_typed(&mut self, id: &str) {
-        if self
-            .catalog_browse
-            .typed
-            .take_if(|(t, _)| t.as_str() == id)
-            .is_some()
-            && let Some(s) = self.catalog_browse.servers.get(id)
-        {
+        if self.catalog_browse.typed.as_deref() != Some(id) {
+            return;
+        }
+        self.catalog_browse.typed = None;
+        self.catalog_password_refused(id, Endpoint::Catalog);
+        if let Some(s) = self.catalog_browse.servers.get(id) {
             s.client.set_credentials(None);
         }
+        self.catalog_refresh_opened(id);
     }
 
     /// The server asks for a sign-in: the password held, once; else the
@@ -2360,80 +2320,45 @@ impl App {
     fn catalog_sign_in(&mut self, retry: Retry) -> Vec<Effect> {
         let id = retry.server.clone();
         let name = self.catalog_server_name(&id);
-        let Some(entry) = self.settings.catalogs.servers.get(&id).cloned() else {
+        if self.catalog_server(&id).is_none() {
             return self.catalog_reshow_quiet();
-        };
-        if entry.username.is_empty() {
+        }
+        let user = self.catalog_user(&id, Endpoint::Catalog);
+        if user.is_empty() {
             let m = self.msg_args("catalog-user-missing", &args!["server" => name]);
             self.error(&m);
             return self.catalog_reshow_quiet();
         }
-        let held = self.catalog_browse.saved.password(&id, &entry);
+        let held = self.catalog_password(&id, Endpoint::Catalog);
         if let Some(s) = self.catalog_browse.servers.get_mut(&id)
             && !s.password_tried
             && let Some(p) = held
-            && let Some(cred) = Credentials::new(entry.username.clone(), p)
+            && let Some(cred) = Credentials::new(user, p)
         {
             s.password_tried = true;
             s.client.set_credentials(Some(cred));
             self.catalog_start(&id, retry.what, retry.want);
             return self.catalog_reshow_quiet();
         }
-        self.catalog_browse.password_for = Some(retry);
-        self.list = None;
-        self.list_model = None;
-        self.prompt(PromptPurpose::CatalogPassword)
+        self.catalog_ask_for_password(retry)
     }
 
     // ---- Prompts ----
 
-    /// The label of a prompt of this module, naming its server.
+    /// The label of the search prompt, naming its catalog. The password
+    /// prompt is the saved servers' ([`App::catalog_ask_password`]).
     pub(crate) fn catalog_prompt_label(&self, purpose: PromptPurpose) -> Option<String> {
-        let id = match purpose {
-            PromptPurpose::CatalogSearch => self.catalog_browse.current.clone()?,
-            PromptPurpose::CatalogPassword => {
-                self.catalog_browse.password_for.as_ref()?.server.clone()
-            }
-            _ => return None,
-        };
+        if purpose != PromptPurpose::CatalogSearch {
+            return None;
+        }
+        let id = self.catalog_browse.current.clone()?;
         let name = self.catalog_server_name(&id);
-        let label = if purpose == PromptPurpose::CatalogSearch {
-            "prompt-catalog-search"
-        } else {
-            "prompt-catalog-password"
-        };
-        Some(self.msg_args(label, &args!["server" => name]))
+        Some(self.msg_args("prompt-catalog-search", &args!["server" => name]))
     }
 
-    /// An answer to a prompt of this module.
+    /// An answer to a search prompt of this module.
     pub(crate) fn answer_catalog(&mut self, purpose: PromptPurpose, text: String) -> Vec<Effect> {
         match purpose {
-            PromptPurpose::CatalogPassword => {
-                let Some(retry) = self.catalog_browse.password_for.take() else {
-                    return vec![Effect::Redraw];
-                };
-                let password = Secret::new(text);
-                if password.is_empty() {
-                    let m = self.msg("catalog-password-empty");
-                    self.tell(&m);
-                    return self.catalog_reshow_quiet();
-                }
-                let id = retry.server.clone();
-                let Some(entry) = self.settings.catalogs.servers.get(&id).cloned() else {
-                    return self.catalog_reshow_quiet();
-                };
-                let cred = Credentials::new(entry.username.clone(), password.clone());
-                // Held in this sign-in only; the saved servers get it once
-                // the server accepts it (catalog_proven).
-                self.catalog_browse.typed = Some((id.clone(), password));
-                if let Some(s) = self.catalog_browse.servers.get_mut(&id) {
-                    s.password_tried = true;
-                    s.client.set_credentials(cred);
-                }
-                self.catalog_browse.just_signed_in = true;
-                self.catalog_start(&id, retry.what, retry.want);
-                self.catalog_reshow_quiet()
-            }
             PromptPurpose::CatalogSearch => {
                 let words = text.trim().to_owned();
                 let (Some(id), Some(target)) = (
@@ -2466,6 +2391,9 @@ impl App {
     /// Escape in a prompt of this module: back to the list, if one was
     /// shown.
     pub(crate) fn catalog_prompt_cancelled(&mut self) -> Vec<Effect> {
+        // Escape at the password: nothing is kept and the sign-in waiting
+        // on it does not go on.
+        self.catalog_password_cancelled();
         if let Some(r) = self.catalog_browse.password_for.take() {
             self.catalog_drop_typed(&r.server);
         }
@@ -2597,13 +2525,13 @@ impl App {
     /// with its reason.
     fn catalog_search_all_failed(&mut self, retry: Retry, failure: Failure) -> Vec<Effect> {
         let id = retry.server.clone();
+        let user = self.catalog_user(&id, Endpoint::Catalog);
         if matches!(failure, Failure::SignInNeeded(_))
-            && let Some(entry) = self.settings.catalogs.servers.get(&id).cloned()
-            && !entry.username.is_empty()
-            && let Some(p) = self.catalog_browse.saved.password(&id, &entry)
+            && !user.is_empty()
+            && let Some(p) = self.catalog_password(&id, Endpoint::Catalog)
             && let Some(s) = self.catalog_browse.servers.get_mut(&id)
             && !s.password_tried
-            && let Some(cred) = Credentials::new(entry.username.clone(), p)
+            && let Some(cred) = Credentials::new(user, p)
         {
             s.password_tried = true;
             s.client.set_credentials(Some(cred));

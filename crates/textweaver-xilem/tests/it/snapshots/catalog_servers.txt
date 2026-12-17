@@ -4,8 +4,8 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
 - Dialog "Catalogs" [modal]
   - GenericContainer
     - Label [hidden]
-    - ListBox "Catalogs" [focused, active item "Home shelf."]
-      - ListBoxOption "Home shelf." [selected]
+    - ListBox "Catalogs" [focused, active item "Home shelf, 192.0.2.10"]
+      - ListBoxOption "Home shelf, 192.0.2.10" [selected]
       - ListBoxOption "Reading sync. Position sync only."
       - ListBoxOption "Add a server"
       - ListBoxOption "Add a known catalog"

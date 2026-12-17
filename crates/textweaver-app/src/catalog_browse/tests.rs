@@ -1,20 +1,25 @@
 //! Browsing against a stand-in catalog in this process, on the loopback
 //! address, on a port the system picks. Nothing here reaches any network
 //! or the system's password store: the servers live in the settings of a
-//! test app, and the passwords in [`SessionServers`].
+//! test app, kept by the saved servers (crate::catalog_servers), and
+//! every secret goes to the in-memory credential store. That store is
+//! shared by the tests of this process, so each test that signs in uses
+//! a server id of its own.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use textweaver_components::credentials;
 use textweaver_keymap::ActionId;
+use textweaver_store::catalog_settings::credential_accounts;
 use textweaver_store::{CatalogServer, Paths};
 
-use super::servers::{SavedServers, TestServers};
 use crate::app::{App, AppConfig, ListKind};
+use crate::catalog_servers::Endpoint;
 use crate::command::{Command, Confirm, PromptPurpose};
-use crate::list_model::ListKey;
+use crate::list_model::{ListKey, PromptKey};
 
 /// What the stand-in answers for one path: status, headers, body, and a
 /// wait before answering.
@@ -221,15 +226,30 @@ fn server(name: &str, catalog: &str) -> CatalogServer {
     }
 }
 
+/// A test app holding `servers`, each bound to its address as a save of
+/// its form binds it, so what its entry holds was given for that address.
 fn app_with(servers: &[(&str, CatalogServer)]) -> App {
+    textweaver_components::fake::memory_credentials();
     let mut app = App::new(AppConfig::for_tests());
     for (id, s) in servers {
         app.settings
             .catalogs
             .servers
             .insert((*id).to_owned(), s.clone());
+        app.catalog_bind_addresses(id);
     }
     app
+}
+
+/// The password the credential store keeps for server `id`, if any.
+fn remembered(id: &str) -> Option<String> {
+    credentials::stored_catalog_secret(&credential_accounts(id)[0]).map(|p| p.reveal().to_owned())
+}
+
+/// The password the saved servers would send to server `id` now.
+fn held(app: &App, id: &str) -> Option<String> {
+    app.catalog_password(id, Endpoint::Catalog)
+        .map(|p| p.expose().to_owned())
 }
 
 fn key(app: &mut App, k: ListKey) {
@@ -292,7 +312,7 @@ fn the_servers_list_asks_nothing_of_any_server() {
     assert_eq!(
         items(&app),
         [
-            "Example Library.",
+            "Example Library, 127.0.0.1",
             "Add a server",
             "Add a known catalog",
             "Search all catalogs"
@@ -570,7 +590,7 @@ fn a_sign_in_asks_about_plain_http_then_the_password_and_says_signed_in() {
     });
     let mut lib = server("Members Shelf", &s.url("/opds"));
     lib.username = "ada".into();
-    let mut app = app_with(&[("m", lib)]);
+    let mut app = app_with(&[("browse-plain-sign-in", lib)]);
     app.dispatch(Command::Action(ActionId::Catalogs));
     enter_on(&mut app, "Members Shelf");
     assert_eq!(app.prompt_purpose, PromptPurpose::CatalogPassword);
@@ -605,7 +625,10 @@ fn a_sign_in_asks_about_plain_http_then_the_password_and_says_signed_in() {
     );
     // The servers list now says so.
     app.dispatch(Command::Action(ActionId::Catalogs));
-    assert_eq!(items(&app)[0], "Members Shelf. Signed in as ada.");
+    assert_eq!(
+        items(&app)[0],
+        "Members Shelf, 127.0.0.1. Signed in as ada."
+    );
     // Nothing secret in any row or message.
     assert!(!app.status_text().contains("example-pass"));
 }
@@ -642,15 +665,15 @@ fn a_secret_address_is_never_shown_nor_opened_as_a_web_page() {
     entry.address_is_secret = true;
     entry.plain_http_allowed = true;
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app_with(&[("p", entry)]);
+    // The secret address is in the credential store, as the form keeps it.
+    textweaver_components::fake::memory_credentials();
+    let secret = credentials::Password::new(&s.url("/opds/example-key-123")).unwrap();
+    credentials::store_catalog_secret(&credential_accounts("browse-secret")[1], &secret).unwrap();
+    let mut app = app_with(&[("browse-secret", entry)]);
     app.paths = Some(Paths::under(dir.path()));
-    let saved = TestServers::default();
-    saved
-        .state()
-        .secret
-        .insert("p".into(), s.url("/opds/example-key-123"));
-    app.set_saved_servers(Box::new(saved));
     app.dispatch(Command::Action(ActionId::Catalogs));
+    // The row names the host only.
+    assert_eq!(items(&app)[0], "Private Shelf, 127.0.0.1");
     enter_on(&mut app, "Private Shelf");
     assert_eq!(title(&app), "Private Shelf");
     enter_on(&mut app, "Shelf two");
@@ -738,13 +761,14 @@ fn member_entry(s: &StandIn, plain_http: bool) -> CatalogServer {
     e
 }
 
-fn members_app(s: &StandIn, plain_http: bool) -> (App, TestServers) {
-    let mut app = app_with(&[("m", member_entry(s, plain_http))]);
-    let saved = TestServers::default();
-    app.set_saved_servers(Box::new(saved.clone()));
+/// An app holding the members' catalog as server `id`, opened from
+/// Catalogs. Each test passes an id of its own: the credential store in
+/// memory is shared.
+fn members_app(id: &str, s: &StandIn, plain_http: bool) -> App {
+    let mut app = app_with(&[(id, member_entry(s, plain_http))]);
     app.dispatch(Command::Action(ActionId::Catalogs));
     enter_on(&mut app, "Members Shelf");
-    (app, saved)
+    app
 }
 
 fn answer(app: &mut App, text: &str) {
@@ -762,14 +786,15 @@ fn good_sign_ins(s: &StandIn) -> usize {
 
 #[test]
 fn a_typo_is_never_held_and_the_right_password_is_held_once_accepted() {
+    let id = "browse-typo";
     let s = members();
-    let (mut app, saved) = members_app(&s, true);
+    let mut app = members_app(id, &s, true);
     assert!(asks_password(&app));
     answer(&mut app, "exampel-pass");
-    // Refused: asked again, and the typo never reached the saved servers.
+    // Refused: asked again, and the typo is neither held nor remembered.
     assert!(asks_password(&app), "{}", app.status_text());
-    assert!(saved.state().held.is_empty());
-    assert_eq!(saved.state().refused, 0);
+    assert_eq!(held(&app, id), None);
+    assert_eq!(remembered(id), None);
     // Never "Signed in" before the server accepts.
     assert!(
         !app.status_text().contains("Signed in"),
@@ -778,21 +803,24 @@ fn a_typo_is_never_held_and_the_right_password_is_held_once_accepted() {
     );
     answer(&mut app, "example-pass");
     assert_eq!(title(&app), "Members");
-    assert_eq!(saved.state().held, ["example-pass"]);
+    // Accepted: only now remembered, as "Remember the password" says.
+    assert_eq!(remembered(id).as_deref(), Some("example-pass"));
     assert!(app.status_text().contains("Signed in as ada"));
 }
 
 #[test]
 fn three_refusals_stop_asking_until_the_server_is_opened_again() {
+    let id = "browse-three";
     let s = members();
-    let (mut app, saved) = members_app(&s, true);
+    let mut app = members_app(id, &s, true);
     for _ in 0..3 {
         assert!(asks_password(&app));
         answer(&mut app, "wrong-pass");
     }
     assert!(!asks_password(&app));
     assert_eq!(app.list, Some(ListKind::Catalog));
-    assert!(saved.state().held.is_empty());
+    assert_eq!(held(&app, id), None);
+    assert_eq!(remembered(id), None);
     // Opened again by the reader: asked again.
     app.dispatch(Command::Action(ActionId::Catalogs));
     enter_on(&mut app, "Members Shelf");
@@ -801,13 +829,15 @@ fn three_refusals_stop_asking_until_the_server_is_opened_again() {
 
 #[test]
 fn escape_at_the_password_sends_and_holds_nothing() {
+    let id = "browse-escape";
     let s = members();
-    let (mut app, saved) = members_app(&s, true);
+    let mut app = members_app(id, &s, true);
     assert!(asks_password(&app));
     app.dispatch(Command::Cancel);
     assert!(!asks_password(&app));
     assert_eq!(app.list, Some(ListKind::Catalog));
-    assert!(saved.state().held.is_empty());
+    assert_eq!(held(&app, id), None);
+    assert_eq!(remembered(id), None);
     assert!(
         s.sign_ins().iter().all(Option::is_none),
         "{:?}",
@@ -818,8 +848,13 @@ fn escape_at_the_password_sends_and_holds_nothing() {
 #[test]
 fn no_or_escape_at_the_plain_http_question_drops_the_typed_password() {
     for escape in [false, true] {
+        let id = if escape {
+            "browse-plain-escape"
+        } else {
+            "browse-plain-no"
+        };
         let s = members();
-        let (mut app, saved) = members_app(&s, false);
+        let mut app = members_app(id, &s, false);
         answer(&mut app, "example-pass");
         assert!(app.confirmation_pending(), "{}", app.status_text());
         if escape {
@@ -829,7 +864,8 @@ fn no_or_escape_at_the_plain_http_question_drops_the_typed_password() {
         }
         settle(&mut app);
         assert!(!app.confirmation_pending());
-        assert!(saved.state().held.is_empty());
+        assert_eq!(held(&app, id), None);
+        assert_eq!(remembered(id), None);
         assert!(s.sign_ins().iter().all(Option::is_none));
         // Nothing kept in the client either: the next try asks again.
         app.dispatch(Command::Action(ActionId::Catalogs));
@@ -841,26 +877,23 @@ fn no_or_escape_at_the_plain_http_question_drops_the_typed_password() {
 
 #[test]
 fn a_yes_taken_back_while_open_drops_the_client_and_its_sign_in() {
+    let id = "browse-take-back";
     let s = members();
-    let (mut app, saved) = members_app(&s, false);
+    let mut app = members_app(id, &s, false);
     answer(&mut app, "example-pass");
     app.dispatch(Command::Confirm(Confirm::Yes));
     settle(&mut app);
     assert_eq!(title(&app), "Members");
-    assert_eq!(saved.state().held, ["example-pass"]);
+    assert!(app.settings.catalogs.servers[id].plain_http_allowed);
+    assert_eq!(held(&app, id).as_deref(), Some("example-pass"));
     let sent = good_sign_ins(&s);
-    // The reader takes back plain HTTP in the server's settings; lane
-    // 3b's module answers no from now on. No call reaches browsing.
-    {
-        let mut st = saved.state();
-        let entry = member_entry(&s, false);
-        let pass = st.session.password("m", &entry);
-        st.session.take_back("m");
-        // The password stays; only the yes to plain HTTP goes.
-        if let Some(p) = pass {
-            st.session.hold_password("m", &entry, p);
+    // The yes to plain HTTP is taken back in the server's settings, and
+    // browsing is not told. The password stays.
+    let _ = app.update_settings(|st| {
+        if let Some(e) = st.catalogs.servers.get_mut(id) {
+            e.plain_http_allowed = false;
         }
-    }
+    });
     enter_on(&mut app, "Shelf");
     // Not one more sign-in sent: plain HTTP is asked about again.
     assert_eq!(good_sign_ins(&s), sent);
@@ -869,24 +902,23 @@ fn a_yes_taken_back_while_open_drops_the_client_and_its_sign_in() {
 
 #[test]
 fn sign_out_while_open_sends_no_password_again() {
+    let id = "browse-sign-out";
     let s = members();
-    let (mut app, saved) = members_app(&s, true);
+    let mut app = members_app(id, &s, true);
     answer(&mut app, "example-pass");
     assert_eq!(title(&app), "Members");
     let sent = good_sign_ins(&s);
-    // Sign out in lane 3b's dialog: the password goes, the epoch moves.
-    {
-        let mut st = saved.state();
-        st.session.take_back("m");
-        st.epoch += 1;
-    }
-    enter_on(&mut app, "Shelf");
+    // Sign out, with the level still in memory: the saved password is not
+    // used again in this session, and the open server goes.
+    app.dispatch(Command::Action(ActionId::CatalogSignOut));
+    assert!(!app.catalog_browse.servers.contains_key(id));
+    assert_eq!(held(&app, id), None);
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    // The servers list no longer says signed in.
+    assert_eq!(items(&app)[0], "Members Shelf, 127.0.0.1");
+    enter_on(&mut app, "Members Shelf");
     assert_eq!(good_sign_ins(&s), sent);
     assert!(asks_password(&app), "{}", app.status_text());
-    // The servers list no longer says signed in.
-    app.dispatch(Command::Cancel);
-    app.dispatch(Command::Action(ActionId::Catalogs));
-    assert_eq!(items(&app)[0], "Members Shelf.");
 }
 
 #[test]
@@ -899,7 +931,7 @@ fn an_address_edited_while_open_never_reaches_the_old_host() {
     open_catalog(&mut app);
     enter_on(&mut app, "Classics");
     assert_eq!(old.paths(), ["/opds", "/classics"]);
-    // The reader edits the address; browsing is not told.
+    // The address is edited by hand; browsing is not told.
     app.settings
         .catalogs
         .servers
@@ -908,6 +940,21 @@ fn an_address_edited_while_open_never_reaches_the_old_host() {
         .catalog = new.url("/opds");
     enter_on(&mut app, "More, page 2");
     settle(&mut app);
+    // Neither host is asked: the new address waits for the reader.
+    assert_eq!(old.paths(), ["/opds", "/classics"]);
+    assert!(new.paths().is_empty(), "{:?}", new.paths());
+    let changed = app.msg_args(
+        "catalog-address-changed",
+        &textweaver_lexicon::args!["server" => "Example Library"],
+    );
+    assert!(
+        app.status_text().contains(&changed),
+        "{}",
+        app.status_text()
+    );
+    // Opened from Catalogs: no password was saved for it, so the address
+    // is accepted, its answers off, and only the new host is asked.
+    open_catalog(&mut app);
     assert_eq!(old.paths(), ["/opds", "/classics"]);
     assert_eq!(new.paths(), ["/opds"]);
     assert_eq!(title(&app), "Example Library");
@@ -934,7 +981,12 @@ fn a_changed_or_forgotten_server_is_dropped_and_its_place_removed() {
     // The place stays for the same address and user.
     open_catalog(&mut app);
     assert_eq!(title(&app), "Classics");
-    app.catalog_server_forgotten("lib");
+    // Forget a server, from its own command.
+    app.dispatch(Command::Action(ActionId::CatalogForget));
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    assert!(!app.catalog_browse.servers.contains_key("lib"));
+    assert!(app.catalog_server("lib").is_none());
     let places = Paths::under(dir.path())
         .state_dir()
         .join("catalog-places.json");
@@ -963,13 +1015,11 @@ fn the_home_question_and_a_links_question_are_apart() {
     });
     let at = std::net::SocketAddr::from(([127, 0, 0, 1], s.port));
     port.store(at.port(), Ordering::Relaxed);
-    let saved = TestServers::default();
     let entry = server(
         "Home Shelf",
         &format!("http://home.example:{}/opds", at.port()),
     );
     let mut app = app_with(&[("h", entry)]);
-    app.set_saved_servers(Box::new(saved.clone()));
     app.catalog_browse.test_hosts = Some((
         vec![("home.example".into(), at), ("shelf.example".into(), at)],
         Vec::new(),
@@ -984,12 +1034,8 @@ fn the_home_question_and_a_links_question_are_apart() {
     app.dispatch(Command::Confirm(Confirm::Yes));
     settle(&mut app);
     assert_eq!(title(&app), "Home Shelf");
-    assert!(
-        saved
-            .state()
-            .session
-            .home("h", &app.settings.catalogs.servers["h"])
-    );
+    // Saved for this address, by the saved servers.
+    assert!(app.settings.catalogs.servers["h"].home);
     // A link into the private network: asked apart, the yes above does
     // not answer it.
     enter_on(&mut app, "Shelf");
@@ -1083,7 +1129,7 @@ fn search_all_skips_a_server_that_needs_a_password_and_never_asks() {
     let m = members();
     let mut app = app_with(&[
         ("a-lib", server("Example Library", &lib.url("/opds"))),
-        ("m", member_entry(&m, true)),
+        ("browse-search-all", member_entry(&m, true)),
     ]);
     app.dispatch(Command::Action(ActionId::CatalogSearchAll));
     app.dispatch(Command::Answer("emma".into()));
@@ -1160,4 +1206,175 @@ fn a_search_results_level_offers_search_this_catalog() {
         "{}",
         app.status_text()
     );
+}
+
+// ---- The joined flow: the saved servers' form, then browsing ----
+
+/// The open field of the server form: its label and its text.
+fn form_field(app: &App) -> (String, String) {
+    let p = app.prompt_model().expect("the form is open");
+    (p.label.clone(), p.text())
+}
+
+fn form_key(app: &mut App, k: PromptKey) {
+    app.dispatch(Command::PromptKey(k));
+}
+
+/// Tabs to the form's field whose label starts with `label`.
+fn form_go_to(app: &mut App, label: &str) {
+    for _ in 0..40 {
+        if form_field(app).0.starts_with(label) {
+            return;
+        }
+        form_key(app, PromptKey::Tab);
+    }
+    panic!("no field {label}");
+}
+
+fn form_fill(app: &mut App, label: &str, text: &str) {
+    form_go_to(app, label);
+    form_key(app, PromptKey::SetText(text.to_owned()));
+}
+
+/// Ticks until the form's test of the server has answered.
+fn form_wait(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while app.catalog_testing() && Instant::now() < deadline {
+        app.tick(Instant::now());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!app.catalog_testing(), "the test never answered");
+}
+
+/// Enter in the form; then each question of the save answered: no to
+/// sending a password without encryption and to keeping a password for a
+/// new address, yes to the rest (saving without a working test).
+fn form_save(app: &mut App) {
+    form_key(app, PromptKey::Enter);
+    form_wait(app);
+    for _ in 0..4 {
+        if !app.confirmation_pending() {
+            break;
+        }
+        let asked = app.status_text();
+        let no = asked.contains("without encryption") || asked.contains("saved password");
+        app.dispatch(Command::Confirm(if no {
+            Confirm::No
+        } else {
+            Confirm::Yes
+        }));
+        form_wait(app);
+    }
+    assert!(!app.confirmation_pending(), "{}", app.status_text());
+}
+
+#[test]
+fn the_joined_flow_from_the_form_through_browsing_to_forgetting() {
+    textweaver_components::fake::memory_credentials();
+    let s = members();
+    let later = library();
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::new(AppConfig::for_tests());
+    app.paths = Some(Paths::under(dir.path()));
+
+    // Added by the form, with no password: nothing is stored.
+    app.dispatch(Command::Action(ActionId::CatalogAdd));
+    form_fill(&mut app, "Name", "Joined Shelf");
+    form_fill(&mut app, "Catalog address", &s.url("/opds"));
+    form_fill(&mut app, "User name", "ada");
+    form_save(&mut app);
+    let id = app
+        .settings
+        .catalogs
+        .servers
+        .iter()
+        .find(|(_, e)| e.name == "Joined Shelf")
+        .map(|(id, _)| id.clone())
+        .expect("saved by the form");
+    assert_eq!(remembered(&id), None);
+
+    // Opened: a typo is refused and never kept; the right one is kept
+    // once the server accepts it, and two levels are browsed.
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    assert_eq!(items(&app)[0], "Joined Shelf, 127.0.0.1");
+    enter_on(&mut app, "Joined Shelf");
+    assert!(asks_password(&app), "{}", app.status_text());
+    answer(&mut app, "exampel-pass");
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    settle(&mut app);
+    assert!(asks_password(&app), "{}", app.status_text());
+    assert_eq!(held(&app, &id), None);
+    assert_eq!(remembered(&id), None);
+    answer(&mut app, "example-pass");
+    assert_eq!(title(&app), "Members");
+    assert_eq!(remembered(&id).as_deref(), Some("example-pass"));
+    enter_on(&mut app, "Shelf");
+    assert_eq!(title(&app), "Shelf");
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    assert_eq!(items(&app)[0], "Joined Shelf, 127.0.0.1. Signed in as ada.");
+    enter_on(&mut app, "Joined Shelf");
+    assert_eq!(title(&app), "Shelf", "the place is kept");
+    let sent = good_sign_ins(&s);
+
+    // The yes to plain HTTP taken back in the form while open: the open
+    // server goes, and no password is sent without asking again.
+    app.dispatch(Command::Action(ActionId::CatalogEdit));
+    form_go_to(&mut app, "More settings");
+    form_key(&mut app, PromptKey::Up);
+    form_go_to(&mut app, "Sign in without encryption, catalog");
+    form_key(&mut app, PromptKey::Down);
+    assert_eq!(form_field(&app).1, "off");
+    form_save(&mut app);
+    assert!(!app.settings.catalogs.servers[&id].plain_http_allowed);
+    assert!(!app.catalog_browse.servers.contains_key(&id));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Joined Shelf");
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+    assert_eq!(good_sign_ins(&s), sent);
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    settle(&mut app);
+    assert_eq!(title(&app), "Shelf");
+
+    // Sign out while open: the open server goes, and the saved password
+    // is not sent again in this session.
+    let sent = good_sign_ins(&s);
+    app.dispatch(Command::Action(ActionId::CatalogSignOut));
+    assert!(!app.catalog_browse.servers.contains_key(&id));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    assert_eq!(items(&app)[0], "Joined Shelf, 127.0.0.1");
+    enter_on(&mut app, "Joined Shelf");
+    assert!(asks_password(&app), "{}", app.status_text());
+    assert_eq!(good_sign_ins(&s), sent);
+    app.dispatch(Command::Cancel);
+
+    // The address edited in the form while open: the old host is never
+    // asked again; the new one is browsed.
+    let asked_before = s.paths().len();
+    app.dispatch(Command::Action(ActionId::CatalogEdit));
+    form_fill(&mut app, "Catalog address", &later.url("/opds"));
+    form_save(&mut app);
+    assert_eq!(
+        app.settings.catalogs.servers[&id].catalog,
+        later.url("/opds")
+    );
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Joined Shelf");
+    settle(&mut app);
+    assert_eq!(title(&app), "Example Library", "{}", app.status_text());
+    assert_eq!(s.paths().len(), asked_before);
+
+    // Forgotten: the open server, its place and its secrets go.
+    enter_on(&mut app, "Classics");
+    app.dispatch(Command::Action(ActionId::CatalogForget));
+    assert!(app.confirmation_pending(), "{}", app.status_text());
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    assert!(app.catalog_server(&id).is_none());
+    assert!(!app.catalog_browse.servers.contains_key(&id));
+    assert_eq!(remembered(&id), None);
+    let places = Paths::under(dir.path())
+        .state_dir()
+        .join("catalog-places.json");
+    let text = std::fs::read_to_string(places).unwrap_or_default();
+    assert!(!text.contains(&id), "{text}");
 }

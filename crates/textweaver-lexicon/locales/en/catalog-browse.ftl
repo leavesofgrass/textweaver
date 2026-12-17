@@ -138,7 +138,7 @@ catalog-search-all-asks = Skipped { $server }: it has a question to answer first
 catalog-search-no-words = No words to search for. Type a word or two.
 catalog-search-too-long = Too many words to search for. Type fewer.
 prompt-catalog-search-any = Search the catalog for, Enter cancels
-prompt-catalog-password-any = Password for the catalog, Enter cancels
+catalog-address-changed = The catalog address of { $server } changed. Open it from Catalogs to answer for the new address.
 
 ## What came instead of a catalog, for catalog-not-a-catalog-other.
 name-catalog-kind-empty = an empty answer

@@ -587,6 +587,8 @@ fn the_join_qr_dialog_matches_its_tree_snapshot() {
 #[cfg(feature = "catalogs")]
 #[test]
 fn the_catalog_servers_list_matches_its_tree_snapshot() {
+    // Never the system's password store.
+    textweaver_app::components::fake::memory_credentials();
     let dir = tempfile::tempdir().unwrap();
     let paths = textweaver_app::store::Paths::under(dir.path());
     std::fs::create_dir_all(paths.settings_file().parent().unwrap()).unwrap();
@@ -602,7 +604,7 @@ fn the_catalog_servers_list_matches_its_tree_snapshot() {
     let mut h = window(&app);
     let _ = app.dispatch(Command::Action(ActionId::Catalogs));
     let model = app.list_model().expect("the servers list").clone();
-    assert_eq!(model.items[0], "Home shelf.");
+    assert_eq!(model.items[0], "Home shelf, 192.0.2.10");
     let p = Palette::galaxy();
     let c = app.catalog();
     let (modal, focus) = gui::list_dialog(&p, &c, &model.title, model.items, model.selected, true);
@@ -707,6 +709,9 @@ fn list_tree(app: &App, home: &Path, what: &str) -> String {
 /// one a row.
 #[test]
 fn a_catalog_level_and_a_books_details_match_their_tree_snapshots() {
+    // Never the system's password store: opening asks it whether a
+    // password is saved for the address.
+    textweaver_app::components::fake::memory_credentials();
     let port = catalog_stand_in();
     let dir = tempfile::tempdir().unwrap();
     let paths = textweaver_app::store::Paths::under(dir.path());

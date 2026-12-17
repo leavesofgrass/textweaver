@@ -2277,7 +2277,7 @@ impl App {
             #[cfg(feature = "catalogs")]
             PromptPurpose::CatalogServer => return self.answer_catalog_form(text),
             #[cfg(feature = "catalogs")]
-            PromptPurpose::CatalogPassword => return self.answer_catalog_password(text),
+            PromptPurpose::CatalogPassword => return self.answer_catalog_password_prompt(text),
             #[cfg(feature = "catalogs")]
             PromptPurpose::SaveCatalogServerFile => return self.answer_catalog_export(text),
             #[cfg(feature = "catalogs")]

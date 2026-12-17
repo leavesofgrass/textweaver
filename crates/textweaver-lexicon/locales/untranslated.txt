@@ -26,6 +26,7 @@ action-position-sync-book
 action-position-sync-now
 catalog-add-not-cleared
 catalog-address-bad
+catalog-address-changed
 catalog-address-doubled
 catalog-address-key-unsafe
 catalog-address-missing
