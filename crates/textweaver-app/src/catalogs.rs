@@ -210,11 +210,13 @@ pub(crate) fn register(app: &mut App) {
         let sync = POSITION_SYNC.contains(&action);
         #[cfg(feature = "catalogs")]
         {
-            let handler: crate::menu::Handler = if sync {
-                App::position_sync_not_ready
-            } else {
-                App::catalogs_not_ready
-            };
+            // Saved servers (crate::catalog_servers), then the stubs.
+            let handler: crate::menu::Handler =
+                crate::catalog_servers::handler(action).unwrap_or(if sync {
+                    App::position_sync_not_ready
+                } else {
+                    App::catalogs_not_ready
+                });
             app.register_handler(action, handler);
         }
         #[cfg(not(feature = "catalogs"))]
@@ -274,6 +276,11 @@ mod tests {
     fn each_stub_says_in_words_what_is_missing() {
         let mut app = App::new(crate::app::AppConfig::for_tests());
         for &action in COMMANDS {
+            // Saved servers are built (crate::catalog_servers).
+            #[cfg(feature = "catalogs")]
+            if crate::catalog_servers::handler(action).is_some() {
+                continue;
+            }
             app.dispatch(Command::Action(action));
             let said = app.status_text();
             let expected = if POSITION_SYNC.contains(&action) {

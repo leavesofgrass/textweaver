@@ -229,6 +229,10 @@ pub(crate) fn prompt_label(c: &Catalog, purpose: PromptPurpose) -> String {
         P::CwEcho => "prompt-cw-echo",
         P::SaveJoinQr => "prompt-save-join-qr",
         P::JoinQrImage => "prompt-join-qr-image",
+        P::CatalogServer => "prompt-catalog-server",
+        P::CatalogPassword => "prompt-catalog-password-any",
+        P::SaveCatalogServerFile => "prompt-save-catalog-server-file",
+        P::OpenCatalogServerFile => "prompt-open-catalog-server-file",
     })
 }
 

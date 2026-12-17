@@ -73,6 +73,99 @@ catalog-password-no-store = No credential store here: the password for { $server
 catalog-exported = Server file saved: { $file }. It holds { $server } without its password.
 catalog-imported = Added { $server } from the file. Type its password to sign in.
 catalog-import-bad = Not a server file: { $file }. Choose a file made with Save a server as a file.
+catalog-import-secret-refused = Left out, as a file never holds secrets: { $keys }.
+catalog-import-left-out = Left out of the file: { $keys }.
+catalog-export-failed = Server file not saved. Check the folder and try again.
+catalog-not-signed-in = Not signed in to { $server }: no password is held for this session.
+catalog-server-row = { $server }, { $host }
+prompt-catalog-server = Catalog server
+prompt-catalog-password-any = Password for the catalog server, Enter cancels
+prompt-save-catalog-server-file = Save the server as file
+prompt-open-catalog-server-file = Catalog server file to add
+chooser-catalog-server-files = Catalog server files
+
+## Choosing a saved server for a command.
+catalog-pick-edit = Edit which server?
+catalog-pick-forget = Forget which server?
+catalog-pick-export = Save which server as a file?
+catalog-pick-forget-password = Forget the password of which server?
+catalog-pick-sign-out = Sign out of which server?
+
+## The starter list: known catalogs. Each help row says what to type;
+## nothing is saved or contacted until its form is saved.
+catalog-known-title = Known catalogs
+catalog-known-gutenberg = Project Gutenberg: free classics, no account. Its older XML catalog ends in 2027.
+catalog-known-standard-ebooks = Standard Ebooks: free classics. Patrons sign in with their email and any word as password.
+catalog-known-calibre = Calibre content server: type its host; port 8080, path /opds.
+catalog-known-calibre-web = Calibre-Web: type its host; port 8083, path /opds.
+catalog-known-kavita = Kavita: type its host and your OPDS key, from its user settings.
+catalog-known-komga = Komga: type its host; port 25600, path /opds/v1.2/catalog.
+catalog-known-files = Book files on a web server: type its address.
+catalog-known-fill = Type the host in the catalog address, in place of HOST.
+
+## The server form: its introduction, fields and choices. Each field is
+## said as its label, then its value.
+catalog-form-intro-new = Add a server. Tab moves between fields, Enter tests and saves, Escape cancels.
+catalog-form-intro-known = Add { $server }. Tab moves between fields, Enter tests and saves, Escape cancels.
+catalog-form-intro-file = Server from { $file }. Check it; Enter tests and saves, Escape cancels.
+catalog-form-intro-edit = Edit { $server }. Tab moves between fields, Enter tests and saves, Escape cancels.
+catalog-form-cancelled = Canceled. No server was saved.
+catalog-form-cancelled-edit = Canceled. { $server } is unchanged.
+catalog-form-name = Name
+catalog-form-catalog = Catalog address
+catalog-form-user = User name
+catalog-form-password = Password
+catalog-form-remember = Remember the password
+catalog-form-check-new = Check quietly for new books
+catalog-form-sync = Position sync address
+catalog-form-same-login = Sync uses the same sign-in
+catalog-form-sync-user = Sync user name
+catalog-form-sync-password = Sync password
+catalog-form-more = More settings
+catalog-form-ca-file = Certificate file
+catalog-form-folder = Downloads folder
+catalog-form-gap = Wait between requests, in milliseconds
+catalog-form-prefer-json = Prefer the newer catalog format
+catalog-form-search-all = Include in Search all catalogs
+catalog-form-sync-match = Match books for sync by
+catalog-form-sync-direction = Sync direction
+catalog-form-send-titles = Send book titles to sync
+catalog-form-sync-basic = Send the sync password as Basic
+catalog-form-plain-http = Sign in without encryption, catalog
+catalog-form-sync-plain-http = Sign in without encryption, sync
+catalog-form-home = On your own network, catalog
+catalog-form-sync-home = On your own network, sync
+catalog-form-digest = Digest sign-in remembered, catalog
+catalog-form-sync-digest = Digest sign-in remembered, sync
+catalog-form-on = on
+catalog-form-off = off
+catalog-form-match-content = content
+catalog-form-match-file-name = file name
+catalog-form-direction-both = both ways
+catalog-form-direction-receive = receive only
+catalog-form-direction-send = send only
+catalog-form-password-saved = saved; left empty, it is kept
+catalog-form-address-kept = kept secret; left empty, it is kept
+catalog-form-name-needed = Name needed. Type a name for the server.
+catalog-form-user-bad = User name not usable: it has a control character.
+catalog-form-password-bad = Password not usable: at most 1024 characters, and no control characters.
+catalog-form-sync-user-bad = Sync user name not usable: no colon and no hidden characters.
+catalog-form-ca-file-missing = Certificate file not found. Type the path of a PEM file, or leave it empty.
+catalog-form-folder-bad = Downloads folder not usable: it may not go up a level.
+catalog-form-gap-bad = Wait not usable. Type 0 to 60000 milliseconds.
+catalog-address-doubled = Two schemes in the address. Type https:// once, then the host.
+catalog-address-placeholder = Host not typed yet. Type the server's host in place of HOST, and your key in place of KEY.
+catalog-address-key-unsafe = Key not at the end of the address. A catalog's key is kept only at the end of its path.
+
+## Testing the server as the form is saved.
+catalog-testing = Testing { $server }. Escape stops.
+catalog-home-ask = Is this server on your own network? y or n. { $host } is a private address.
+catalog-try-http-ask = No encrypted answer from { $host }. Try without encryption? y or n
+catalog-test-not-catalog = Not a catalog: { $server } sent something else. Check the address.
+catalog-test-password-needed = Password needed by { $server }. Type the user name and password.
+catalog-test-weaker-sign-in = Weaker sign-in refused: { $server } used Digest before and now asks for Basic. If the server changed, turn off Digest remembered in More settings.
+catalog-test-private-link = Private address refused: { $host } is on your own network.
+catalog-test-refused = Test stopped by textweaver: { $server } answered in a way it does not follow. Check the address.
 
 ## Connecting.
 catalog-loading = Loading { $server }.

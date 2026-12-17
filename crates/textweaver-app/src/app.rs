@@ -357,6 +357,10 @@ pub(crate) enum ListKind {
     /// Live sources: open one, forget a password, or a step of setting one
     /// up (crate::live::wire).
     Live(crate::live::LiveList),
+    /// Saved catalog servers: one to act on, or the starter list
+    /// (crate::catalog_servers).
+    #[cfg(feature = "catalogs")]
+    CatalogServers(crate::catalog_servers::ServerList),
 }
 
 /// The application: the only owner of mutable state.
@@ -650,6 +654,10 @@ pub struct App {
     pub(crate) live_passwords: crate::source_passwords::LivePasswords,
     /// Live sources' commands and the new-entry throttle (crate::live).
     pub(crate) live_wire: crate::live::LiveWire,
+    /// Saved catalog servers: the form, its test, the questions, and the
+    /// passwords held this session (crate::catalog_servers).
+    #[cfg(feature = "catalogs")]
+    pub(crate) catalog_servers: crate::catalog_servers::ServersState,
     /// Updates: the check, the question, and the download
     /// (crate::updates, B1-u1).
     pub(crate) updates: crate::updates::UpdatesState,
@@ -823,6 +831,8 @@ impl App {
             components: crate::components::ComponentsState::default(),
             live_passwords: crate::source_passwords::LivePasswords::default(),
             live_wire: crate::live::LiveWire::default(),
+            #[cfg(feature = "catalogs")]
+            catalog_servers: crate::catalog_servers::ServersState::default(),
             updates: crate::updates::UpdatesState::default(),
             relations: crate::relations::RelationsState::default(),
             vault: crate::vault::VaultState::default(),
@@ -882,6 +892,20 @@ impl App {
             || self.fonts.question.is_some()
             || self.components.question.is_some()
             || self.updates.question.is_some()
+            || self.catalog_question_open()
+    }
+
+    /// True while a saved catalog server's question is open
+    /// (crate::catalog_servers).
+    fn catalog_question_open(&self) -> bool {
+        #[cfg(feature = "catalogs")]
+        {
+            self.catalog_question_pending()
+        }
+        #[cfg(not(feature = "catalogs"))]
+        {
+            false
+        }
     }
 
     /// What a yes to the open question destroys, if anything: the window
@@ -929,6 +953,10 @@ impl App {
         }
         if let Some(q) = &self.components.question {
             return matches!(q, crate::components::Question::Remove(_)).then_some(V::Remove);
+        }
+        #[cfg(feature = "catalogs")]
+        if self.catalog_question_pending() {
+            return self.catalog_question_forgets().then_some(V::Remove);
         }
         if let Some((kind, _)) = &self.pending_list_delete {
             return Some(match kind {
@@ -989,6 +1017,10 @@ impl App {
         }
         if self.updates.question.is_some() {
             return self.confirm_update(answer);
+        }
+        #[cfg(feature = "catalogs")]
+        if self.catalog_question_pending() {
+            return self.confirm_catalog(answer);
         }
         if self.pending_colors_reset {
             return self.confirm_colors_reset(answer);
@@ -1869,6 +1901,14 @@ impl App {
                 if self.prompt_is_live_form() {
                     return self.cancel_live_form();
                 }
+                #[cfg(feature = "catalogs")]
+                if self.prompt_is_catalog_form() {
+                    return self.cancel_catalog_form();
+                }
+                #[cfg(feature = "catalogs")]
+                if self.catalog_testing() && !self.mode.is_prompt() && self.list.is_none() {
+                    return self.catalog_stop_test();
+                }
                 // The join code field's context menu: back to the field.
                 if matches!(
                     self.list,
@@ -1961,6 +2001,8 @@ impl App {
         effects.extend(self.font_download_tick());
         effects.extend(self.components_tick());
         effects.extend(self.updates_tick());
+        #[cfg(feature = "catalogs")]
+        effects.extend(self.catalog_servers_tick());
         effects.extend(self.cw_practice_tick(now));
         // After practice's tick, which is where its engine arrives: the
         // tree's five-second wait never misses an engine of the same tick.
@@ -2156,6 +2198,19 @@ impl App {
             PromptPurpose::SaveLiveSourceFile => return self.answer_live_save_file(text),
             PromptPurpose::SaveJoinQr => return self.answer_save_join_qr(text),
             PromptPurpose::JoinQrImage => return self.answer_join_qr_image(text),
+            #[cfg(feature = "catalogs")]
+            PromptPurpose::CatalogServer => return self.answer_catalog_form(text),
+            #[cfg(feature = "catalogs")]
+            PromptPurpose::CatalogPassword => return self.answer_catalog_password(text),
+            #[cfg(feature = "catalogs")]
+            PromptPurpose::SaveCatalogServerFile => return self.answer_catalog_export(text),
+            #[cfg(feature = "catalogs")]
+            PromptPurpose::OpenCatalogServerFile => return self.answer_catalog_import(text),
+            #[cfg(not(feature = "catalogs"))]
+            PromptPurpose::CatalogServer
+            | PromptPurpose::CatalogPassword
+            | PromptPurpose::SaveCatalogServerFile
+            | PromptPurpose::OpenCatalogServerFile => {}
             PromptPurpose::NoteText => self.add_note(text),
             PromptPurpose::EditNote => {
                 if let Some(i) = self.pending_item.take() {
@@ -2232,6 +2287,8 @@ impl App {
             Some(ListKind::Vault(l)) => return self.choose_vault(l, n),
             Some(ListKind::EditAid(l)) => return self.choose_edit_aid(l, n),
             Some(ListKind::Live(l)) => return self.choose_live(l, n),
+            #[cfg(feature = "catalogs")]
+            Some(ListKind::CatalogServers(l)) => return self.choose_catalog_servers(l, n),
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]

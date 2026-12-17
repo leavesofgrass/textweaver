@@ -44,6 +44,21 @@ pub const ANKI_EXTENSIONS: &[&str] = &["apkg"];
 /// Live source files, which Save live source as file writes.
 pub const LIVE_SOURCE_EXTENSIONS: &[&str] = &["twlive"];
 
+/// Catalog server files, which Save a server as a file writes and Add a
+/// server from a file reads.
+pub const CATALOG_SERVER_EXTENSIONS: &[&str] = &["twcatalog"];
+
+/// The file name offered for a catalog server saved as a file.
+fn catalog_server_file_name(app: &App) -> Option<String> {
+    #[cfg(feature = "catalogs")]
+    return app.catalog_server_file_name();
+    #[cfg(not(feature = "catalogs"))]
+    {
+        let _ = app;
+        None
+    }
+}
+
 /// The join QR code's image files, which Save the QR code writes.
 pub const QR_SAVE_EXTENSIONS: &[&str] = &["png", "svg"];
 
@@ -96,6 +111,8 @@ impl PromptPurpose {
             P::SaveLiveSourceFile => PathKind::Write(LIVE_SOURCE_EXTENSIONS),
             P::SaveJoinQr => PathKind::Write(QR_SAVE_EXTENSIONS),
             P::JoinQrImage => PathKind::Read(QR_READ_EXTENSIONS),
+            P::SaveCatalogServerFile => PathKind::Write(CATALOG_SERVER_EXTENSIONS),
+            P::OpenCatalogServerFile => PathKind::Read(CATALOG_SERVER_EXTENSIONS),
             _ => return None,
         })
     }
@@ -279,6 +296,18 @@ impl App {
                 None,
                 None,
             ),
+            PromptPurpose::SaveCatalogServerFile => (
+                c.tr("prompt-save-catalog-server-file"),
+                c.tr("chooser-catalog-server-files"),
+                catalog_server_file_name(self),
+                None,
+            ),
+            PromptPurpose::OpenCatalogServerFile => (
+                c.tr("prompt-open-catalog-server-file"),
+                c.tr("chooser-catalog-server-files"),
+                None,
+                None,
+            ),
             _ => return None,
         };
         Some(PathPromptSpec {
@@ -407,6 +436,8 @@ mod tests {
             P::SaveLiveSourceFile,
             P::SaveJoinQr,
             P::JoinQrImage,
+            P::SaveCatalogServerFile,
+            P::OpenCatalogServerFile,
         ] {
             assert!(p.is_path(), "{p:?}");
         }
