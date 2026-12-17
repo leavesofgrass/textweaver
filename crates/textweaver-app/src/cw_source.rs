@@ -549,7 +549,8 @@ impl App {
     /// follow at once.
     pub fn set_cw_frontend(&mut self, can: CwFrontend) {
         self.cw_input.frontend = Some(can);
-        let _ = self.cw_sources_follow(Instant::now());
+        let now = self.cw_keying_clock_now();
+        let _ = self.cw_sources_follow(now);
     }
 
     /// The terminal's "keys cannot key here", for a frontend that found
