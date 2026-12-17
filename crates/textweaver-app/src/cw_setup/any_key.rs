@@ -389,7 +389,8 @@ impl App {
             }
             // Chosen by its second press: no Enter on the row is needed
             // (an Enter would choose the row, not be heard).
-            let _ = self.setup_any_use(k, Instant::now());
+            // At the press's own time, as every key event is.
+            let _ = self.setup_any_use(k, at);
             if let Some(s) = self.cw_setup.run.as_mut() {
                 s.dirty = true;
                 s.any_key.held.push(code.to_owned());

@@ -1504,8 +1504,10 @@ fn a_speed_step_reaches_the_running_keyer() {
     act(&mut app, ActionId::CwKeying);
     let t0 = Instant::now();
     key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
-    // At 20 words per minute a dit and its space take 120 ms.
-    let before = tones_started(&mut app, t0, t0 + ms(600));
+    // At 20 words per minute a dit and its space take 120 ms. Each count
+    // ends 30 ms into a dit, never on the start of one: a start exactly at
+    // a count's end fell on either side by rounding in the clock's sums.
+    let before = tones_started(&mut app, t0, t0 + ms(630));
     assert!((4..=6).contains(&before), "{before}");
     for _ in 0..10 {
         act(&mut app, ActionId::CwKeyingFaster);
@@ -1513,14 +1515,53 @@ fn a_speed_step_reaches_the_running_keyer() {
     assert_eq!(app.settings().speech.cw.keying_speed(), 30);
     assert_eq!(closed(&app), [Input::Dit]);
     // At 30, 80 ms: more dits in the same time, the paddle still held.
-    let after = tones_started(&mut app, t0 + ms(600), t0 + ms(1200));
+    let after = tones_started(&mut app, t0 + ms(630), t0 + ms(1230));
     assert!(after >= 7, "{before} then {after}");
     assert_eq!(closed(&app), [Input::Dit]);
     key(
         &mut app,
         KeyName::CONTROL_LEFT,
         KeyPhase::Release,
-        t0 + ms(1200),
+        t0 + ms(1230),
+    );
+    assert!(closed(&app).is_empty());
+}
+
+/// The step above, with the test's times behind the real clock, as they
+/// are when a loaded machine runs the test slowly: the step comes with no
+/// time of its own, and must not move the stepped keying clock past the
+/// test's times, or the tones between would be skipped unseen. (It read
+/// the real clock, and this failed every time, "5 then 0".) The counts
+/// end mid-dit, as above.
+#[test]
+fn a_speed_step_keeps_the_stepped_clock() {
+    let mut app = editing(at_20());
+    act(&mut app, ActionId::CwKeying);
+    // Two seconds ago: the real clock is far past every time given.
+    let t0 = Instant::now()
+        .checked_sub(ms(2000))
+        .expect("a clock two seconds old");
+    key(&mut app, KeyName::CONTROL_LEFT, KeyPhase::Press, t0);
+    let before = tones_started(&mut app, t0, t0 + ms(630));
+    assert!((4..=6).contains(&before), "{before}");
+    for _ in 0..10 {
+        act(&mut app, ActionId::CwKeyingFaster);
+    }
+    assert_eq!(app.settings().speech.cw.keying_speed(), 30);
+    let after = tones_started(&mut app, t0 + ms(630), t0 + ms(1230));
+    assert!(after >= 7, "{before} then {after}");
+    // And back down: slower steps keep the clock too.
+    for _ in 0..10 {
+        act(&mut app, ActionId::CwKeyingSlower);
+    }
+    assert_eq!(app.settings().speech.cw.keying_speed(), 20);
+    let slow = tones_started(&mut app, t0 + ms(1230), t0 + ms(1830));
+    assert!((4..=6).contains(&slow), "{after} then {slow}");
+    key(
+        &mut app,
+        KeyName::CONTROL_LEFT,
+        KeyPhase::Release,
+        t0 + ms(1830),
     );
     assert!(closed(&app).is_empty());
 }

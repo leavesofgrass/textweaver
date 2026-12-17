@@ -1363,6 +1363,24 @@ impl App {
         self.cw_keying_step(at);
     }
 
+    /// "Now" for a change that comes with no time of its own (a setting,
+    /// a speed step, the frontend learning more): the real clock, which
+    /// the keying thread and the frontends' key events also read. In
+    /// stepped mode, where every time comes from the test, the keying
+    /// clock's latest time instead, so such a change never moves the
+    /// clock past the test's own times (which would skip, unseen, the
+    /// tones between them).
+    pub(crate) fn cw_keying_clock_now(&self) -> Instant {
+        let real = Instant::now();
+        let Some(k) = self.cw_keying.as_ref() else {
+            return real;
+        };
+        match k.stepped.as_ref() {
+            Some(st) => k.shared.origin + Duration::from_secs_f64(st.lp.last.max(0.0) / 1000.0),
+            None => real,
+        }
+    }
+
     /// In stepped mode, a pass at `at`: what the sources queued is
     /// applied, and what the pass gives waits for the next tick.
     pub(crate) fn cw_keying_step(&mut self, at: Instant) {
@@ -1386,7 +1404,7 @@ impl App {
     /// turns on).
     pub(crate) fn cw_keying_settings_changed(&mut self) {
         self.cw_codes_changed();
-        let now = Instant::now();
+        let now = self.cw_keying_clock_now();
         let map = midi_map(&self.settings);
         let mut options = keyer_options(&self.settings);
         let decoder = decoder_options(&self.settings);

@@ -733,13 +733,14 @@ impl App {
             self.error(&msg);
             return vec![Effect::Redraw];
         }
+        let now = self.cw_keying_clock_now();
         let Some(k) = self.cw_keying.as_ref() else {
             return vec![Effect::Redraw];
         };
         *lock(&k.shared.raw) = Some(RawRecord::default());
         // A speed taken from the hand would change the keyer mid-step.
         let _ = k.shared.to_keyer.send(ToKeyer::FromHand(false));
-        let start = k.shared.ms(Instant::now());
+        let start = k.shared.ms(now);
         let kind = KeyKind::of(self.settings.speech.cw.keyer);
         self.cw_comfort = Some(ComfortCheck {
             was_on,
@@ -1182,14 +1183,12 @@ impl App {
                         self.cw_comfort_reshow()
                     }
                     ROW_NEXT => {
-                        // Now, or the last tick when it is later (a test's
-                        // stepped clock).
-                        let real = self
-                            .cw_keying
-                            .as_ref()
-                            .map_or(0.0, |k| k.shared.ms(Instant::now()));
+                        // Now on the keying clock, or the last tick when
+                        // it is later.
+                        let now = self.cw_keying_clock_now();
+                        let now = self.cw_keying.as_ref().map_or(0.0, |k| k.shared.ms(now));
                         let last = self.cw_comfort.as_ref().map_or(0.0, |c| c.last_ms);
-                        self.cw_comfort_next(real.max(last))
+                        self.cw_comfort_next(now.max(last))
                     }
                     ROW_LEAVE => {
                         self.cw_comfort_close();
