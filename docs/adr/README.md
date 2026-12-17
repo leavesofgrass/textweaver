@@ -101,6 +101,8 @@ Unused numbers: ADR-0038, ADR-0040 and ADR-0047 were reserved in plans and never
 - [ADR-0049: Sync beyond the place](0049-sync-beyond-the-place.md): notes, highlights, bookmarks, places, statistics, portable settings, and word lists synced through a folder the owner chooses, each computer writing only its own files, a hybrid logical clock, a merge rule per kind of data (the newest note edit wins, said, with a local backup), documents recognized by content, and no names or paths in the folder.
   - Status: accepted.
   - Status: accepted; the JSON-RPC methods are implemented, the other shapes are reserved, not implemented.
+- [ADR-0050: Book catalogs and position sync](0050-book-catalogs-and-position-sync.md): saved servers, secrets only in the credential store, consent for each address, one quiet check, downloads that never write over a file, and a place sent as KOSync defines it.
+  - Status: proposed. A draft for the owner's review; it binds nothing.
 
 ## Writing a new ADR
 

@@ -65,6 +65,8 @@ There are also [interactive pages](#interactive-pages) that explain textweaver w
 - [The library](library.md): library folders, recent files, sync between computers, and importing from star.
 - [Optional components](components.md): the models, fonts, and voices textweaver downloads only when you agree; Manage optional components, the first-run list, `tw components`, installing from a file, and a mirror.
 - [Updates](updates.md): the daily check and Help, Check for updates; the question before downloading; how a download is checked and installed; and `tw update`.
+- [Book catalogs](catalogs.md): saved servers, the starter list, passwords, browsing and searching a catalog, downloads and the Downloads list, the quiet check for new books, and exporting a server.
+- [Position sync](position-sync.md): your place in a book kept through a KOSync server, between devices: what is sent, the direction for each server, the questions it asks, and its limits.
 - [Syncing between computers](sync.md): notes, highlights, bookmarks, places, statistics, and settings through a folder you choose; what never syncs, setting it up, what you hear, and privacy.
 - [Obsidian vaults](vault.md): exporting notes and highlights to a vault and importing them back; reading vault notes with links, properties, backlinks, tags, and canvases; and `tw vault` questions.
 - [Settings](settings.md): where settings live, every setting, and export, import, and reset.
@@ -149,6 +151,7 @@ Each ADR records one decision: the context, the choice, and its consequences. A 
 - [ADR-0046: Native menus in the GUI](adr/0046-native-menus-in-the-gui.md): the graphical version's menus from the app's one model, native on Windows and macOS, a list on Linux, with the keys shown and handled by the keymap alone.
 - [ADR-0048: PDF annotations, links and forms](adr/0048-pdf-annotations-links-and-forms.md): PDF comments as notes, links, filled-in forms, captions, and sideways and tabular scans.
 - [ADR-0049: Sync beyond the place](adr/0049-sync-beyond-the-place.md): notes, highlights, bookmarks, places, and portable settings synced through a folder you choose, each computer writing only its own files, with no account or server.
+- [ADR-0050: Book catalogs and position sync](adr/0050-book-catalogs-and-position-sync.md): a draft for the owner's review, not yet accepted: saved servers, secrets only in the credential store, consent for each address, one quiet check, and a place sent as KOSync defines it.
 
 ## Interactive pages
 
