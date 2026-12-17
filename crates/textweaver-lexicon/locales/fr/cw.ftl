@@ -231,19 +231,19 @@ cw-tree-open-lesson = Arbre du code Morse, leçon { $lesson } : { $count } affic
 cw-tree-keys-1 = Touches crochet : dit et dah. Gauche : retour.
 cw-tree-keys-2 = Début : le départ. Tout caractère : le trouver.
 
-cw-tree-keys-zoom = Page précédente, suivante : zoom. Fin : changer de vue.
+cw-tree-keys-zoom = Page préc., suiv. : zoom. Fin : vue.
 
-cw-tree-keys-paddle = Pendant la manipulation, zoom avec Page précédente, suivante.
+cw-tree-keys-paddle = Manipulant : zoom avec Page préc., suiv.
 
 cw-tree-size-whole = Arbre entier à l’écran.
 
-cw-tree-size-whole-scrolls = Arbre entier, taille minimale. Il défile.
+cw-tree-size-whole-scrolls = Arbre entier, taille minimale. Défile.
 
 cw-tree-size-follow = Suivre ma position. Zoom { $percent } pour cent.
 
-cw-tree-size-follow-largest = Suivre ma position. { $percent } pour cent, le maximum.
+cw-tree-size-follow-largest = Suivre ma position. { $percent } pour cent, max.
 
-cw-tree-size-follow-smallest = Suivre ma position. { $percent } pour cent, le minimum.
+cw-tree-size-follow-smallest = Suivre ma position. { $percent } pour cent, min.
 
 cw-tree-size-zoom = Zoom { $percent } pour cent.
 

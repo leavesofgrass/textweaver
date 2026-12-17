@@ -233,17 +233,17 @@ cw-tree-keys-2 = Home: início. Um caractere: achá-lo.
 
 cw-tree-keys-zoom = Page Up, Down: zoom. End: mudar a vista.
 
-cw-tree-keys-paddle = Ao manipular, use o zoom com Page Up, Down.
+cw-tree-keys-paddle = Ao manipular: zoom com Page Up, Down.
 
 cw-tree-size-whole = Árvore inteira à vista.
 
-cw-tree-size-whole-scrolls = Árvore inteira, tamanho mínimo. Ela rola.
+cw-tree-size-whole-scrolls = Árvore inteira, tamanho mínimo. Rola.
 
-cw-tree-size-follow = Seguir a minha posição. Zoom { $percent } por cento.
+cw-tree-size-follow = Seguir posição. Zoom { $percent } por cento.
 
-cw-tree-size-follow-largest = Seguir a minha posição. { $percent } por cento, o maior.
+cw-tree-size-follow-largest = Seguir posição. { $percent } por cento, o maior.
 
-cw-tree-size-follow-smallest = Seguir a minha posição. { $percent } por cento, o menor.
+cw-tree-size-follow-smallest = Seguir posição. { $percent } por cento, o menor.
 
 cw-tree-size-zoom = Zoom { $percent } por cento.
 

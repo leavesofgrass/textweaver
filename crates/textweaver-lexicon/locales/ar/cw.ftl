@@ -234,9 +234,9 @@ cw-tree-open-lesson = شجرة شفرة مورس، الدرس { $lesson }: ال�
 cw-tree-keys-1 = مفتاحا القوسين: نقطة وشرطة. اليسار: رجوع.
 cw-tree-keys-2 = Home: البداية. أي حرف: ابحث عنه.
 
-cw-tree-keys-zoom = Page Up وPage Down: تكبير وتصغير. End: تغيير العرض.
+cw-tree-keys-zoom = Page Up وDown: تكبير. End: تغيير العرض.
 
-cw-tree-keys-paddle = أثناء الإبراق، كبّر وصغّر بـPage Up وPage Down.
+cw-tree-keys-paddle = أثناء الإبراق: Page Up وDown للتكبير.
 
 cw-tree-size-whole = الشجرة كلها في العرض.
 

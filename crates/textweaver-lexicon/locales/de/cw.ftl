@@ -231,7 +231,7 @@ cw-tree-open-lesson = Morsecode-Baum, Lektion { $lesson }: { $count } gezeigt.
 cw-tree-keys-1 = Klammertasten: dit und dah. Pfeil links: zurück.
 cw-tree-keys-2 = Pos1: Start. Jedes Zeichen: finden.
 
-cw-tree-keys-zoom = Bild auf, ab: zoomen. Ende: Ansicht wechseln.
+cw-tree-keys-zoom = Bild auf, ab: zoomen. Ende: Ansicht.
 
 cw-tree-keys-paddle = Beim Morsegeben mit Bild auf, ab zoomen.
 
@@ -241,9 +241,9 @@ cw-tree-size-whole-scrolls = Ganzer Baum, kleinste Größe. Er scrollt.
 
 cw-tree-size-follow = Meiner Stelle folgen. Zoom { $percent } Prozent.
 
-cw-tree-size-follow-largest = Meiner Stelle folgen. { $percent } Prozent, am größten.
+cw-tree-size-follow-largest = Stelle folgen. { $percent } Prozent, größte.
 
-cw-tree-size-follow-smallest = Meiner Stelle folgen. { $percent } Prozent, am kleinsten.
+cw-tree-size-follow-smallest = Stelle folgen. { $percent } Prozent, kleinste.
 
 cw-tree-size-zoom = Zoom { $percent } Prozent.
 

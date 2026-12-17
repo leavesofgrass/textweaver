@@ -231,19 +231,19 @@ cw-tree-open-lesson = Árbol del código Morse, lección { $lesson }: { $count }
 cw-tree-keys-1 = Teclas de corchete: punto y raya. Izquierda: atrás.
 cw-tree-keys-2 = Inicio: el principio. Cualquier carácter: buscarlo.
 
-cw-tree-keys-zoom = Re Pág, Av Pág: ampliar. Fin: cambiar la vista.
+cw-tree-keys-zoom = Re Pág, Av Pág: zoom. Fin: otra vista.
 
 cw-tree-keys-paddle = Al manipular, amplíe con Re Pág, Av Pág.
 
 cw-tree-size-whole = Árbol entero a la vista.
 
-cw-tree-size-whole-scrolls = Árbol entero, tamaño mínimo. Se desplaza.
+cw-tree-size-whole-scrolls = Árbol entero, mínimo. Se desplaza.
 
 cw-tree-size-follow = Seguir mi lugar. Zoom { $percent } por ciento.
 
-cw-tree-size-follow-largest = Seguir mi lugar. { $percent } por ciento, el mayor.
+cw-tree-size-follow-largest = Seguir mi lugar. { $percent } por ciento, mayor.
 
-cw-tree-size-follow-smallest = Seguir mi lugar. { $percent } por ciento, el menor.
+cw-tree-size-follow-smallest = Seguir mi lugar. { $percent } por ciento, menor.
 
 cw-tree-size-zoom = Zoom { $percent } por ciento.
 
