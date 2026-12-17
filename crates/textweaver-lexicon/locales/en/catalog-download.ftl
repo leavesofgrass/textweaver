@@ -6,7 +6,10 @@
 
 ## The Downloads list: each row leads with its state in words.
 name-catalog-download-row-waiting = Waiting. { $title }.
-name-catalog-download-row-asking = Question open. { $title }.
+name-catalog-download-row-asking = Waiting for your answer. { $title }. Enter answers.
+name-catalog-download-row-password = Waiting for your password. { $title }. Enter types it.
+name-catalog-download-row-stale = Server changed. { $title }. Enter tries again.
+name-catalog-download-row-stale-final = Server changed. { $title }. Choose it again in its catalog.
 name-catalog-download-row-held = Not started. { $title }. Enter starts it.
 name-catalog-download-row-starting = Starting. { $title }.
 name-catalog-download-row-percent = { $percent } percent. { $title }.
@@ -16,6 +19,8 @@ name-catalog-download-row-saved = Saved. { $title }. textweaver cannot open it.
 name-catalog-download-row-failed = Failed. { $title }. { $reason } Enter tries again.
 name-catalog-download-row-stopped = Stopped. { $title }. Enter tries again.
 name-catalog-download-clear = Clear finished downloads
+## A sample's title, in rows and lines: never the book itself.
+name-catalog-download-sample-title = Sample: { $title }
 
 ## What came in place of a book.
 name-catalog-kind-web-page = a web page
@@ -32,7 +37,11 @@ catalog-download-stale = Server changed: { $server }. Choose the book again in i
 catalog-downloads-dropped = Downloads dropped: { $server } changed. Choose the books again in its catalog.
 catalog-download-no-folder = Not saved: no data folder for books here. Start textweaver normally to download.
 catalog-download-none = No file to download: { $title }. Use Open the web page.
-catalog-download-password-needed = Password needed: { $server } asks for one to download { $title }.
+catalog-download-password-needed = Password needed: { $server } asks for one to download { $title }. Open Downloads and press Enter on it.
+catalog-download-waiting-answer = Waiting for your answer: { $title }. Open Downloads and press Enter on it.
+catalog-download-private-link-ask = Link into your own network: { $title }? y or n. { $host } is a private address.
+catalog-download-link-not-kept = Choose { $title } again in its catalog: its whole link is not kept between runs.
+catalog-record-set-aside = Download record not readable: { $server }. Kept as { $name }; a new one is started.
 catalog-downloads-cleared =
     { $count ->
         [one] Cleared 1 finished download.
@@ -41,4 +50,5 @@ catalog-downloads-cleared =
 catalog-downloads-nothing-to-clear = Nothing finished to clear.
 catalog-download-removed = Removed from Downloads: { $title }. A file already saved stays.
 catalog-download-still-running = Still downloading { $title }.
+catalog-folder-not-full-path = Not changed: the downloads folder must be a full path from a drive or share, or empty.
 catalog-download-folder-moved = Downloads now go to { $folder }; the old folder stays in the library.

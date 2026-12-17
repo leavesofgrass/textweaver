@@ -124,6 +124,17 @@ pub(crate) fn short_hash(text: &str) -> String {
     digest.iter().take(4).map(|b| format!("{b:02x}")).collect()
 }
 
+/// A SHA-256 hash of `text`, whole, in lowercase hex (64 characters).
+pub(crate) fn long_hash(text: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, text.as_bytes());
+    digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// True when `stem` is a Windows device name, in any case.
+fn is_device(stem: &str) -> bool {
+    DEVICES.iter().any(|d| d.eq_ignore_ascii_case(stem))
+}
+
 /// The book's name without its extension: `melville-moby-dick`.
 pub(crate) fn base_name(title: &str, authors: &[String], entry_id: &str) -> String {
     let title = slug(title);
@@ -138,7 +149,7 @@ pub(crate) fn base_name(title: &str, authors: &[String], entry_id: &str) -> Stri
     if name.is_empty() {
         name = format!("book-{}", short_hash(entry_id));
     }
-    if DEVICES.contains(&name.as_str()) {
+    if is_device(&name) {
         name.push_str("-book");
     }
     name
@@ -175,7 +186,8 @@ pub(crate) fn extension(format: &Format, essence: &str) -> &'static str {
 }
 
 /// True for a name made only of the plain characters (letters, digits,
-/// hyphen, underscore, dot), with no dot at either end and no `..`.
+/// hyphen, underscore, dot), with no dot at either end, no `..`, and no
+/// Windows device name before its first dot (`aux.epub`).
 pub(crate) fn is_plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 255
@@ -185,6 +197,7 @@ pub(crate) fn is_plain(name: &str) -> bool {
         && !name.starts_with('.')
         && !name.ends_with('.')
         && !name.contains("..")
+        && !is_device(name.split('.').next().unwrap_or(name))
 }
 
 /// The names to try in `folder`, in order: `base.ext`, then `base-2.ext`,
@@ -200,16 +213,24 @@ pub(crate) fn candidates(folder: &Path, base: &str, ext: &str) -> Vec<PathBuf> {
             format!("-{n}")
         };
         let fixed = folder_len + suffix.len() + 1 + ext.len();
+        // A numbered name that no longer fits ends the list; the names
+        // before it stay.
         let Some(room) = (PATH_LIMIT - 1).checked_sub(fixed) else {
-            return Vec::new();
+            break;
         };
         let room = room.min(LONGEST);
         if room < SHORTEST && base.len() > room {
-            return Vec::new();
+            break;
         }
         let mut stem = cut(base, room);
         if stem.is_empty() {
             stem = base[..room.min(base.len())].to_owned();
+        }
+        // The cut may leave a device name ("aux-tales" to "aux"): checked
+        // again on the final stem, which then takes the hash form.
+        if is_device(&stem) {
+            stem = format!("book-{}", short_hash(base));
+            stem.truncate(room.max(SHORTEST));
         }
         let name = format!("{stem}{suffix}.{ext}");
         if is_plain(&name) {
@@ -318,6 +339,29 @@ mod tests {
         assert!(!long.is_empty());
         let too_deep = PathBuf::from(format!("D:/{}", "d".repeat(230)));
         assert!(candidates(&too_deep, "melville-moby-dick", "epub").is_empty());
+    }
+
+    /// A long folder leaves room for eight characters; the cut at the
+    /// hyphen would leave `aux`, a device: the final name is checked.
+    #[test]
+    fn a_cut_never_leaves_a_device_name() {
+        let base = base_name("Aux Tales of Wonder", &[], "x");
+        assert_eq!(base, "aux-tales-of-wonder");
+        // Room for exactly eight: 239 - 8 - 1 - 4 characters of folder.
+        let folder = PathBuf::from(format!("D:/{}", "d".repeat(239 - 8 - 1 - 4 - 1 - 3)));
+        let all = candidates(&folder, &base, "epub");
+        assert!(!all.is_empty());
+        for p in &all {
+            let name = p.file_name().unwrap().to_str().unwrap();
+            assert!(is_plain(name), "{name}");
+            let stem = name.split('.').next().unwrap();
+            assert!(!is_device(stem), "{name}");
+        }
+        for bad in ["aux.epub", "AUX.epub", "con.kepub.epub", "Com1.txt", "nul"] {
+            assert!(!is_plain(bad), "{bad}");
+        }
+        assert!(is_plain("aux-book.epub"));
+        assert!(is_plain("auxiliary.epub"));
     }
 
     #[test]

@@ -57,12 +57,14 @@ catalog-download-failed
 catalog-download-folder-moved
 catalog-download-large-ask
 catalog-download-later-done
+catalog-download-link-not-kept
 catalog-download-mismatch-ask
 catalog-download-newer
 catalog-download-no-folder
 catalog-download-none
 catalog-download-not-a-book
 catalog-download-password-needed
+catalog-download-private-link-ask
 catalog-download-progress
 catalog-download-queued
 catalog-download-ready
@@ -73,6 +75,7 @@ catalog-download-started
 catalog-download-started-format
 catalog-download-still-running
 catalog-download-too-large
+catalog-download-waiting-answer
 catalog-downloads-cleared
 catalog-downloads-dropped
 catalog-downloads-empty
@@ -81,6 +84,7 @@ catalog-downloads-waiting
 catalog-export-failed
 catalog-exported
 catalog-exported-without-key
+catalog-folder-not-full-path
 catalog-forget-ask
 catalog-forgotten
 catalog-forgotten-secret-kept
@@ -205,6 +209,7 @@ catalog-reason-stalled
 catalog-reason-timeout
 catalog-reason-too-large
 catalog-reason-unreadable
+catalog-record-set-aside
 catalog-redirect-refused
 catalog-save-untested
 catalog-saved
@@ -419,13 +424,17 @@ name-catalog-download-row-asking
 name-catalog-download-row-done
 name-catalog-download-row-failed
 name-catalog-download-row-held
+name-catalog-download-row-password
 name-catalog-download-row-percent
 name-catalog-download-row-saved
 name-catalog-download-row-size
+name-catalog-download-row-stale
+name-catalog-download-row-stale-final
 name-catalog-download-row-starting
 name-catalog-download-row-stopped
 name-catalog-download-row-waiting
 name-catalog-download-sample
+name-catalog-download-sample-title
 name-catalog-downloads
 name-catalog-edit
 name-catalog-export

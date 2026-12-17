@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use textweaver_keymap::ActionId;
 use textweaver_store::{CatalogServer, Paths};
 
-use super::{Need, State, record};
+use super::{Pending, State, record};
 use crate::app::{App, AppConfig, ListKind};
 use crate::command::{Command, Confirm};
 use crate::list_model::ListKey;
@@ -357,12 +357,13 @@ fn states(app: &App) -> Vec<String> {
         .iter()
         .map(|i| match &i.state {
             State::Waiting => "waiting".to_owned(),
-            State::Asking => "asking".to_owned(),
+            State::Asking(p) => format!("asking: {p:?}"),
             State::Held => "held".to_owned(),
             State::Running(_) => "running".to_owned(),
             State::Done(_) => "done".to_owned(),
             State::Saved(_) => "saved".to_owned(),
-            State::Failed(m, _) => format!("failed: {m}"),
+            State::Failed(m) => format!("failed: {m}"),
+            State::Stale => "stale".to_owned(),
             State::Stopped => "stopped".to_owned(),
         })
         .collect()
@@ -619,12 +620,22 @@ fn a_redirect_to_another_origin_carries_no_sign_in() {
     settle(&mut app);
     enter_on(&mut app, "Emma");
     enter_on(&mut app, "Download for later");
-    // The other server is another origin on a private address: asked for
-    // this link, apart from the server's own.
-    until(&mut app, |a| a.confirmation_pending());
+    // The other server is another origin on a private address: it waits
+    // for the reader, and is asked on Enter on its row, apart from the
+    // server's own.
+    until(&mut app, |a| {
+        a.catalog_downloads
+            .items
+            .iter()
+            .any(|i| matches!(i.state, State::Asking(Pending::PrivateLink(_))))
+    });
+    assert!(!app.confirmation_pending());
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    enter_on(&mut app, "Waiting for your answer. Emma.");
+    assert!(app.confirmation_pending());
     assert!(
         app.status_text()
-            .starts_with("Follow a link into your own network? y or n"),
+            .starts_with("Link into your own network: Emma? y or n"),
         "{}",
         app.status_text()
     );
@@ -801,8 +812,8 @@ fn cancel_at_every_stage() {
     // y stops it, and the next one starts.
     key(&mut app, ListKey::Escape);
     app.dispatch(Command::Confirm(Confirm::Yes));
-    app.tick(Instant::now());
-    assert_eq!(states(&app), ["stopped", "running"]);
+    // The next starts once the stopped one's thread has ended.
+    until(&mut app, |a| states(a) == ["stopped", "running"]);
     // Closing with one running asks first; y keeps it for next time.
     let mut effects = app.dispatch(Command::Action(ActionId::Quit));
     if app.status_text().starts_with("Quit textweaver?") {
@@ -952,16 +963,478 @@ fn a_download_chosen_before_a_change_is_not_started_after_it() {
         crate::catalog_servers::Answer::PlainHttp,
     );
     settle(&mut app);
-    let st = states(&app);
+    assert_eq!(states(&app), ["stale", "stale"]);
+    assert!(!s.gets().iter().any(|r| r.path == "/get/2"));
+    // Its row says so, and Enter tries it again: the server's address,
+    // key and user are what they were.
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
     assert!(
-        st.iter().all(|s| s.starts_with("failed: Server changed")),
-        "{st:?}"
+        items(&app)[1].starts_with("Server changed. Persuasion. Enter tries again."),
+        "{:?}",
+        items(&app)
     );
+    enter_on(&mut app, "Server changed. Persuasion.");
+    settle(&mut app);
+    assert_eq!(states(&app), ["stale", "done"]);
+}
+
+/// A password typed while browsing moves the epoch: a running download of
+/// that server stops with "Server changed", keeps its partial file, and
+/// Enter resumes it. A changed address is not tried again.
+#[test]
+fn a_stopped_download_resumes_and_a_new_address_is_refused() {
+    let body = text_body(400_000);
+    let served = body.clone();
+    let s = one_book("Moby-Dick", "text/plain", None, move |req| {
+        let mut r = file(req, "text/plain", &served, Some("\"v9\""));
+        r.pace = Duration::from_millis(40);
+        r
+    });
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Moby-Dick");
+    enter_on(&mut app, "Download for later");
+    until(&mut app, |a| {
+        a.catalog_downloads.items.iter().any(|i| match &i.state {
+            State::Running(r) => r.kept > 50_000,
+            _ => false,
+        })
+    });
+    app.catalog_save_answer(
+        "lib",
+        crate::catalog_servers::Endpoint::Catalog,
+        crate::catalog_servers::Answer::PlainHttp,
+    );
+    app.tick(Instant::now());
+    assert_eq!(states(&app), ["stale"]);
+    until(&mut app, |a| a.catalog_downloads.ending.is_empty());
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    enter_on(&mut app, "Server changed. Moby-Dick.");
+    settle(&mut app);
+    assert_eq!(states(&app), ["done"]);
+    let gets = s.gets();
     assert!(
-        app.catalog_downloads
+        gets.last().unwrap().range.is_some(),
+        "resumed from the partial file: {gets:?}"
+    );
+    let path = folder_of(&dir, "lib").join("melville-moby-dick.txt");
+    assert_eq!(std::fs::read(path).unwrap(), body);
+    // No partial file is left.
+    let left: Vec<_> = every_file(dir.path())
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "part"))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    // A stale row whose server now has another address: Enter refuses.
+    let other = one_book("Emma", "text/plain", None, |req| {
+        let mut r = file(req, "text/plain", &text_body(400_000), None);
+        r.pace = Duration::from_millis(40);
+        r
+    });
+    let (mut app, _dir) = app_with(&[("lib", server("Example Library", &other.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Emma");
+    enter_on(&mut app, "Download for later");
+    until(&mut app, |a| {
+        a.catalog_downloads
             .items
             .iter()
-            .all(|i| matches!(i.state, State::Failed(_, Need::Stale)))
+            .any(|i| matches!(i.state, State::Running(_)))
+    });
+    app.catalog_save_answer(
+        "lib",
+        crate::catalog_servers::Endpoint::Catalog,
+        crate::catalog_servers::Answer::PlainHttp,
     );
-    assert!(!s.gets().iter().any(|r| r.path == "/get/2"));
+    app.tick(Instant::now());
+    until(&mut app, |a| a.catalog_downloads.ending.is_empty());
+    assert_eq!(states(&app), ["stale"]);
+    let gets = other.gets().len();
+    let moved = server("Example Library", &other.url("/opds2"));
+    app.settings.catalogs.servers.insert("lib".into(), moved);
+    app.catalog_bind_addresses("lib");
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    assert!(
+        items(&app)[0].starts_with("Server changed. Emma. Choose it again in its catalog."),
+        "{:?}",
+        items(&app)
+    );
+    enter_on(&mut app, "Server changed. Emma.");
+    settle(&mut app);
+    assert_eq!(states(&app), ["stale"]);
+    assert_eq!(other.gets().len(), gets);
+}
+
+// ----- The fix round: never the keyboard, samples, the record, names ------
+
+/// A catalog of two books: Emma's link answers only after a pause, and
+/// asks for a password; Big says it is 600 megabytes.
+fn asking_shelf() -> StandIn {
+    let entries = format!(
+        "{}{}",
+        entry(1, "Emma", "Jane Austen", "/get/1", "text/plain", None),
+        entry(
+            2,
+            "Big Book",
+            "Ada Example",
+            "/get/2",
+            "text/plain",
+            Some(600 * 1024 * 1024)
+        )
+    );
+    StandIn::start(move |req| match req.path.as_str() {
+        "/opds" => Some(feed(&entries)),
+        "/get/1" => {
+            std::thread::sleep(Duration::from_millis(300));
+            Some(Reply {
+                status: 401,
+                headers: vec![("WWW-Authenticate".into(), "Basic realm=\"m\"".into())],
+                body: Vec::new(),
+                cut: None,
+                pace: Duration::ZERO,
+            })
+        }
+        "/get/2" => Some(file(req, "text/plain", &text_body(5000), None)),
+        _ => None,
+    })
+}
+
+/// What the reader is doing when a download comes to need an answer.
+#[derive(Clone, Copy, Debug)]
+enum Doing {
+    Editing,
+    Reading,
+    Settings,
+    AnotherQuestion,
+}
+
+/// The review's must-fix: a download that needs the reader never opens a
+/// question or a password prompt by itself. It waits, its row says so in
+/// words, one line says it once, and a key typed elsewhere answers
+/// nothing of it. Enter on its row in Downloads asks.
+#[test]
+fn a_download_never_takes_the_keyboard() {
+    for doing in [
+        Doing::Editing,
+        Doing::Reading,
+        Doing::Settings,
+        Doing::AnotherQuestion,
+    ] {
+        let s = asking_shelf();
+        let mut lib = server("Example Library", &s.url("/opds"));
+        lib.username = "ada".into();
+        let (mut app, dir) = app_with(&[("lib", lib)]);
+        let note = dir.path().join("note.txt");
+        std::fs::write(&note, "A note being written.\n").unwrap();
+        if matches!(doing, Doing::Editing) {
+            app.open(&note).unwrap();
+        }
+        download_later(&mut app, "Example Library", "Emma");
+        match doing {
+            Doing::Editing => {
+                app.list = None;
+                app.list_model = None;
+                app.dispatch(Command::Action(ActionId::ToggleEditMode));
+                assert!(app.edit.is_some(), "{doing:?}");
+            }
+            Doing::Reading => {
+                app.list = None;
+                app.list_model = None;
+                app.playback = crate::playback::Playback::Reading;
+            }
+            Doing::Settings => {
+                app.list = None;
+                app.list_model = None;
+                let _ = app.open_settings_screen();
+            }
+            Doing::AnotherQuestion => {
+                download_later(&mut app, "Example Library", "Big Book");
+                assert!(
+                    app.status_text().starts_with("Download 600 megabytes?"),
+                    "{}",
+                    app.status_text()
+                );
+            }
+        }
+        until(&mut app, |a| {
+            a.catalog_downloads
+                .items
+                .iter()
+                .any(|i| matches!(i.state, State::Asking(_)))
+        });
+        for _ in 0..5 {
+            app.tick(Instant::now());
+        }
+        assert!(!app.mode.is_prompt(), "{doing:?}: a prompt opened");
+        match doing {
+            Doing::Editing => assert!(app.edit.is_some(), "{doing:?}"),
+            Doing::Reading => assert_eq!(app.playback, crate::playback::Playback::Reading),
+            Doing::Settings => assert!(app.settings_screen.is_some(), "{doing:?}"),
+            Doing::AnotherQuestion => {
+                // The y typed now answers the question that was open, the
+                // large book's, and nothing of Emma's.
+                assert!(app.catalog_download_question_open());
+                app.dispatch(Command::Confirm(Confirm::Yes));
+                assert!(!app.mode.is_prompt());
+                assert!(!app.catalog_download_question_open());
+                settle(&mut app);
+            }
+        }
+        if !matches!(doing, Doing::AnotherQuestion) {
+            assert!(!app.catalog_download_question_open(), "{doing:?}");
+            assert!(!app.confirmation_pending(), "{doing:?}");
+        }
+        let emma = app
+            .catalog_downloads
+            .items
+            .iter()
+            .find(|i| i.book.title == "Emma")
+            .unwrap();
+        assert!(matches!(emma.state, State::Asking(_)), "{doing:?}");
+        // Said once, in words.
+        let said = app.status_text().to_owned();
+        assert!(
+            said.contains("Open Downloads and press Enter on it")
+                || matches!(doing, Doing::AnotherQuestion),
+            "{doing:?}: {said}"
+        );
+        // Enter on its row asks, and only then.
+        app.playback = crate::playback::Playback::Idle;
+        app.settings_screen = None;
+        app.edit = None;
+        app.dispatch(Command::Action(ActionId::CatalogDownloads));
+        assert!(
+            items(&app)
+                .iter()
+                .any(|r| r.starts_with("Waiting for your")),
+            "{:?}",
+            items(&app)
+        );
+        enter_on(&mut app, "Waiting for your");
+        assert!(
+            app.mode.is_prompt() || app.confirmation_pending(),
+            "{doing:?}: {}",
+            app.status_text()
+        );
+    }
+}
+
+/// A sample is recorded and named as one, and never stands for the book.
+#[test]
+fn a_sample_is_named_and_recorded_as_a_sample() {
+    let entries = r#"<entry><title>Emma</title><id>urn:example:book1</id><updated>2026-12-01T00:00:00Z</updated>
+<author><name>Jane Austen</name></author>
+<link rel="http://opds-spec.org/acquisition" href="/get/1" type="text/plain"/>
+<link rel="http://opds-spec.org/acquisition/sample" href="/get/s1" type="text/plain"/></entry>"#;
+    let s = StandIn::start(move |req| match req.path.as_str() {
+        "/opds" => Some(feed(entries)),
+        p if p.starts_with("/get/") => Some(file(req, "text/plain", &text_body(3000), None)),
+        _ => None,
+    });
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    // Browsing offers the sample only when there is no free book; the
+    // download side is tried with both, as another lane may offer them.
+    let page = s.url("/opds");
+    let context = textweaver_catalog::Context::new(&page, None).unwrap();
+    let parsed = textweaver_catalog::parse_page(
+        format!("{FEED_HEAD}{entries}</feed>").as_bytes(),
+        &context,
+        None,
+    )
+    .unwrap();
+    let entry = parsed.entries[0].clone();
+    assert!(
+        app.catalog_download_chosen("lib", &entry, None, true, false)
+            .is_none()
+    );
+    settle(&mut app);
+    let folder = folder_of(&dir, "lib");
+    assert_eq!(books_in(&folder), ["sample-austen-emma.txt"]);
+    let r = record::load(&folder);
+    assert!(r.books["sample-austen-emma.txt"].sample);
+    // The book itself is still to download: its row does not say
+    // "Downloaded", and Download for later fetches the book.
+    open_book(&mut app, "Example Library", "Emma");
+    enter_on(&mut app, "Download for later");
+    settle(&mut app);
+    assert_eq!(
+        books_in(&folder),
+        ["austen-emma.txt", "sample-austen-emma.txt"]
+    );
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    assert!(
+        items(&app)[0].starts_with("Done. Sample: Emma."),
+        "{:?}",
+        items(&app)
+    );
+}
+
+/// The record answers for a book only in the folder of the saved server
+/// it names; a sync choice is only empty, off, or a saved server.
+#[test]
+fn a_record_is_trusted_only_in_its_servers_own_folder() {
+    let s = one_book("Moby-Dick", "text/plain", None, |req| {
+        file(req, "text/plain", &text_body(3000), None)
+    });
+    let (mut app, dir) = app_with(&[
+        ("lib", server("Example Library", &s.url("/opds"))),
+        ("other", server("Second Shelf", &s.url("/opds"))),
+    ]);
+    open_book(&mut app, "Example Library", "Moby-Dick");
+    enter_on(&mut app, "Download for later");
+    settle(&mut app);
+    let folder = folder_of(&dir, "lib");
+    let path = folder.join("melville-moby-dick.txt");
+    assert!(app.catalog_book_record(&path).is_some());
+    assert!(!app.catalog_set_book_sync(&path, "nobody-saved"));
+    assert!(!app.catalog_set_book_sync(&path, "../x"));
+    assert!(app.catalog_set_book_sync(&path, "other"));
+    assert!(app.catalog_set_book_sync(&path, "off"));
+    // The same book and record copied into another folder: not trusted.
+    let copied = dir.path().join("copied");
+    std::fs::create_dir_all(copied.join(super::OWN_DIR)).unwrap();
+    std::fs::copy(&path, copied.join("melville-moby-dick.txt")).unwrap();
+    std::fs::copy(record::file_in(&folder), record::file_in(&copied)).unwrap();
+    let elsewhere = copied.join("melville-moby-dick.txt");
+    assert!(app.catalog_book_record(&elsewhere).is_none());
+    assert!(!app.catalog_set_book_sync(&elsewhere, "off"));
+}
+
+/// Neither the record nor the queue keeps a link's query; an old queue
+/// file that has one is read without it and written again clean.
+#[test]
+fn a_links_query_is_kept_in_memory_only() {
+    let s = StandIn::start(|req| match req.path.as_str() {
+        "/opds" => Some(feed(&entry(
+            1,
+            "Emma",
+            "Jane Austen",
+            "/get/1?token=SECRET-TOKEN&amp;x=1",
+            "text/plain",
+            None,
+        ))),
+        p if p.starts_with("/get/1") => {
+            let mut r = file(req, "text/plain", &text_body(200_000), None);
+            r.pace = Duration::from_millis(30);
+            Some(r)
+        }
+        _ => None,
+    });
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Emma");
+    enter_on(&mut app, "Download for later");
+    let queue = app
+        .paths
+        .as_ref()
+        .unwrap()
+        .state_dir()
+        .join(super::QUEUE_FILE);
+    let saved = std::fs::read_to_string(&queue).unwrap();
+    assert!(!saved.contains("SECRET-TOKEN"), "{saved}");
+    assert!(!saved.contains('?'), "{saved}");
+    settle(&mut app);
+    // Fetched with its query, from memory.
+    assert!(
+        s.gets()
+            .iter()
+            .any(|r| r.path.contains("token=SECRET-TOKEN")),
+        "{:?}",
+        s.gets()
+    );
+    let folder = folder_of(&dir, "lib");
+    let rec = std::fs::read_to_string(record::file_in(&folder)).unwrap();
+    assert!(!rec.contains("SECRET-TOKEN") && !rec.contains('?'), "{rec}");
+    // An old queue file with a query: read without it, written clean; the
+    // held row cannot be fetched without its whole link, and says so.
+    let old = format!(
+        r#"{{"version":1,"waiting":[{{"server":"lib","server_name":"Example Library","entry":"urn:example:book1","title":"Emma","link":"{}","media":"text/plain","later":true,"mark":"x"}}]}}"#,
+        s.url("/get/1?token=SECRET-OLD")
+    );
+    std::fs::write(&queue, old).unwrap();
+    let mut again = App::new(AppConfig::for_tests());
+    again.paths = Some(Paths::under(dir.path()));
+    again.settings.catalogs.servers = app.settings.catalogs.servers.clone();
+    again.tick(Instant::now());
+    let now = std::fs::read_to_string(&queue).unwrap();
+    assert!(!now.contains("SECRET-OLD"), "{now}");
+    assert_eq!(states(&again), ["held"]);
+    let gets = s.gets().len();
+    again.dispatch(Command::Action(ActionId::CatalogDownloads));
+    enter_on(&mut again, "Not started. Emma.");
+    settle(&mut again);
+    assert_eq!(s.gets().len(), gets, "nothing fetched without its query");
+}
+
+/// textweaver's own partial files go when a download is stopped by the
+/// reader or leaves the list, and at start when the queue names none;
+/// anything else in the partial folder stays.
+#[test]
+fn partial_files_are_removed_by_their_own_pattern_only() {
+    let s = shelf();
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    let folder = folder_of(&dir, "lib");
+    let partial = folder.join(super::OWN_DIR).join(super::PARTIAL_DIR);
+    std::fs::create_dir_all(&partial).unwrap();
+    let stray = partial.join(format!("{}.part", "a".repeat(64)));
+    let other = partial.join("keep-me.txt");
+    std::fs::write(&stray, b"old").unwrap();
+    std::fs::write(&other, b"not ours").unwrap();
+    // At start: the stray partial goes, the other file stays.
+    app.tick(Instant::now());
+    assert!(!stray.exists());
+    assert!(other.exists());
+    // Stopped by the reader: its partial file goes.
+    download_later(&mut app, "Example Library", "Emma");
+    until(&mut app, |a| {
+        a.catalog_downloads.items.iter().any(|i| match &i.state {
+            State::Running(r) => r.kept > 0,
+            _ => false,
+        })
+    });
+    app.dispatch(Command::Action(ActionId::CatalogDownloads));
+    if let Some(l) = app.list_model.as_mut() {
+        l.selected = 0;
+    }
+    key(&mut app, ListKey::Escape);
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    until(&mut app, |a| a.catalog_downloads.ending.is_empty());
+    let parts: Vec<_> = every_file(dir.path())
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e == "part"))
+        .collect();
+    assert!(parts.is_empty(), "{parts:?}");
+    assert!(other.exists());
+}
+
+/// Progress is said at most once in ten seconds, and never over
+/// continuous reading; the row carries the percent.
+#[test]
+fn progress_is_said_rarely() {
+    let s = one_book("Moby-Dick", "text/plain", Some(1_600_000), |req| {
+        let mut r = file(req, "text/plain", &text_body(1_600_000), None);
+        r.pace = Duration::from_millis(5);
+        r
+    });
+    let (mut app, _dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Moby-Dick");
+    enter_on(&mut app, "Download for later");
+    let mut said = Vec::new();
+    let start = Instant::now();
+    loop {
+        app.tick(Instant::now());
+        let t = app.status_text().to_owned();
+        if t.contains("percent") && said.last() != Some(&t) {
+            said.push(t);
+        }
+        let running = app
+            .catalog_downloads
+            .items
+            .iter()
+            .any(|i| matches!(i.state, State::Running(_) | State::Waiting));
+        if !running {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(said.len() <= 1, "{said:?}");
 }

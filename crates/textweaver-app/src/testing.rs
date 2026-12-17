@@ -285,6 +285,25 @@ pub fn recording_service_with(
     Ok((service, log))
 }
 
+/// A catalog download of saved server `server` comes to need the reader
+/// (a link into the reader's own network, or a password when `password`),
+/// as a background download's answer would make it. Nothing is fetched.
+#[cfg(feature = "catalogs")]
+pub fn catalog_download_needs_answer(
+    app: &mut crate::App,
+    server: &str,
+    title: &str,
+    password: bool,
+) {
+    app.catalog_download_test_needs(server, title, password);
+}
+
+/// How many catalog downloads wait for the reader's answer.
+#[cfg(feature = "catalogs")]
+pub fn catalog_downloads_waiting(app: &crate::App) -> usize {
+    app.catalog_downloads_test_waiting()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

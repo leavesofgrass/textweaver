@@ -17,6 +17,7 @@ use masonry::widgets::TextArea;
 use masonry_testing::{TestHarness, TestHarnessParams};
 use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::keymap::ActionId;
+use textweaver_app::testing::{catalog_download_needs_answer, catalog_downloads_waiting};
 use textweaver_app::{Command, PromptKey};
 use textweaver_xilem::gui;
 use textweaver_xilem::setup::{self, Options};
@@ -114,4 +115,75 @@ fn the_server_form_names_each_field_and_masks_the_password() {
     );
     let _ = app.dispatch(Command::PromptKey(PromptKey::Escape));
     assert!(app.settings().catalogs.servers.is_empty());
+}
+
+/// A catalog download that comes to need the reader (a link into the
+/// reader's own network, or a password) never opens a question or a
+/// password dialog in the window by itself, whatever the reader is doing:
+/// editing, reading, in the settings or answering another question. The
+/// keys typed next go where they were going; Enter on the download's row
+/// in Downloads asks. Nothing reaches a network.
+#[test]
+fn a_download_that_needs_the_reader_never_takes_the_keyboard() {
+    for password in [false, true] {
+        for doing in ["editing", "reading", "settings", "question"] {
+            let dir = tempfile::tempdir().unwrap();
+            let opts = Options {
+                no_speech: true,
+                home: Some(dir.path().to_path_buf()),
+                ..Options::default()
+            };
+            let said = Shared::new(LogAnnouncer::default());
+            let (mut app, _) = setup::build_app(&opts, Box::new(said.clone()));
+            app.update_settings(|s| {
+                s.catalogs.servers.insert(
+                    "lib".into(),
+                    textweaver_app::store::CatalogServer {
+                        name: "Example Library".into(),
+                        catalog: "https://books.example.org/opds".into(),
+                        username: "ada".into(),
+                        ..Default::default()
+                    },
+                );
+            })
+            .unwrap();
+            let _ = app.open_document(
+                textweaver_app::text::Document::from_plain_text("A note being written.\n"),
+                textweaver_app::store::DocKey::untitled(1),
+                "Note".into(),
+            );
+            let action = match doing {
+                "editing" => ActionId::ToggleEditMode,
+                "reading" => ActionId::ReadFromCursor,
+                "settings" => ActionId::Settings,
+                _ => ActionId::Quit,
+            };
+            let _ = app.dispatch(Command::Action(action));
+            let asked_before = app.confirmation_pending();
+            catalog_download_needs_answer(&mut app, "lib", "Emma", password);
+            let _ = app.tick(std::time::Instant::now());
+            assert_eq!(app.confirmation_pending(), asked_before, "{doing}");
+            assert!(app.prompt_model().is_none(), "{doing}: a dialog opened");
+            // A y typed now answers only what was open before.
+            let _ = app.dispatch(Command::Confirm(textweaver_app::Confirm::No));
+            assert_eq!(catalog_downloads_waiting(&app), 1, "{doing}");
+            if doing == "editing" {
+                assert!(app.is_editing());
+                let _ = app.dispatch(Command::Action(ActionId::ToggleEditMode));
+            }
+            let _ = app.dispatch(Command::Action(ActionId::CatalogDownloads));
+            let rows = app.list_model().expect("Downloads").items.clone();
+            let n = rows
+                .iter()
+                .position(|r| r.starts_with("Waiting for your"))
+                .unwrap_or_else(|| panic!("{doing}: {rows:?}"));
+            let _ = app.dispatch(Command::ListFocus(n));
+            let _ = app.dispatch(Command::ListKey(textweaver_app::ListKey::Enter));
+            if password {
+                assert!(app.prompt_model().is_some(), "{doing}");
+            } else {
+                assert!(app.confirmation_pending(), "{doing}");
+            }
+        }
+    }
 }

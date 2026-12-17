@@ -242,6 +242,59 @@ pub(crate) fn remove_own(path: &Path) {
     }
 }
 
+/// True for a partial file's own name: 64 lowercase hex characters and
+/// `.part`, as [`super::partial_name`] makes it. Nothing else in a partial
+/// folder is ever removed.
+pub(crate) fn is_partial_name(name: &str) -> bool {
+    name.strip_suffix(".part").is_some_and(|stem| {
+        stem.len() == 64
+            && stem
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
+}
+
+/// True when `path` is a real folder, not a link to one.
+fn real_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+}
+
+/// Removes partial file `name` from `folder`'s `.textweaver/partial`
+/// (`folder` is a server's own folder): only a name of textweaver's own
+/// pattern ([`is_partial_name`]), only a plain file, and only when neither
+/// `.textweaver` nor `partial` is a link.
+pub(crate) fn remove_partial(folder: &Path, name: &str) {
+    if !is_partial_name(name) {
+        return;
+    }
+    let own = folder.join(super::record::OWN_DIR);
+    let dir = own.join(super::PARTIAL_DIR);
+    if !real_dir(&own) || !real_dir(&dir) {
+        return;
+    }
+    let path = dir.join(name);
+    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_file()) {
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// The names of `folder`'s partial files, by textweaver's own pattern
+/// only; none when the partial folder is a link or is not there.
+pub(crate) fn partial_names(folder: &Path) -> Vec<String> {
+    let own = folder.join(super::record::OWN_DIR);
+    let dir = own.join(super::PARTIAL_DIR);
+    if !real_dir(&own) || !real_dir(&dir) {
+        return Vec::new();
+    }
+    let Ok(read) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    read.flatten()
+        .filter_map(|e| e.file_name().to_str().map(str::to_owned))
+        .filter(|n| is_partial_name(n))
+        .collect()
+}
+
 /// Moves the partial file into the server's folder under a free name:
 /// the name is taken first with a new empty file (which fails if the name
 /// is already used), then the whole file is moved over that empty file.

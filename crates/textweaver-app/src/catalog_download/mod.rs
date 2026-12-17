@@ -14,22 +14,35 @@
 //!   or sold book, and a comic by pages, are never downloaded, and the
 //!   reason is said.
 //! - **The name (E3, R5)** is textweaver's own ([`name`]), never the
-//!   server's; a clash is numbered, never written over. The same entry
-//!   from the same server again: "Already downloaded: Moby-Dick. Opening
-//!   it."
+//!   server's; a clash is numbered, never written over. A sample's name
+//!   starts with `sample-`. The same entry from the same server again:
+//!   "Already downloaded: Moby-Dick. Opening it."
 //! - **Safety (E4, R5)** is in [`fetch`]: a partial file in the server
-//!   folder's own `.textweaver` folder, the file's leading bytes checked
-//!   against the format offered ([`sniff`]), refused in words on a
-//!   mismatch, moved into place only when whole, its resolved folder
-//!   checked. A resume uses only the validator the server gave.
+//!   folder's own `.textweaver/partial` folder, named by a hash
+//!   ([`partial_name`]), the file's leading bytes checked against the
+//!   format offered ([`sniff`]), refused in words on a mismatch, moved into
+//!   place only when whole. A resume uses only the validator the server
+//!   gave. textweaver removes its own partial files when a download is
+//!   done, stopped by the reader, refused, or leaves the list, and at
+//!   start removes those the saved queue no longer names; it finds them
+//!   only by their own name pattern, in saved servers' folders.
 //! - **The queue (E6):** one download at a time per server, through the
-//!   server's one gate, and at most two at a time in all. "Downloads"
-//!   lists them, each row led by its state in words; Enter starts, tries
-//!   again or reads; Delete removes a row that is not running; Escape on a
-//!   running row asks before stopping it. Progress is said at each tenth,
-//!   at the Progress importance. Waiting downloads are saved in the state
-//!   folder and offered again at the next start, never started by
-//!   themselves; closing textweaver with one running asks first.
+//!   server's one gate, and at most two at a time in all, a thread still
+//!   ending counted. "Downloads" lists them, each row led by its state in
+//!   words; Enter starts, answers, tries again or reads; Delete removes a
+//!   row that is not running; Escape on a running row asks before
+//!   stopping it. Progress is said at most once in ten seconds, at a new
+//!   tenth, never over continuous reading; the row carries the percent.
+//!   Waiting downloads are saved in the state folder and offered again at
+//!   the next start, never started by themselves; closing textweaver with
+//!   one running asks first.
+//! - **Never the keyboard (the review's must-fix):** a download that needs
+//!   the reader (an unencrypted or private link, a home server, signing in
+//!   without encryption, a password) waits in the queue, its row saying
+//!   so in words, and one line says it once. The question or the password
+//!   prompt opens only when the reader presses Enter on that row, so a key
+//!   typed in the editor, while reading, in a dialog or in another list
+//!   never answers it.
 //! - **The record (E5, R10)** beside the books ([`record`]): where each
 //!   book came from and its own sync choice, by file name. Browsing's rows
 //!   read it ([`App::catalog_download_local`]).
@@ -38,11 +51,13 @@
 //! (crate::catalog_servers) at the moment it starts: the client from
 //! [`App::catalog_client`], checked against the server's epoch, the
 //! address built with [`crate::catalog_browse::address_of`]. A download
-//! chosen under one epoch is never started under another; a changed
-//! server drops its waiting downloads. The questions (an unencrypted
-//! link, a private address, a password) are asked for each server, and a
-//! yes holds for that server only. Nothing shows, logs or stores an
-//! address: only the stored form of a link, and a host name.
+//! chosen under one epoch is never started under another by itself: it
+//! says "Server changed", and Enter tries it again only while the server's
+//! address, key and user are what they were when it was chosen (a full
+//! SHA-256 hash, the mark). Nothing shows, logs or stores an address: the
+//! queue and the record keep a link's stored form without its query or
+//! fragment; the whole link is held in memory only, and a book whose link
+//! needed a query is chosen again in its catalog after a restart.
 
 mod fetch;
 mod name;
@@ -51,12 +66,12 @@ mod sniff;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use textweaver_catalog::{Entry, Format, Link, Local, Rel, SecretLink, clean_text, isolate};
@@ -68,6 +83,7 @@ use crate::catalog_http::{Cancel, Client, Failure, Reason, Request, Resume};
 use crate::catalog_servers::{Answer, ConfigProblem, Endpoint};
 use crate::command::{Command, Confirm, Effect};
 use crate::list_model::ListKey;
+use crate::playback::Playback;
 
 pub(crate) use record::{Book, OWN_DIR};
 
@@ -92,6 +108,13 @@ const TITLE_MAX: usize = 120;
 /// The folder partial downloads are kept in, in [`OWN_DIR`].
 const PARTIAL_DIR: &str = "partial";
 
+/// The least time between two progress lines, for all downloads together
+/// (the announcement contract: one message in ten seconds at most).
+const PROGRESS_GAP: Duration = Duration::from_secs(10);
+
+/// The longest validator kept.
+const VALIDATOR_MAX: usize = 256;
+
 /// The commands this module runs.
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const COMMANDS: &[ActionId] = &[ActionId::CatalogDownloads];
@@ -105,7 +128,7 @@ pub(crate) fn handler(action: ActionId) -> Option<crate::menu::Handler> {
 }
 
 /// A download as it is saved between runs: no address, only the link's
-/// stored form.
+/// stored form without its query or fragment.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct Saved {
@@ -115,13 +138,18 @@ struct Saved {
     title: String,
     authors: Vec<String>,
     updated: Option<String>,
+    /// The link's stored form, cut at its query and fragment.
     link: String,
+    /// A query was cut from the link: it can be fetched only with the
+    /// whole link, held in memory, so after a restart the book is chosen
+    /// again in its catalog.
+    cut: bool,
     media: String,
     length: Option<u64>,
     sample: bool,
     later: bool,
-    /// What the server's address and user were when it was chosen: a
-    /// hash, never the address.
+    /// What the server's address, key and user were when it was chosen:
+    /// a SHA-256 hash, never the address ([`App::catalog_download_mark`]).
     mark: String,
     /// The validator the server gave for the bytes kept.
     validator: Option<String>,
@@ -144,34 +172,50 @@ struct Run {
     client: Arc<Client>,
     kept: u64,
     total: Option<u64>,
-    /// Tenths already said.
+    /// Tenths already reached.
     said: u64,
 }
 
-/// What a download needs before it can go on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Need {
-    Nothing,
+/// A download's thread still ending after its row moved on: counted in
+/// [`MOST_AT_ONCE`], and its server's next download waits for it.
+struct Ending {
+    rx: Receiver<Event>,
+    server: String,
+    folder: Option<PathBuf>,
+    partial: String,
+    /// Its partial file goes when the thread has ended.
+    discard: bool,
+}
+
+/// What a download waits for from the reader.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pending {
+    /// An `http` link from an `https` catalog.
+    PlainLink,
+    /// A link into the reader's own network, at this host.
+    PrivateLink(String),
+    /// The server's own address is private, at this host.
+    Home(String),
+    /// Signing in without encryption.
+    PlainHttp,
     /// The reader's password for its server.
     Password,
-    /// The reader's answer for its server's changed address.
-    Address,
-    /// Nothing helps: the server changed since the book was chosen.
-    Stale,
 }
 
 /// Where a download is.
 enum State {
     Waiting,
-    /// A question about it is open or waiting to be asked.
-    Asking,
+    /// Waiting for the reader: asked when the reader presses Enter on it.
+    Asking(Pending),
     /// Saved from last time, started only on Enter.
     Held,
     Running(Run),
     Done(PathBuf),
     /// A file textweaver cannot open, saved on the reader's yes.
     Saved(PathBuf),
-    Failed(String, Need),
+    Failed(String),
+    /// The server changed since it was chosen.
+    Stale,
     Stopped,
 }
 
@@ -179,7 +223,7 @@ impl State {
     fn finished(&self) -> bool {
         matches!(
             self,
-            State::Done(_) | State::Saved(_) | State::Failed(..) | State::Stopped
+            State::Done(_) | State::Saved(_) | State::Failed(_) | State::Stale | State::Stopped
         )
     }
 
@@ -187,7 +231,7 @@ impl State {
     fn kept(&self) -> bool {
         matches!(
             self,
-            State::Waiting | State::Asking | State::Held | State::Running(_)
+            State::Waiting | State::Asking(_) | State::Held | State::Running(_)
         )
     }
 }
@@ -196,6 +240,8 @@ impl State {
 struct Item {
     id: u64,
     book: Saved,
+    /// The whole link, from the entry: held in memory only.
+    full: Option<SecretLink>,
     format: Format,
     read: bool,
     /// The server's epoch when it was chosen; `None` until it is started
@@ -206,20 +252,15 @@ struct Item {
     opened_then: Option<PathBuf>,
 }
 
-/// A yes-or-no question of this module.
+/// A yes-or-no question of this module. Every one is opened by the
+/// reader's own key: choosing a book, Enter or Escape on a row, closing.
 enum Ask {
     /// A large file, before it is queued.
     Large(Box<Item>),
     /// A format textweaver cannot open, before it is queued.
     SaveOnly(Box<Item>),
-    /// An `http` link from an `https` catalog.
-    PlainLink(u64),
-    /// A link into the reader's own network.
-    PrivateLink(u64, String),
-    /// The server's own address is private.
-    Home(u64, String),
-    /// Signing in without encryption.
-    PlainHttp(u64),
+    /// What download `id` waits for.
+    Pending(u64, Pending),
     /// Stop a running download.
     Cancel(u64),
     /// Stop the running downloads and close.
@@ -229,11 +270,7 @@ enum Ask {
 impl Ask {
     fn item(&self) -> Option<u64> {
         match self {
-            Ask::PlainLink(i)
-            | Ask::PrivateLink(i, _)
-            | Ask::Home(i, _)
-            | Ask::PlainHttp(i)
-            | Ask::Cancel(i) => Some(*i),
+            Ask::Pending(i, _) | Ask::Cancel(i) => Some(*i),
             Ask::Large(_) | Ask::SaveOnly(_) | Ask::Quit => None,
         }
     }
@@ -263,12 +300,13 @@ pub(crate) struct Downloads {
     items: Vec<Item>,
     next: u64,
     question: Option<(Ask, String, Back)>,
-    asks: VecDeque<Ask>,
-    /// Password questions waiting, by server.
-    passwords: VecDeque<String>,
     loaded: bool,
     library_folder: Option<PathBuf>,
     rows: Vec<Row>,
+    /// Threads still ending.
+    ending: Vec<Ending>,
+    /// When progress was last said.
+    said_at: Option<Instant>,
     /// Records read for browsing's rows, by folder.
     records: Mutex<HashMap<PathBuf, Cached>>,
     /// Closing was answered: no question again.
@@ -320,15 +358,37 @@ fn best(entry: &Entry, prefs: &[String]) -> Option<usize> {
         .or((!downloads.is_empty()).then_some(0))
 }
 
+/// The partial file's name of a download: a hash of its server, entry,
+/// link and kind, 64 hex characters and `.part`. The only names
+/// textweaver ever removes from a partial folder
+/// ([`fetch::is_partial_name`]).
+fn partial_name(book: &Saved) -> String {
+    let hash = name::long_hash(&format!(
+        "textweaver partial 1\n{}\n{}\n{}\n{}",
+        book.server, book.entry, book.link, book.sample
+    ));
+    format!("{hash}.part")
+}
+
+/// A validator as kept: printable ASCII, at most [`VALIDATOR_MAX`].
+fn validator_ok(v: &str) -> bool {
+    !v.is_empty() && v.len() <= VALIDATOR_MAX && v.bytes().all(|b| (0x20..0x7f).contains(&b))
+}
+
 /// After the reader typed a password the saved servers asked for: the
 /// server's downloads that waited on it go on.
 fn after_password(app: &mut App, id: &str, _: Endpoint) -> Vec<Effect> {
-    app.catalog_downloads_retry_server(id, Need::Password)
-}
-
-/// After the reader answered for a changed address.
-fn after_address(app: &mut App, id: &str, _: Endpoint) -> Vec<Effect> {
-    app.catalog_downloads_retry_server(id, Need::Address)
+    let epoch = app.catalog_server_epoch(id);
+    for item in &mut app.catalog_downloads.items {
+        if item.book.server == id && matches!(item.state, State::Asking(Pending::Password)) {
+            item.epoch = Some(epoch);
+            item.state = State::Waiting;
+        }
+    }
+    app.catalog_downloads_pump();
+    // Back to Downloads, where Enter opened the prompt.
+    app.list_reshow_quiet = true;
+    app.catalog_downloads_show(Some(0))
 }
 
 impl App {
@@ -348,64 +408,78 @@ impl App {
         }
     }
 
-    /// The record of the book at `path`, if textweaver downloaded it: for
-    /// position sync (lane 5), which server it came from and its own sync
-    /// choice.
-    #[allow(dead_code)]
-    pub(crate) fn catalog_book_record(&self, path: &Path) -> Option<Book> {
+    /// The book at `path`'s folder and file name, and its record, when
+    /// the record may be trusted: the book is in the downloads folder of
+    /// the saved server its record names, both resolved. A record carried
+    /// in from elsewhere (a copied folder, an archive) is not.
+    fn catalog_trusted_book(&self, path: &Path) -> Option<(PathBuf, String, Book)> {
         let folder = path.parent()?;
-        let name = path.file_name()?.to_str()?;
-        record::load(folder).books.get(name).cloned()
+        let file = path.file_name()?.to_str()?;
+        if !name::is_plain(file) {
+            return None;
+        }
+        let book = record::load(folder).books.get(file).cloned()?;
+        self.catalog_server(&book.server)?;
+        let own = self.catalog_download_folder(&book.server)?;
+        let here = std::fs::canonicalize(folder).ok()?;
+        (here == std::fs::canonicalize(own).ok()?)
+            .then(|| (folder.to_owned(), file.to_owned(), book))
     }
 
-    /// Sets the book at `path`'s own sync choice (empty, `off`, or a
-    /// server id) in its record. False when it has no record, or it could
-    /// not be saved.
+    /// The record of the book at `path`, if textweaver downloaded it into
+    /// the folder of the saved server it came from: for position sync
+    /// (lane 5), which server it came from and its own sync choice. A
+    /// sample says so (`sample`); position sync leaves it alone.
+    #[allow(dead_code)]
+    pub(crate) fn catalog_book_record(&self, path: &Path) -> Option<Book> {
+        self.catalog_trusted_book(path).map(|(_, _, b)| b)
+    }
+
+    /// Sets the book at `path`'s own sync choice in its record: empty,
+    /// `off`, or a saved server's id. False when the choice is none of
+    /// those, the book has no trusted record ([`Self::catalog_book_record`]),
+    /// or it could not be saved.
     #[allow(dead_code)]
     pub(crate) fn catalog_set_book_sync(&mut self, path: &Path, sync: &str) -> bool {
-        let (Some(folder), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str()))
-        else {
+        let sync = sync.trim();
+        if !(sync.is_empty() || sync == "off" || self.catalog_server(sync).is_some()) {
+            return false;
+        }
+        let Some((folder, file, _)) = self.catalog_trusted_book(path) else {
             return false;
         };
-        let mut r = record::load(folder);
-        let Some(book) = r.books.get_mut(name) else {
-            return false;
-        };
-        book.sync = clean_text(sync, 128);
-        let saved = record::save(folder, &r).is_ok();
-        self.catalog_download_record_changed(folder);
-        saved
+        let mut found = false;
+        let done = record::update(&folder, |r| {
+            if let Some(b) = r.books.get_mut(&file) {
+                b.sync = sync.to_owned();
+                found = true;
+            }
+        });
+        self.catalog_download_record_changed(&folder);
+        found && done.is_ok()
     }
 
     /// Server `id` changed (an edit, Sign out, a consent taken back, or
     /// forgetting it): its downloads under way stop, and those waiting are
-    /// dropped, since they were chosen under what it was.
+    /// dropped, since they were chosen under what it was. Their partial
+    /// files go.
     pub(crate) fn catalog_downloads_server_changed(&mut self, id: &str) {
         let mut dropped = false;
-        let d = &mut self.catalog_downloads;
-        for item in d.items.iter_mut().filter(|i| i.book.server == id) {
-            if let State::Running(run) = &item.state {
-                run.cancel.store(true, Ordering::Relaxed);
-                dropped = true;
-            }
-            if item.state.kept() {
-                dropped = true;
-            }
+        let ids: Vec<u64> = self
+            .catalog_downloads
+            .items
+            .iter()
+            .filter(|i| i.book.server == id && i.state.kept())
+            .map(|i| i.id)
+            .collect();
+        for n in ids {
+            dropped = true;
+            self.catalog_download_remove(n);
         }
-        d.items.retain(|i| {
-            i.book.server != id
-                || !(i.state.kept()
-                    || matches!(i.state, State::Failed(_, Need::Password | Need::Address)))
-        });
-        d.asks.retain(|a| match a {
-            Ask::Large(i) | Ask::SaveOnly(i) => i.book.server != id,
-            _ => true,
-        });
-        d.passwords.retain(|s| s != id);
-        let ids: Vec<u64> = d.items.iter().map(|i| i.id).collect();
-        d.asks.retain(|a| a.item().is_none_or(|i| ids.contains(&i)));
+        let left: Vec<u64> = self.catalog_downloads.items.iter().map(|i| i.id).collect();
+        let d = &mut self.catalog_downloads;
         if d.question.as_ref().is_some_and(|(a, _, _)| {
-            a.item().is_some_and(|i| !ids.contains(&i))
+            a.item().is_some_and(|i| !left.contains(&i))
                 || matches!(a, Ask::Large(i) | Ask::SaveOnly(i) if i.book.server == id)
         }) {
             d.question = None;
@@ -419,16 +493,32 @@ impl App {
     }
 
     /// Server `id` is forgotten (R9): its downloads go, from the list and
-    /// the saved queue, and its id leaves every book's own sync choice.
-    /// The books and their record stay.
+    /// the saved queue, with their partial files, and its id leaves every
+    /// book's own sync choice. The books and their record stay.
     pub(crate) fn catalog_downloads_forget(&mut self, id: &str) {
         self.catalog_downloads_server_changed(id);
-        self.catalog_downloads.items.retain(|i| i.book.server != id);
+        let ids: Vec<u64> = self
+            .catalog_downloads
+            .items
+            .iter()
+            .filter(|i| i.book.server == id)
+            .map(|i| i.id)
+            .collect();
+        for n in ids {
+            self.catalog_download_remove(n);
+        }
         self.catalog_downloads_save();
         for folder in self.catalog_download_folders() {
-            let mut r = record::load(&folder);
-            if r.forget_sync(id) {
-                let _ = record::save(&folder, &r);
+            // Only a record that can be read is changed; one that cannot
+            // is left as it is.
+            let holds = matches!(
+                record::read(&folder),
+                record::Loaded::Read { ref record, .. } if record.books.values().any(|b| b.sync == id)
+            );
+            if holds {
+                let _ = record::update(&folder, |r| {
+                    r.forget_sync(id);
+                });
                 self.catalog_download_record_changed(&folder);
             }
         }
@@ -516,7 +606,7 @@ impl App {
             self.error(&m);
             return None;
         }
-        // The same book again (E3).
+        // The same book again (E3); a sample is never the book.
         if !sample {
             let r = self.catalog_download_record(&folder);
             match r.known(&folder, server, &entry.id, entry.updated.as_deref()) {
@@ -572,6 +662,20 @@ impl App {
             return None;
         }
         let opened_then = self.catalog_download_current();
+        let (bare, cut) = record::bare(&chosen.href.stored());
+        let mark = self.catalog_download_mark(server);
+        // Chosen again after a broken or stopped run, under the same
+        // server: the validator carries over, so the partial file resumes.
+        let before = self.catalog_downloads.items.iter().position(|i| {
+            i.state.finished()
+                && !matches!(i.state, State::Done(_) | State::Saved(_))
+                && i.book.server == server
+                && i.book.entry == entry.id
+                && i.book.link == bare
+                && i.book.sample == sample
+                && i.book.mark == mark
+        });
+        let validator = before.and_then(|n| self.catalog_downloads.items.remove(n).book.validator);
         let item = Item {
             id: 0,
             book: Saved {
@@ -581,14 +685,16 @@ impl App {
                 title: clean_text(&entry.title, TITLE_MAX),
                 authors: entry.authors.iter().take(3).cloned().collect(),
                 updated: entry.updated.clone(),
-                link: chosen.href.stored(),
+                link: bare,
+                cut,
                 media: essence,
                 length: chosen.length,
                 sample,
                 later: !read,
-                mark: self.catalog_download_mark(server),
-                validator: None,
+                mark,
+                validator,
             },
+            full: Some(chosen.href.clone()),
             format: format.clone(),
             read,
             epoch: Some(self.catalog_server_epoch(server)),
@@ -616,7 +722,7 @@ impl App {
         let size = megabytes(item.book.length.unwrap_or(0));
         let q = self.msg_args(
             "catalog-download-large-ask",
-            &args!["size" => size, "title" => item.book.title.as_str()],
+            &args!["size" => size, "title" => self.catalog_download_title(&item.book)],
         );
         self.catalog_download_present(Ask::Large(Box::new(item)), q)
     }
@@ -626,7 +732,7 @@ impl App {
         let d = &mut self.catalog_downloads;
         d.next += 1;
         item.id = d.next;
-        let title = isolate(&item.book.title);
+        let title = self.catalog_download_title(&item.book);
         let waits = !self.catalog_download_can_start(&item.book.server);
         let m = if waits {
             self.msg_args("catalog-download-queued", &args!["title" => title])
@@ -645,12 +751,28 @@ impl App {
         self.catalog_downloads_pump();
     }
 
-    /// True when a download of server `id` may start now.
+    /// A book's title as said and shown: a sample says so.
+    fn catalog_download_title(&self, book: &Saved) -> String {
+        let title = isolate(&book.title);
+        if book.sample {
+            self.msg_args(
+                "name-catalog-download-sample-title",
+                &args!["title" => title],
+            )
+        } else {
+            title
+        }
+    }
+
+    /// True when a download of server `id` may start now: fewer than
+    /// [`MOST_AT_ONCE`] threads at work, ending ones counted, and none of
+    /// that server's.
     fn catalog_download_can_start(&self, id: &str) -> bool {
+        let d = &self.catalog_downloads;
         let running = |i: &&Item| matches!(i.state, State::Running(_));
-        let items = &self.catalog_downloads.items;
-        items.iter().filter(running).count() < MOST_AT_ONCE
-            && !items.iter().filter(running).any(|i| i.book.server == id)
+        d.items.iter().filter(running).count() + d.ending.len() < MOST_AT_ONCE
+            && !d.items.iter().filter(running).any(|i| i.book.server == id)
+            && !d.ending.iter().any(|e| e.server == id)
     }
 
     /// The document open now.
@@ -721,24 +843,32 @@ impl App {
             .remove(folder);
     }
 
-    /// What server `id`'s address and user are now, as a hash: a saved
-    /// download is started again only under the same.
+    /// What server `id`'s address, key and user are now: a SHA-256 hash,
+    /// whole, of its saved catalog fingerprint, its whole address (the key
+    /// in it too) and its user name, never the address itself. A held or
+    /// stale download is tried again only under the same. Empty for a
+    /// server that is not saved.
     fn catalog_download_mark(&self, id: &str) -> String {
-        let Some(entry) = self.catalog_server(id) else {
+        let Some(s) = self.catalog_server(id) else {
             return String::new();
         };
-        let where_ = match self.catalog_server_config(id, Endpoint::Catalog) {
-            Ok(c) if c.address.is_secret() => {
-                let scheme = if c.address.is_https() {
-                    "https"
-                } else {
-                    "http"
-                };
-                format!("{scheme}://{}:{}", c.address.host(), c.address.port())
-            }
-            _ => entry.catalog.trim().to_owned(),
+        let whole = match self.catalog_server_config(id, Endpoint::Catalog) {
+            Ok(c) => c.address.expose(),
+            Err(_) => s.catalog.trim().to_owned(),
         };
-        name::short_hash(&format!("{where_}\n{}", entry.username))
+        name::long_hash(&format!(
+            "textweaver download mark 1\n{}\n{whole}\n{}",
+            s.catalog_origin, s.username
+        ))
+    }
+
+    /// True when download `item` may be tried again by the reader's Enter:
+    /// its server is saved and is what it was when the book was chosen,
+    /// and its whole link is at hand.
+    fn catalog_download_retryable(&self, item: &Item) -> bool {
+        !item.book.mark.is_empty()
+            && item.book.mark == self.catalog_download_mark(&item.book.server)
+            && (item.full.is_some() || !item.book.cut)
     }
 
     // ---- The queue ----
@@ -779,7 +909,10 @@ impl App {
     }
 
     /// Reads the downloads saved last time, held until the reader starts
-    /// them, and says how many wait.
+    /// them, and says how many wait. A link saved whole by an earlier
+    /// version is read without its query and fragment, and the file is
+    /// written again clean. Then the partial files and records are tidied
+    /// ([`Self::catalog_downloads_tidy`]).
     fn catalog_downloads_load(&mut self) {
         self.catalog_downloads.loaded = true;
         let Some(file) = self.catalog_downloads_file() else {
@@ -787,23 +920,36 @@ impl App {
         };
         let fits =
             std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= record::MAX_BYTES);
-        if !fits {
-            return;
-        }
-        let Ok(q) = std::fs::read_to_string(&file)
-            .map_err(|_| ())
-            .and_then(|t| serde_json::from_str::<QueueFile>(&t).map_err(|_| ()))
-        else {
+        let read = fits
+            .then(|| {
+                std::fs::read_to_string(&file)
+                    .ok()
+                    .and_then(|t| serde_json::from_str::<QueueFile>(&t).ok())
+            })
+            .flatten();
+        if fits && read.is_none() {
             log::warn!("catalog downloads: the saved list is not readable");
-            return;
-        };
+        }
+        let q = read.filter(|q| q.version <= 1).unwrap_or_default();
         self.catalog_downloads.library_folder = q.library_folder;
         let mut n = 0usize;
+        let mut rewrite = false;
         for mut book in q.waiting.into_iter().take(MOST_ROWS) {
+            let (bare, cut) = record::bare(&book.link);
+            if cut {
+                book.link = bare;
+                book.cut = true;
+                rewrite = true;
+            }
             if SecretLink::from_stored(&book.link).is_none()
                 || self.catalog_server(&book.server).is_none()
             {
+                rewrite = true;
                 continue;
+            }
+            if book.validator.as_deref().is_some_and(|v| !validator_ok(v)) {
+                book.validator = None;
+                rewrite = true;
             }
             book.title = clean_text(&book.title, TITLE_MAX);
             book.server_name = clean_text(&book.server_name, TITLE_MAX);
@@ -815,6 +961,7 @@ impl App {
                 id: d.next,
                 read: !book.later,
                 book,
+                full: None,
                 format,
                 epoch: None,
                 state: State::Held,
@@ -822,20 +969,107 @@ impl App {
             });
             n += 1;
         }
+        if rewrite {
+            self.catalog_downloads_save();
+        }
+        self.catalog_downloads_tidy();
         if n > 0 {
             let m = self.msg_args("catalog-downloads-waiting", &args!["count" => n]);
             self.note(&m);
         }
     }
 
+    /// At start: in each saved server's folder, removes textweaver's own
+    /// partial files ([`fetch::is_partial_name`]) the saved queue does not
+    /// name, and writes a record that still holds a query again clean.
+    fn catalog_downloads_tidy(&mut self) {
+        let ids: Vec<String> = self.settings.catalogs.servers.keys().cloned().collect();
+        for id in ids {
+            let Some(folder) = self.catalog_download_folder(&id) else {
+                continue;
+            };
+            let named: Vec<String> = self
+                .catalog_downloads
+                .items
+                .iter()
+                .filter(|i| i.book.server == id)
+                .map(|i| partial_name(&i.book))
+                .collect();
+            for n in fetch::partial_names(&folder) {
+                if !named.contains(&n) {
+                    fetch::remove_partial(&folder, &n);
+                }
+            }
+            if matches!(
+                record::read(&folder),
+                record::Loaded::Read { clean: false, .. }
+            ) {
+                let _ = record::update(&folder, |_| {});
+                self.catalog_download_record_changed(&folder);
+            }
+        }
+    }
+
+    /// Takes download `id` out of the list for good: a running one is
+    /// stopped and its thread counted until it ends; its partial file goes.
+    fn catalog_download_remove(&mut self, id: u64) {
+        let Some(pos) = self.catalog_downloads.items.iter().position(|i| i.id == id) else {
+            return;
+        };
+        let item = self.catalog_downloads.items.remove(pos);
+        self.catalog_download_let_go(item.state, &item.book, true);
+    }
+
+    /// What is left of a download's state when its row moves on: a
+    /// running thread is stopped and counted until it ends; the partial
+    /// file goes when `discard`, at once or when the thread has ended.
+    fn catalog_download_let_go(&mut self, state: State, book: &Saved, discard: bool) {
+        let folder = self.catalog_download_folder(&book.server);
+        let partial = partial_name(book);
+        match state {
+            State::Running(run) => {
+                run.cancel.store(true, Ordering::Relaxed);
+                self.catalog_downloads.ending.push(Ending {
+                    rx: run.rx,
+                    server: book.server.clone(),
+                    folder,
+                    partial,
+                    discard,
+                });
+            }
+            _ if discard => {
+                if let Some(folder) = folder {
+                    fetch::remove_partial(&folder, &partial);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Download `id`'s partial file goes, when no thread of it is at work.
+    fn catalog_download_drop_partial(&self, id: u64) {
+        let Some(item) = self.item(id) else {
+            return;
+        };
+        if matches!(item.state, State::Running(_)) {
+            return;
+        }
+        if let Some(folder) = self.catalog_download_folder(&item.book.server) {
+            fetch::remove_partial(&folder, &partial_name(&item.book));
+        }
+    }
+
     /// Keeps the list within [`MOST_ROWS`]: the oldest finished go.
     fn catalog_downloads_trim(&mut self) {
-        let items = &mut self.catalog_downloads.items;
-        while items.len() > MOST_ROWS {
-            match items.iter().position(|i| i.state.finished()) {
-                Some(i) => {
-                    items.remove(i);
-                }
+        while self.catalog_downloads.items.len() > MOST_ROWS {
+            let old = self
+                .catalog_downloads
+                .items
+                .iter()
+                .find(|i| i.state.finished())
+                .map(|i| i.id);
+            match old {
+                Some(id) => self.catalog_download_remove(id),
                 None => break,
             }
         }
@@ -870,9 +1104,16 @@ impl App {
     }
 
     /// Marks download `id` failed with `message`.
-    fn catalog_download_fail(&mut self, id: u64, message: String, need: Need) {
+    fn catalog_download_fail(&mut self, id: u64, message: String) {
         if let Some(item) = self.item_mut(id) {
-            item.state = State::Failed(message, need);
+            item.state = State::Failed(message);
+        }
+    }
+
+    /// Marks download `id` stale: the server changed since it was chosen.
+    fn catalog_download_stale(&mut self, id: u64) {
+        if let Some(item) = self.item_mut(id) {
+            item.state = State::Stale;
         }
     }
 
@@ -886,24 +1127,20 @@ impl App {
         let name = self.catalog_server_name(&server);
         let stale = self.catalog_server(&server).is_none()
             || item.epoch != Some(self.catalog_server_epoch(&server));
-        if stale {
-            let m = self.msg_args("catalog-download-stale", &args!["server" => name]);
-            self.catalog_download_fail(id, m, Need::Stale);
-            return;
-        }
-        // A changed address waits for the reader's answer: nothing is sent.
-        if matches!(
+        // A changed address is the server changed: links found at the old
+        // one are not fetched at the new one.
+        let moved = matches!(
             self.catalog_server_config(&server, Endpoint::Catalog),
             Err(ConfigProblem::AddressChanged)
-        ) {
-            let m = self.msg_args("catalog-address-changed", &args!["server" => name]);
-            self.catalog_download_fail(id, m, Need::Address);
+        );
+        if stale || moved {
+            self.catalog_download_stale(id);
             return;
         }
         let (client, prefix) = match self.catalog_client(&server) {
             Ok(c) => c,
             Err(m) => {
-                self.catalog_download_fail(id, m, Need::Nothing);
+                self.catalog_download_fail(id, m);
                 return;
             }
         };
@@ -912,36 +1149,46 @@ impl App {
             return;
         };
         if item.epoch != Some(self.catalog_server_epoch(&server)) {
-            let m = self.msg_args("catalog-download-stale", &args!["server" => name]);
-            self.catalog_download_fail(id, m, Need::Stale);
+            self.catalog_download_stale(id);
             return;
         }
-        let address = SecretLink::from_stored(&item.book.link)
-            .and_then(|l| crate::catalog_browse::address_of(client.server(), prefix.as_ref(), &l));
-        let (Some(address), Some(folder)) = (address, self.catalog_download_folder(&server)) else {
-            let m = self.msg_args("catalog-link-refused", &args!["server" => name]);
-            self.catalog_download_fail(id, m, Need::Nothing);
+        let link = match &item.full {
+            Some(full) => Some(full.clone()),
+            None if item.book.cut => None,
+            None => SecretLink::from_stored(&item.book.link),
+        };
+        let Some(link) = link else {
+            let m = self.msg_args(
+                "catalog-download-link-not-kept",
+                &args!["title" => self.catalog_download_title(&item.book)],
+            );
+            self.catalog_download_fail(id, m);
             return;
         };
-        let key = name::short_hash(&format!(
-            "{}\n{}\n{}\n{}",
-            item.book.server, item.book.entry, item.book.link, item.book.sample
-        ));
+        let address = crate::catalog_browse::address_of(client.server(), prefix.as_ref(), &link);
+        let (Some(address), Some(folder)) = (address, self.catalog_download_folder(&server)) else {
+            let m = self.msg_args("catalog-link-refused", &args!["server" => name]);
+            self.catalog_download_fail(id, m);
+            return;
+        };
         let partial = folder
             .join(OWN_DIR)
             .join(PARTIAL_DIR)
-            .join(format!("{key}.part"));
+            .join(partial_name(&item.book));
         let from = std::fs::metadata(&partial).map_or(0, |m| m.len());
         let resume = item
             .book
             .validator
             .clone()
-            .filter(|v| !v.is_empty() && from > 0)
+            .filter(|v| validator_ok(v) && from > 0)
             .map(|validator| Resume { from, validator });
         let limit = self.settings.catalogs.largest_download_bytes();
         let cancel = Cancel::default();
         let request = Request::book(address, limit).cancel(Arc::clone(&cancel));
-        let base = name::base_name(&item.book.title, &item.book.authors, &item.book.entry);
+        let mut base = name::base_name(&item.book.title, &item.book.authors, &item.book.entry);
+        if item.book.sample {
+            base = format!("sample-{base}");
+        }
         let job = fetch::Job {
             client: Arc::clone(&client),
             request,
@@ -964,7 +1211,7 @@ impl App {
             .spawn(move || fetch::run(job, &tx));
         if spawned.is_err() {
             let m = self.msg("catalog-reason-not-saved");
-            self.catalog_download_fail(id, m, Need::Nothing);
+            self.catalog_download_fail(id, m);
             return;
         }
         if let Some(item) = self.item_mut(id) {
@@ -981,15 +1228,16 @@ impl App {
 
     // ---- The tick ----
 
-    /// Reads the downloads under way, starts those that can start, and
-    /// asks a question that waited. Shows the Downloads list again when it
-    /// is open and anything changed.
+    /// Reads the downloads under way and starts those that can start.
+    /// Shows the Downloads list again when it is open and anything
+    /// changed. It never opens a question or a prompt: a download that
+    /// needs the reader waits for Enter on its row.
     pub(crate) fn catalog_downloads_tick(&mut self, _now: Instant) -> Vec<Effect> {
         let mut effects = Vec::new();
         if !self.catalog_downloads.loaded {
             self.catalog_downloads_load();
         }
-        let mut changed = false;
+        let mut changed = self.catalog_downloads_reap();
         let running: Vec<u64> = self
             .catalog_downloads
             .items
@@ -1004,7 +1252,6 @@ impl App {
             self.catalog_downloads_save();
             self.catalog_downloads_pump();
         }
-        effects.extend(self.catalog_downloads_next_question());
         if changed && self.list == Some(ListKind::CatalogDownloads) && self.list_model.is_some() {
             self.list_reshow_quiet = true;
             effects.extend(self.catalog_downloads_show(None));
@@ -1012,22 +1259,48 @@ impl App {
         effects
     }
 
+    /// Lets go of the threads that have ended, their partial files removed
+    /// when that was asked. True when any ended.
+    fn catalog_downloads_reap(&mut self) -> bool {
+        let mut ended = false;
+        let mut i = 0;
+        while i < self.catalog_downloads.ending.len() {
+            let gone = loop {
+                match self.catalog_downloads.ending[i].rx.try_recv() {
+                    Ok(_) => {}
+                    Err(TryRecvError::Empty) => break false,
+                    Err(TryRecvError::Disconnected) => break true,
+                }
+            };
+            if gone {
+                let e = self.catalog_downloads.ending.remove(i);
+                if e.discard
+                    && let Some(folder) = e.folder
+                {
+                    fetch::remove_partial(&folder, &e.partial);
+                }
+                ended = true;
+            } else {
+                i += 1;
+            }
+        }
+        ended
+    }
+
     /// Reads download `id`'s news. True when its state changed.
     fn catalog_download_poll(&mut self, id: u64, effects: &mut Vec<Effect>) -> bool {
-        // A server changed since the download started: it stops.
+        // A server changed since the download started: it stops, its
+        // partial file kept for Enter to try again.
         let stale = self.item(id).is_some_and(|i| {
             self.catalog_server(&i.book.server).is_none()
                 || i.epoch != Some(self.catalog_server_epoch(&i.book.server))
         });
-        if stale && let Some(State::Running(run)) = self.item(id).map(|i| &i.state) {
-            run.cancel.store(true, Ordering::Relaxed);
-            let server = self
-                .item(id)
-                .map(|i| i.book.server.clone())
-                .unwrap_or_default();
-            let name = self.catalog_server_name(&server);
-            let m = self.msg_args("catalog-download-stale", &args!["server" => name]);
-            self.catalog_download_fail(id, m, Need::Stale);
+        if stale {
+            if let Some(item) = self.item_mut(id) {
+                let state = std::mem::replace(&mut item.state, State::Stale);
+                let book = item.book.clone();
+                self.catalog_download_let_go(state, &book, false);
+            }
             return true;
         }
         let mut events = Vec::new();
@@ -1054,7 +1327,7 @@ impl App {
                 .is_some_and(|i| matches!(i.state, State::Running(_)))
         {
             let m = self.msg("catalog-reason-other");
-            self.catalog_download_fail(id, m, Need::Nothing);
+            self.catalog_download_fail(id, m);
             changed = true;
         }
         changed
@@ -1065,7 +1338,7 @@ impl App {
         match event {
             Event::Opened { validator, total } => {
                 if let Some(item) = self.item_mut(id) {
-                    item.book.validator = validator;
+                    item.book.validator = validator.filter(|v| validator_ok(v));
                     if let State::Running(run) = &mut item.state {
                         run.total = total.or(item.book.length);
                     }
@@ -1075,7 +1348,7 @@ impl App {
                 false
             }
             Event::Progress(kept) => {
-                let mut say = None;
+                let mut tenth_now = None;
                 if let Some(item) = self.item_mut(id)
                     && let State::Running(run) = &mut item.state
                 {
@@ -1084,16 +1357,30 @@ impl App {
                         let tenth = (kept.min(total) * 10 / total).min(9);
                         if tenth > run.said {
                             run.said = tenth;
-                            say = Some((tenth * 10, item.book.title.clone()));
+                            tenth_now = Some(tenth * 10);
                         }
                     }
                 }
-                if let Some((percent, title)) = say {
+                // At a new tenth, at most once in ten seconds for all
+                // downloads, and never over continuous reading.
+                let quiet = self
+                    .catalog_downloads
+                    .said_at
+                    .is_some_and(|t| t.elapsed() < PROGRESS_GAP);
+                if let Some(percent) = tenth_now
+                    && !quiet
+                    && self.playback != Playback::Reading
+                {
+                    let title = self
+                        .item(id)
+                        .map(|i| self.catalog_download_title(&i.book))
+                        .unwrap_or_default();
                     let m = self.msg_args(
                         "catalog-download-progress",
-                        &args!["percent" => percent, "title" => isolate(&title)],
+                        &args!["percent" => percent, "title" => title],
                     );
                     self.say_progress(&m);
+                    self.catalog_downloads.said_at = Some(Instant::now());
                 }
                 self.list == Some(ListKind::CatalogDownloads)
             }
@@ -1104,7 +1391,7 @@ impl App {
             Event::NotABook(seen) => {
                 let title = self
                     .item(id)
-                    .map(|i| isolate(&i.book.title))
+                    .map(|i| self.catalog_download_title(&i.book))
                     .unwrap_or_default();
                 let kind = self.msg(sniff::kind_id(seen));
                 let m = self.msg_args(
@@ -1115,7 +1402,7 @@ impl App {
                 if let Some(item) = self.item_mut(id) {
                     item.book.validator = None;
                 }
-                self.catalog_download_fail(id, m, Need::Nothing);
+                self.catalog_download_fail(id, m);
                 true
             }
             Event::Failed(f) => {
@@ -1125,7 +1412,7 @@ impl App {
             Event::NotSaved => {
                 let title = self
                     .item(id)
-                    .map(|i| isolate(&i.book.title))
+                    .map(|i| self.catalog_download_title(&i.book))
                     .unwrap_or_default();
                 let reason = self.msg("catalog-reason-not-saved");
                 let m = self.msg_args(
@@ -1133,7 +1420,7 @@ impl App {
                     &args!["title" => title, "reason" => reason.as_str()],
                 );
                 self.error(&m);
-                self.catalog_download_fail(id, reason, Need::Nothing);
+                self.catalog_download_fail(id, reason);
                 true
             }
         }
@@ -1164,11 +1451,13 @@ impl App {
             format: item.book.media.clone(),
             size,
             title: item.book.title.clone(),
-            sync: String::new(),
+            sample: item.book.sample,
+            ..Book::default()
         };
         let readable = item.format.readable();
         let (read, later, opened_then) = (item.read, item.book.later, item.opened_then.clone());
-        let title = isolate(&item.book.title);
+        let title = self.catalog_download_title(&item.book);
+        let server_name = item.book.server_name.clone();
         // What the server learned (a sign-in that worked, Digest) goes to
         // the saved servers.
         if let Some(client) = client {
@@ -1177,10 +1466,18 @@ impl App {
         if let (Some(folder), Some(name)) =
             (path.parent(), path.file_name().and_then(|n| n.to_str()))
         {
-            let mut r = record::load(folder);
-            r.books.insert(name.to_owned(), book);
-            if let Err(e) = record::save(folder, &r) {
-                log::warn!("catalog record: not saved ({:?})", e.kind());
+            match record::update(folder, |r| {
+                r.books.insert(name.to_owned(), book);
+            }) {
+                Ok(record::Updated::Saved) => {}
+                Ok(record::Updated::SetAside(kept)) => {
+                    let m = self.msg_args(
+                        "catalog-record-set-aside",
+                        &args!["server" => server_name, "name" => kept],
+                    );
+                    self.note(&m);
+                }
+                Err(e) => log::warn!("catalog record: not saved ({:?})", e.kind()),
             }
             self.catalog_download_record_changed(folder);
         }
@@ -1273,72 +1570,69 @@ impl App {
         self.catalog_downloads_save();
     }
 
-    /// Download `id` failed: a question, a password, or a reason in words.
+    /// Download `id` waits for the reader: its row says so, and one line
+    /// says it once. Nothing opens until the reader presses Enter on it.
+    fn catalog_download_wait(&mut self, id: u64, pending: Pending) {
+        let Some(item) = self.item(id) else {
+            return;
+        };
+        let title = self.catalog_download_title(&item.book);
+        let server = self.catalog_server_name(&item.book.server);
+        let m = if pending == Pending::Password {
+            self.msg_args(
+                "catalog-download-password-needed",
+                &args!["server" => server, "title" => title],
+            )
+        } else {
+            self.msg_args("catalog-download-waiting-answer", &args!["title" => title])
+        };
+        if let Some(item) = self.item_mut(id) {
+            item.state = State::Asking(pending);
+        }
+        self.note(&m);
+    }
+
+    /// Download `id` failed: it waits for the reader, or says why in
+    /// words. A refusal's partial file goes; a broken one stays for a
+    /// resume until the row leaves the list.
     fn catalog_download_failed(&mut self, id: u64, failure: Failure) {
         let Some(item) = self.item(id) else {
             return;
         };
         let server = item.book.server.clone();
-        let title = isolate(&item.book.title);
+        let title = self.catalog_download_title(&item.book);
         let name = self.catalog_server_name(&server);
-        let asking = |app: &mut App| {
-            if let Some(item) = app.item_mut(id) {
-                item.state = State::Asking;
-            }
-        };
         match failure {
             Failure::Stopped => {
                 if let Some(item) = self.item_mut(id) {
                     item.state = State::Stopped;
                 }
             }
-            Failure::PlainLinkNotAllowed => {
-                asking(self);
-                self.catalog_downloads.asks.push_back(Ask::PlainLink(id));
-            }
+            Failure::PlainLinkNotAllowed => self.catalog_download_wait(id, Pending::PlainLink),
             Failure::PrivateAddress {
                 host,
                 own_server: false,
-            } => {
-                asking(self);
-                self.catalog_downloads
-                    .asks
-                    .push_back(Ask::PrivateLink(id, host));
-            }
+            } => self.catalog_download_wait(id, Pending::PrivateLink(host)),
             Failure::PrivateAddress {
                 host,
                 own_server: true,
-            } => {
-                asking(self);
-                self.catalog_downloads.asks.push_back(Ask::Home(id, host));
-            }
-            Failure::PlainHttpNotAllowed => {
-                asking(self);
-                self.catalog_downloads.asks.push_back(Ask::PlainHttp(id));
-            }
-            Failure::SignInNeeded(_) => {
-                let m = self.msg_args(
-                    "catalog-download-password-needed",
-                    &args!["server" => name, "title" => title],
-                );
-                self.catalog_download_fail(id, m, Need::Password);
-                if !self.catalog_downloads.passwords.contains(&server) {
-                    self.catalog_downloads.passwords.push_back(server);
-                }
-            }
+            } => self.catalog_download_wait(id, Pending::Home(host)),
+            Failure::PlainHttpNotAllowed => self.catalog_download_wait(id, Pending::PlainHttp),
+            Failure::SignInNeeded(_) => self.catalog_download_wait(id, Pending::Password),
             Failure::SignInRefused => {
                 // The saved servers drop a password the server refused;
                 // none is kept from a download.
                 self.catalog_password_refused(&server, Endpoint::Catalog);
                 let m = self.msg_args("catalog-sign-in-refused", &args!["server" => name]);
                 self.error(&m);
-                self.catalog_download_fail(id, m, Need::Nothing);
+                self.catalog_download_fail(id, m);
+                self.catalog_download_drop_partial(id);
             }
             Failure::Failed(Reason::NoNetwork) => {
                 let m = self.msg("catalog-offline");
                 self.error(&m);
                 let reason = self.msg(Reason::NoNetwork.message_id());
-                self.catalog_download_fail(id, reason, Need::Nothing);
+                self.catalog_download_fail(id, reason);
             }
             Failure::Failed(r) => {
                 let reason = self.msg(r.message_id());
@@ -1347,7 +1641,10 @@ impl App {
                     &args!["title" => title, "reason" => reason.as_str()],
                 );
                 self.error(&m);
-                self.catalog_download_fail(id, reason, Need::Nothing);
+                self.catalog_download_fail(id, reason);
+                if r == Reason::TooLarge {
+                    self.catalog_download_drop_partial(id);
+                }
             }
             other => {
                 let id_text = match other {
@@ -1361,49 +1658,54 @@ impl App {
                 };
                 let m = self.msg_args(id_text, &args!["server" => name]);
                 self.error(&m);
-                self.catalog_download_fail(id, m, Need::Nothing);
+                self.catalog_download_fail(id, m);
+                self.catalog_download_drop_partial(id);
             }
         }
     }
 
     // ---- Questions ----
 
-    /// Asks the next waiting question when nothing else is open.
-    fn catalog_downloads_next_question(&mut self) -> Vec<Effect> {
-        if self.confirmation_pending() || self.mode.is_prompt() {
-            return Vec::new();
-        }
-        if let Some(server) = self.catalog_downloads.passwords.pop_front() {
-            if self.catalog_server(&server).is_none() {
-                return Vec::new();
-            }
-            self.list = None;
-            self.list_model = None;
-            return self.catalog_ask_password(&server, Endpoint::Catalog, Some(after_password));
-        }
-        let Some(ask) = self.catalog_downloads.asks.pop_front() else {
-            return Vec::new();
+    /// The question download `id` waits for, asked now: only ever from
+    /// the reader's Enter on its row in Downloads.
+    fn catalog_download_ask_pending(&mut self, id: u64, pending: Pending) -> Vec<Effect> {
+        let Some(item) = self.item(id) else {
+            return self.catalog_downloads_show(Some(0));
         };
-        let Some(item) = ask.item().and_then(|i| self.item(i)) else {
-            return Vec::new();
-        };
-        let name = self.catalog_server_name(&item.book.server);
-        let q = match &ask {
-            Ask::PlainLink(_) => self.msg("catalog-plain-download-ask"),
-            Ask::PrivateLink(_, host) => {
-                self.msg_args("catalog-private-link-ask", &args!["host" => host.as_str()])
+        let server = item.book.server.clone();
+        let title = self.catalog_download_title(&item.book);
+        let name = self.catalog_server_name(&server);
+        let host = item
+            .full
+            .as_ref()
+            .and_then(SecretLink::host)
+            .or_else(|| SecretLink::from_stored(&item.book.link).and_then(|l| l.host()))
+            .unwrap_or_else(|| name.clone());
+        let q = match &pending {
+            Pending::Password => {
+                self.list = None;
+                self.list_model = None;
+                return self.catalog_ask_password(&server, Endpoint::Catalog, Some(after_password));
             }
-            Ask::Home(_, host) => self.msg_args(
+            Pending::PlainLink => self.msg_args(
+                "catalog-plain-download-ask",
+                &args!["title" => title, "host" => host],
+            ),
+            Pending::PrivateLink(host) => self.msg_args(
+                "catalog-download-private-link-ask",
+                &args!["title" => title, "host" => host.as_str()],
+            ),
+            Pending::Home(host) => self.msg_args(
                 "catalog-home-server-ask",
                 &args!["server" => name, "host" => host.as_str()],
             ),
-            Ask::PlainHttp(_) => self.msg_args("catalog-plain-http-ask", &args!["server" => name]),
-            _ => return Vec::new(),
+            Pending::PlainHttp => self.msg_args("catalog-plain-http-ask", &args!["server" => name]),
         };
-        self.catalog_download_present(ask, q)
+        self.catalog_download_present(Ask::Pending(id, pending), q)
     }
 
-    /// Asks `ask` (y or n), the list kept to come back to.
+    /// Asks `ask` (y or n), the list kept to come back to. Called only on
+    /// the reader's own key, over the list it was pressed in.
     fn catalog_download_present(&mut self, ask: Ask, text: String) -> Vec<Effect> {
         let back = match self.list {
             Some(ListKind::Catalog) => Back::Catalog,
@@ -1460,14 +1762,17 @@ impl App {
             Ask::Cancel(id) => {
                 let title = self
                     .item(id)
-                    .map(|i| isolate(&i.book.title))
+                    .map(|i| self.catalog_download_title(&i.book))
                     .unwrap_or_default();
                 if yes {
+                    // Stopped by the reader: its partial file goes once
+                    // the thread has ended.
                     if let Some(item) = self.item_mut(id)
-                        && let State::Running(run) = &item.state
+                        && matches!(item.state, State::Running(_))
                     {
-                        run.cancel.store(true, Ordering::Relaxed);
-                        item.state = State::Stopped;
+                        let state = std::mem::replace(&mut item.state, State::Stopped);
+                        let book = item.book.clone();
+                        self.catalog_download_let_go(state, &book, true);
                     }
                     self.catalog_downloads_save();
                     self.catalog_downloads_pump();
@@ -1486,14 +1791,15 @@ impl App {
                         .items
                         .iter()
                         .find(|i| matches!(i.state, State::Running(_)))
-                        .map(|i| isolate(&i.book.title))
+                        .map(|i| self.catalog_download_title(&i.book))
                         .unwrap_or_default();
                     let m =
                         self.msg_args("catalog-download-still-running", &args!["title" => title]);
                     self.tell(&m);
                     return self.catalog_download_back(back);
                 }
-                // Stopped, and kept to be offered again next time.
+                // Stopped, and kept to be offered again next time, its
+                // partial file with it.
                 for item in &mut self.catalog_downloads.items {
                     if let State::Running(run) = &item.state {
                         run.cancel.store(true, Ordering::Relaxed);
@@ -1504,36 +1810,35 @@ impl App {
                 self.catalog_downloads.quitting = true;
                 return self.quit();
             }
-            Ask::PlainLink(id)
-            | Ask::PrivateLink(id, _)
-            | Ask::Home(id, _)
-            | Ask::PlainHttp(id) => {
+            Ask::Pending(id, pending) => {
                 let Some(server) = self.item(id).map(|i| i.book.server.clone()) else {
                     return self.catalog_download_back(back);
                 };
                 if !yes {
                     let m = self.msg("catalog-stopped");
                     self.tell(&m);
-                    self.catalog_download_fail(id, m, Need::Nothing);
+                    self.catalog_download_fail(id, m);
+                    self.catalog_download_drop_partial(id);
                     return self.catalog_download_back(back);
                 }
                 // The yes goes to this server's client only (B3, B4, R4).
                 match self.catalog_client(&server) {
-                    Ok((client, _)) => match ask {
-                        Ask::PlainLink(_) => client.allow_plain_links(),
-                        Ask::PrivateLink(..) => client.allow_private_links(),
-                        Ask::Home(..) => {
+                    Ok((client, _)) => match pending {
+                        Pending::PlainLink => client.allow_plain_links(),
+                        Pending::PrivateLink(_) => client.allow_private_links(),
+                        Pending::Home(_) => {
                             client.allow_home_server();
                             self.catalog_save_answer(&server, Endpoint::Catalog, Answer::Home);
                         }
-                        _ => {
+                        Pending::PlainHttp => {
                             client.allow_plain_http();
                             self.catalog_save_answer(&server, Endpoint::Catalog, Answer::PlainHttp);
                         }
+                        Pending::Password => {}
                     },
                     Err(m) => {
                         self.error(&m);
-                        self.catalog_download_fail(id, m, Need::Nothing);
+                        self.catalog_download_fail(id, m);
                         return self.catalog_download_back(back);
                     }
                 }
@@ -1557,20 +1862,59 @@ impl App {
         self.catalog_download_back(back)
     }
 
-    /// After the reader's password or answer for server `id`: its
-    /// downloads that waited on `need` go on, under what it is now.
-    fn catalog_downloads_retry_server(&mut self, id: &str, need: Need) -> Vec<Effect> {
-        let epoch = self.catalog_server_epoch(id);
-        for item in &mut self.catalog_downloads.items {
-            if item.book.server == id && matches!(item.state, State::Failed(_, n) if n == need) {
-                item.epoch = Some(epoch);
-                item.state = State::Waiting;
-            }
-        }
-        self.catalog_downloads_pump();
-        // Back to Downloads, where the row now says it is under way.
-        self.list_reshow_quiet = true;
-        self.catalog_downloads_show(Some(0))
+    // ---- Test support for the two apps ----
+
+    /// A download of server `server` comes to need the reader, as a
+    /// background download's answer would make it: a link into the
+    /// reader's own network, or a password when `password`. For the
+    /// terminal reader's and the app's tests ([`crate::testing`]).
+    pub(crate) fn catalog_download_test_needs(
+        &mut self,
+        server: &str,
+        title: &str,
+        password: bool,
+    ) {
+        let mark = self.catalog_download_mark(server);
+        let epoch = self.catalog_server_epoch(server);
+        let d = &mut self.catalog_downloads;
+        d.loaded = true;
+        d.next += 1;
+        let id = d.next;
+        d.items.push(Item {
+            id,
+            book: Saved {
+                server: server.to_owned(),
+                server_name: server.to_owned(),
+                entry: format!("urn:example:{id}"),
+                title: clean_text(title, TITLE_MAX),
+                link: "https://books.example.org/get/1".into(),
+                media: "text/plain".into(),
+                later: true,
+                mark,
+                ..Saved::default()
+            },
+            full: None,
+            format: Format::Text,
+            read: false,
+            epoch: Some(epoch),
+            state: State::Waiting,
+            opened_then: None,
+        });
+        let pending = if password {
+            Pending::Password
+        } else {
+            Pending::PrivateLink("192.0.2.7".into())
+        };
+        self.catalog_download_wait(id, pending);
+    }
+
+    /// How many downloads wait for the reader.
+    pub(crate) fn catalog_downloads_test_waiting(&self) -> usize {
+        self.catalog_downloads
+            .items
+            .iter()
+            .filter(|i| matches!(i.state, State::Asking(_)))
+            .count()
     }
 
     // ---- The Downloads list ----
@@ -1590,14 +1934,18 @@ impl App {
 
     /// A row's words, its state first.
     fn catalog_download_row(&self, item: &Item) -> String {
-        let title = isolate(&item.book.title);
+        let title = self.catalog_download_title(&item.book);
         let c = self.cat();
         match &item.state {
             State::Waiting => c.fmt(
                 "name-catalog-download-row-waiting",
                 &args!["title" => title],
             ),
-            State::Asking => c.fmt("name-catalog-download-row-asking", &args!["title" => title]),
+            State::Asking(Pending::Password) => c.fmt(
+                "name-catalog-download-row-password",
+                &args!["title" => title],
+            ),
+            State::Asking(_) => c.fmt("name-catalog-download-row-asking", &args!["title" => title]),
             State::Held => c.fmt("name-catalog-download-row-held", &args!["title" => title]),
             State::Running(run) => match run.total.filter(|&t| t > 0) {
                 Some(total) => c.fmt(
@@ -1615,9 +1963,16 @@ impl App {
             },
             State::Done(_) => c.fmt("name-catalog-download-row-done", &args!["title" => title]),
             State::Saved(_) => c.fmt("name-catalog-download-row-saved", &args!["title" => title]),
-            State::Failed(reason, _) => c.fmt(
+            State::Failed(reason) => c.fmt(
                 "name-catalog-download-row-failed",
                 &args!["title" => title, "reason" => reason.as_str()],
+            ),
+            State::Stale if self.catalog_download_retryable(item) => {
+                c.fmt("name-catalog-download-row-stale", &args!["title" => title])
+            }
+            State::Stale => c.fmt(
+                "name-catalog-download-row-stale-final",
+                &args!["title" => title],
             ),
             State::Stopped => c.fmt(
                 "name-catalog-download-row-stopped",
@@ -1676,9 +2031,17 @@ impl App {
         self.pending_list_focus = Some(n);
         match self.catalog_downloads.rows.get(n).copied() {
             Some(Row::ClearFinished) => {
-                let before = self.catalog_downloads.items.len();
-                self.catalog_downloads.items.retain(|i| !i.state.finished());
-                let count = before - self.catalog_downloads.items.len();
+                let done: Vec<u64> = self
+                    .catalog_downloads
+                    .items
+                    .iter()
+                    .filter(|i| i.state.finished())
+                    .map(|i| i.id)
+                    .collect();
+                let count = done.len();
+                for id in done {
+                    self.catalog_download_remove(id);
+                }
                 let m = if count == 0 {
                     self.msg("catalog-downloads-nothing-to-clear")
                 } else {
@@ -1692,7 +2055,8 @@ impl App {
         }
     }
 
-    /// Enter on download `id`: starts it, tries it again, or reads it.
+    /// Enter on download `id`: answers what it waits for, starts it, tries
+    /// it again, or reads it.
     fn catalog_download_enter(&mut self, id: u64, n: usize) -> Vec<Effect> {
         let Some(item) = self.item(id) else {
             return self.catalog_downloads_show(Some(n));
@@ -1715,46 +2079,23 @@ impl App {
                     .unwrap_or_default();
                 let m = self.msg_args(
                     "catalog-download-done",
-                    &args!["title" => isolate(&item.book.title), "folder" => folder],
+                    &args!["title" => self.catalog_download_title(&item.book), "folder" => folder],
                 );
                 self.tell(&m);
             }
-            State::Failed(m, Need::Stale) => {
-                let m = m.clone();
-                self.error(&m);
-            }
-            State::Failed(_, Need::Address) => {
-                self.list = None;
-                self.list_model = None;
-                return self.catalog_accept_address(
-                    &server,
-                    Endpoint::Catalog,
-                    Some(after_address),
-                );
-            }
-            State::Failed(_, Need::Password) => {
-                self.list = None;
-                self.list_model = None;
-                return self.catalog_ask_password(&server, Endpoint::Catalog, Some(after_password));
-            }
-            State::Held | State::Failed(..) | State::Stopped => {
-                // Started again under what the server is now, if it is
-                // still what it was when the book was chosen.
-                let same = item.book.mark == self.catalog_download_mark(&server);
-                let from_before = item.epoch.is_none();
-                if from_before && !same {
-                    let name = self.catalog_server_name(&server);
-                    let m = self.msg_args("catalog-download-stale", &args!["server" => name]);
-                    self.error(&m);
-                    self.catalog_download_fail(id, m, Need::Stale);
-                    return self.catalog_downloads_show(Some(n));
+            State::Asking(pending) => {
+                let pending = pending.clone();
+                if !self.catalog_download_retryable(item) {
+                    return self.catalog_download_not_again(id, n);
                 }
-                if !from_before && item.epoch != Some(self.catalog_server_epoch(&server)) {
-                    let name = self.catalog_server_name(&server);
-                    let m = self.msg_args("catalog-download-stale", &args!["server" => name]);
-                    self.error(&m);
-                    self.catalog_download_fail(id, m, Need::Stale);
-                    return self.catalog_downloads_show(Some(n));
+                self.pending_list_focus = Some(n);
+                return self.catalog_download_ask_pending(id, pending);
+            }
+            State::Held | State::Failed(_) | State::Stale | State::Stopped => {
+                // Started again under what the server is now, only while
+                // it is what it was when the book was chosen.
+                if !self.catalog_download_retryable(item) {
+                    return self.catalog_download_not_again(id, n);
                 }
                 let epoch = self.catalog_server_epoch(&server);
                 if let Some(item) = self.item_mut(id) {
@@ -1762,12 +2103,10 @@ impl App {
                     item.state = State::Waiting;
                     item.opened_then = None;
                 }
-                let title = isolate(
-                    &self
-                        .item(id)
-                        .map(|i| i.book.title.clone())
-                        .unwrap_or_default(),
-                );
+                let title = self
+                    .item(id)
+                    .map(|i| self.catalog_download_title(&i.book))
+                    .unwrap_or_default();
                 let waits = !self.catalog_download_can_start(&server);
                 let m = if waits {
                     self.msg_args("catalog-download-queued", &args!["title" => title])
@@ -1778,11 +2117,35 @@ impl App {
                 self.catalog_downloads_save();
                 self.catalog_downloads_pump();
             }
-            State::Waiting | State::Asking | State::Running(_) => {
+            State::Waiting | State::Running(_) => {
                 let row = self.catalog_download_row(item);
                 self.tell(&row);
             }
         }
+        self.list_reshow_quiet = true;
+        self.catalog_downloads_show(Some(n))
+    }
+
+    /// Enter on a download that cannot be tried again: why, in words. Its
+    /// row says so from now on.
+    fn catalog_download_not_again(&mut self, id: u64, n: usize) -> Vec<Effect> {
+        let Some(item) = self.item(id) else {
+            return self.catalog_downloads_show(Some(n));
+        };
+        let m = if item.book.cut && item.full.is_none() {
+            self.msg_args(
+                "catalog-download-link-not-kept",
+                &args!["title" => self.catalog_download_title(&item.book)],
+            )
+        } else {
+            let name = self.catalog_server_name(&item.book.server);
+            self.msg_args("catalog-download-stale", &args!["server" => name])
+        };
+        self.error(&m);
+        if !matches!(self.item(id).map(|i| &i.state), Some(State::Failed(_))) {
+            self.catalog_download_stale(id);
+        }
+        self.catalog_downloads_save();
         self.list_reshow_quiet = true;
         self.catalog_downloads_show(Some(n))
     }
@@ -1801,23 +2164,18 @@ impl App {
         let running = self
             .item(id)
             .is_some_and(|i| matches!(i.state, State::Running(_)));
+        let title = self
+            .item(id)
+            .map(|i| self.catalog_download_title(&i.book))
+            .unwrap_or_default();
         match key {
             ListKey::Escape | ListKey::Delete if running => {
-                let title = self
-                    .item(id)
-                    .map(|i| isolate(&i.book.title))
-                    .unwrap_or_default();
                 let q = self.msg_args("catalog-download-cancel-ask", &args!["title" => title]);
                 self.pending_list_focus = Some(n);
                 Some(self.catalog_download_present(Ask::Cancel(id), q))
             }
             ListKey::Delete => {
-                let title = self
-                    .item(id)
-                    .map(|i| isolate(&i.book.title))
-                    .unwrap_or_default();
-                self.catalog_downloads.items.retain(|i| i.id != id);
-                self.catalog_downloads.asks.retain(|a| a.item() != Some(id));
+                self.catalog_download_remove(id);
                 self.catalog_downloads_save();
                 let m = self.msg_args("catalog-download-removed", &args!["title" => title]);
                 self.tell(&m);
