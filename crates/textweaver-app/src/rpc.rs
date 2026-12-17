@@ -252,7 +252,10 @@ fn purpose_name(p: PromptPurpose) -> &'static str {
         PromptPurpose::JoinQrImage => "join_qr_image",
         PromptPurpose::CatalogSearch => "catalog_search",
         PromptPurpose::CatalogSearchAll => "catalog_search_all",
+        PromptPurpose::CatalogServer => "catalog_server",
         PromptPurpose::CatalogPassword => "catalog_password",
+        PromptPurpose::SaveCatalogServerFile => "save_catalog_server_file",
+        PromptPurpose::OpenCatalogServerFile => "open_catalog_server_file",
     }
 }
 
@@ -1206,7 +1209,7 @@ mod tests {
 
     /// Every prompt purpose and its protocol name: a change here is a
     /// protocol change, so clients are told (see the protocol version rule).
-    const PURPOSES: [(PromptPurpose, &str); 45] = [
+    const PURPOSES: [(PromptPurpose, &str); 48] = [
         (PromptPurpose::Find, "find"),
         (PromptPurpose::GoTo, "go_to"),
         (PromptPurpose::Open, "open"),
@@ -1251,7 +1254,16 @@ mod tests {
         (PromptPurpose::JoinQrImage, "join_qr_image"),
         (PromptPurpose::CatalogSearch, "catalog_search"),
         (PromptPurpose::CatalogSearchAll, "catalog_search_all"),
+        (PromptPurpose::CatalogServer, "catalog_server"),
         (PromptPurpose::CatalogPassword, "catalog_password"),
+        (
+            PromptPurpose::SaveCatalogServerFile,
+            "save_catalog_server_file",
+        ),
+        (
+            PromptPurpose::OpenCatalogServerFile,
+            "open_catalog_server_file",
+        ),
     ];
 
     #[test]
@@ -1306,7 +1318,10 @@ mod tests {
                 | PromptPurpose::JoinQrImage
                 | PromptPurpose::CatalogSearch
                 | PromptPurpose::CatalogSearchAll
-                | PromptPurpose::CatalogPassword => name,
+                | PromptPurpose::CatalogServer
+                | PromptPurpose::CatalogPassword
+                | PromptPurpose::SaveCatalogServerFile
+                | PromptPurpose::OpenCatalogServerFile => name,
             };
             assert!(!variant.is_empty());
         }

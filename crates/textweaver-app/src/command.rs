@@ -413,10 +413,19 @@ pub enum PromptPurpose {
     /// Answer is the words to search every catalog for, one after another;
     /// empty cancels (crate::catalog_browse).
     CatalogSearchAll,
-    /// Answer is the password of a catalog server that asked for a
-    /// sign-in; secret, held for this session only; empty cancels
-    /// (crate::catalog_browse).
+    /// A field of the catalog server form (crate::catalog_servers): Tab
+    /// and Shift+Tab move between fields, Enter tests and saves, Escape
+    /// cancels. Its password fields are masked.
+    CatalogServer,
+    /// Answer is a saved catalog server's password, masked; empty sends
+    /// nothing (crate::catalog_servers).
     CatalogPassword,
+    /// Answer is the file to save a catalog server to (`.twcatalog`),
+    /// without its password or a secret address. Empty cancels.
+    SaveCatalogServerFile,
+    /// Answer is a catalog server file to add a server from. Empty
+    /// cancels.
+    OpenCatalogServerFile,
 }
 
 impl PromptPurpose {
@@ -478,7 +487,12 @@ impl PromptPurpose {
             // The app names the catalog from the message catalog.
             PromptPurpose::CatalogSearch => "Search the catalog for, Enter cancels",
             PromptPurpose::CatalogSearchAll => "Search all catalogs for, Enter cancels",
-            PromptPurpose::CatalogPassword => "Password for the catalog, Enter cancels",
+            // The app labels each field from the message catalog.
+            PromptPurpose::CatalogServer => "Catalog server",
+            // The app names the server from the message catalog.
+            PromptPurpose::CatalogPassword => "Catalog server password",
+            PromptPurpose::SaveCatalogServerFile => "Save the server as file",
+            PromptPurpose::OpenCatalogServerFile => "Catalog server file to add",
         }
     }
 
@@ -503,7 +517,10 @@ impl PromptPurpose {
     pub fn is_form(self) -> bool {
         matches!(
             self,
-            PromptPurpose::DocumentDetails | PromptPurpose::LiveSetup | PromptPurpose::LiveCheckIn
+            PromptPurpose::DocumentDetails
+                | PromptPurpose::LiveSetup
+                | PromptPurpose::LiveCheckIn
+                | PromptPurpose::CatalogServer
         )
     }
 }

@@ -167,6 +167,8 @@ mod cards;
 mod catalog_browse;
 #[cfg(feature = "catalogs")]
 pub mod catalog_http;
+#[cfg(feature = "catalogs")]
+mod catalog_servers;
 mod catalogs;
 pub mod changes;
 // In-reader export, preview, and citations: the full modules with the

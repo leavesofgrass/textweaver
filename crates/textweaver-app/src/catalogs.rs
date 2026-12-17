@@ -210,13 +210,16 @@ pub(crate) fn register(app: &mut App) {
         let sync = POSITION_SYNC.contains(&action);
         #[cfg(feature = "catalogs")]
         {
-            let handler: crate::menu::Handler = if sync {
+            let stub: crate::menu::Handler = if sync {
                 App::position_sync_not_ready
             } else {
                 App::catalogs_not_ready
             };
-            // Browsing's own commands (crate::catalog_browse).
-            let handler = crate::catalog_browse::handler(action).unwrap_or(handler);
+            // Saved servers (crate::catalog_servers), then browsing
+            // (crate::catalog_browse), then the stubs.
+            let handler = crate::catalog_servers::handler(action)
+                .or_else(|| crate::catalog_browse::handler(action))
+                .unwrap_or(stub);
             app.register_handler(action, handler);
         }
         #[cfg(not(feature = "catalogs"))]
@@ -276,9 +279,12 @@ mod tests {
     fn each_stub_says_in_words_what_is_missing() {
         let mut app = App::new(crate::app::AppConfig::for_tests());
         for &action in COMMANDS {
-            // Browsing's own commands work (crate::catalog_browse).
+            // Saved servers (crate::catalog_servers) and browsing
+            // (crate::catalog_browse) are built.
             #[cfg(feature = "catalogs")]
-            if crate::catalog_browse::COMMANDS.contains(&action) {
+            if crate::catalog_servers::handler(action).is_some()
+                || crate::catalog_browse::COMMANDS.contains(&action)
+            {
                 continue;
             }
             app.dispatch(Command::Action(action));

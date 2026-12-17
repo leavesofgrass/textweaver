@@ -872,7 +872,9 @@ impl App {
             PromptKey::Enter => {
                 let answer = mb.text();
                 let purpose = mb.purpose;
-                if !secret {
+                // The catalog server form keeps no history: an address
+                // may hold a key, or a password typed inside it.
+                if !secret && purpose != PromptPurpose::CatalogServer {
                     self.remember_answer(purpose, &answer);
                 }
                 self.prompt_model = None;
@@ -953,7 +955,23 @@ impl App {
                 if mb.purpose == PromptPurpose::LiveCheckIn {
                     return self.checkin_move(text, step);
                 }
+                #[cfg(feature = "catalogs")]
+                if mb.purpose == PromptPurpose::CatalogServer {
+                    return self.catalog_form_move(text, step);
+                }
                 return self.details_move(text, step);
+            }
+            // A choice of the catalog server form changes in place; its
+            // other fields have no history to recall.
+            PromptKey::Up | PromptKey::Down if mb.purpose == PromptPurpose::CatalogServer => {
+                #[cfg(feature = "catalogs")]
+                {
+                    let step = if key == PromptKey::Down { 1 } else { -1 };
+                    if let Some(effects) = self.catalog_form_cycle(step) {
+                        return effects;
+                    }
+                }
+                return vec![Effect::Redraw];
             }
             // A choice of the live source form changes in place.
             PromptKey::Up | PromptKey::Down if mb.purpose == PromptPurpose::LiveSetup => {
