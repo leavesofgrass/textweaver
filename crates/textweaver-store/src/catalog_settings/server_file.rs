@@ -178,10 +178,14 @@ pub fn read_catalog_server_file(
         ..CatalogServer::default()
     };
     server.clear_consents();
-    // A separate sync user name means the sync login is its own. The
-    // server opens in the form, where the reader sees this and saves it;
-    // no password of this computer is under its new id.
-    server.sync_same_login = server.sync_username.trim().is_empty();
+    // "Same sign-in" is a consent, so a file never switches it on: the
+    // sync login starts as its own, under the catalog's user name when the
+    // file names none. The reader may switch it on in the form, and a save
+    // asks before the catalog password goes to another host.
+    server.sync_same_login = false;
+    if server.sync_username.trim().is_empty() && !server.sync.trim().is_empty() {
+        server.sync_username = server.username.clone();
+    }
     Ok((server, notes))
 }
 

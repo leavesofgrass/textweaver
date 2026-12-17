@@ -306,6 +306,7 @@ impl App {
         let s = &mut self.catalog_servers;
         s.signed_in.retain(|(sid, _), _| sid != id);
         s.held.retain(|(sid, _)| sid != id);
+        s.same_login_lost.remove(id);
         s.gates.remove(id);
         self.catalog_bump(id);
         result
@@ -465,6 +466,12 @@ impl App {
             }
         });
         self.catalog_servers.held.remove(&(id.to_owned(), end));
+        if end == Endpoint::Sync {
+            // The sync address is accepted as it is now, "same sign-in"
+            // with it: an earlier loss of it no longer speaks for the
+            // reader.
+            self.catalog_servers.same_login_lost.remove(id);
+        }
         self.catalog_bump(id);
     }
 
@@ -558,14 +565,25 @@ impl App {
         }
     }
 
-    /// "Keep the saved password for the new address? y or n", for `end`.
+    /// "Keep the saved password for HOST? y or n", for `end`'s moved
+    /// address: its host only, and what No does.
     fn catalog_keep_question(&self, id: &str, end: Endpoint) -> String {
         let m_id = match end {
-            Endpoint::Catalog => "catalog-keep-password-ask",
-            Endpoint::Sync => "position-sync-keep-password-ask",
+            Endpoint::Catalog => "catalog-keep-moved-ask",
+            Endpoint::Sync => "position-sync-keep-moved-ask",
         };
         let name = self.catalog_server_name(id);
-        self.msg_args(m_id, &args!["server" => name])
+        let host = self.catalog_host_said(id, end);
+        self.msg_args(m_id, &args!["server" => name, "host" => host])
+    }
+
+    /// The host of server `id`'s `end` address, for a question: never its
+    /// path, its key or a user name; the server's name when it has none.
+    fn catalog_host_said(&self, id: &str, end: Endpoint) -> String {
+        match self.catalog_address(id, end) {
+            Ok(a) if !a.host().is_empty() => a.host(),
+            _ => self.catalog_server_name(id),
+        }
     }
 
     /// The answer to "Keep the saved password for the new address?".
@@ -613,15 +631,17 @@ impl App {
                     let m = self.msg_args("position-sync-own-password", &args!["server" => name]);
                     self.tell(&m);
                 } else {
-                    let account = end.password_account(&id, &server);
-                    if self.catalog_drop_secret(&account).is_err() {
-                        let m =
-                            self.msg_args("catalog-password-not-removed", &args!["server" => name]);
-                        self.error(&m);
-                        return vec![Effect::Redraw];
-                    }
-                    let m = self.msg_args("catalog-password-forgotten", &args!["server" => name]);
+                    // Nothing the reader did not ask to lose: the saved
+                    // password stays saved, the address stays held, and
+                    // nothing is sent to it until the reader edits the
+                    // server or forgets the password.
+                    let host = self.catalog_host_said(&id, end);
+                    let m = self.msg_args(
+                        "catalog-keep-held",
+                        &args!["server" => name, "host" => host],
+                    );
                     self.tell(&m);
+                    return vec![Effect::Redraw];
                 }
             }
         }
@@ -786,6 +806,12 @@ impl App {
     // Called by the lanes that connect (browsing, downloads, sync).
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn catalog_learned(&mut self, id: &str, end: Endpoint, client: &Client) {
+        // An answer from an address the server no longer has (a request
+        // under way while an import moved it): nothing learned there
+        // speaks for the new one.
+        if !self.catalog_origin_ok(id, end) {
+            return;
+        }
         if client.digest_used() {
             let known = self.catalog_server(id).is_some_and(|s| match end {
                 Endpoint::Catalog => s.digest_used,

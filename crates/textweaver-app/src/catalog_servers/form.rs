@@ -314,6 +314,11 @@ pub(crate) struct Draft {
     pub(crate) forget_sync_password: bool,
     /// "Keep the saved password?" answered, for the catalog and sync.
     pub(crate) asked_keep: [bool; 2],
+    /// "Send the catalog password to sync too?" answered.
+    pub(crate) asked_same_login: bool,
+    /// The last test was refused the password, for the catalog and sync:
+    /// "Save anyway" then saves the server without it.
+    pub(crate) refused: [bool; 2],
     /// What a new address turned off that the reader had set for the old
     /// one, by its field's label, said once before the test.
     pub(crate) turned_off: Vec<String>,
@@ -955,6 +960,8 @@ impl App {
             forget_password: false,
             forget_sync_password: false,
             asked_keep: [false; 2],
+            asked_same_login: false,
+            refused: [false; 2],
             turned_off,
             from_file: matches!(form.origin, Origin::File(_)),
         }))

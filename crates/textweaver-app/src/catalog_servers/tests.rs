@@ -907,7 +907,9 @@ fn a_merge_import_that_moves_a_server_holds_its_password_until_yes() {
         .catalog_accept_address(id, Endpoint::Catalog, Some(then_said));
     rig.app.adopt(&effects, true);
     assert!(
-        rig.any("Keep the saved password? y or n. The catalog address of bound-merge changed"),
+        rig.any(
+            "Keep the saved password? y or n. The catalog address of bound-merge moved to 127.0.0.1;"
+        ),
         "{}",
         rig.all()
     );
@@ -923,7 +925,7 @@ fn a_merge_import_that_moves_a_server_holds_its_password_until_yes() {
 }
 
 #[test]
-fn a_replace_import_that_moves_a_server_and_a_no_forgets_the_password() {
+fn a_replace_import_that_moves_a_server_and_a_no_holds_the_password_back() {
     let first = StandIn::start(open_catalog);
     let second = StandIn::start(open_catalog);
     let mut rig = Rig::new();
@@ -935,10 +937,29 @@ fn a_replace_import_that_moves_a_server_and_a_no_forgets_the_password() {
         .app
         .catalog_accept_address(id, Endpoint::Catalog, Some(then_said));
     rig.app.adopt(&effects, true);
+    assert!(
+        rig.any("No holds the password back and deletes nothing."),
+        "{}",
+        rig.all()
+    );
     rig.confirm(Confirm::No);
-    assert!(rig.any("Forgot the saved password for bound-replace."));
-    assert!(rig.any("then bound-replace Catalog"), "{}", rig.all());
+    // Nothing deleted, nothing sent: the address stays held.
+    assert!(
+        rig.any("Held back: nothing goes to 127.0.0.1 for bound-replace."),
+        "{}",
+        rig.all()
+    );
+    assert!(!rig.any("then bound-replace Catalog"), "{}", rig.all());
+    assert_eq!(rig.stored(id).as_deref(), Some("pw-bound-replace"));
+    check_held(&rig, id);
+    // Forget a saved password, then the address is taken with no question.
+    rig.action(ActionId::CatalogForgetPassword);
     assert_eq!(rig.stored(id), None);
+    let effects = rig
+        .app
+        .catalog_accept_address(id, Endpoint::Catalog, Some(then_said));
+    rig.app.adopt(&effects, true);
+    assert!(rig.any("then bound-replace Catalog"), "{}", rig.all());
     assert!(rig.app.catalog_server_config(id, Endpoint::Catalog).is_ok());
 }
 
@@ -970,16 +991,18 @@ fn a_hand_edited_address_holds_the_password_and_asks_before_asking_for_one() {
         Some("pw-bound-hand"),
         "not deleted unasked"
     );
-    // Asking for a password asks first about the saved one; No forgets it
-    // and asks for a new one.
+    // Asking for a password asks first about the saved one; No holds it
+    // back, deletes nothing and asks for nothing.
     let effects = rig
         .app
         .catalog_ask_password(id, Endpoint::Catalog, Some(then_said));
     rig.app.adopt(&effects, true);
     assert!(rig.any("Keep the saved password? y or n"), "{}", rig.all());
     rig.confirm(Confirm::No);
-    assert_eq!(rig.app.prompt_purpose, PromptPurpose::CatalogPassword);
-    assert_eq!(rig.stored(id), None);
+    assert_ne!(rig.app.prompt_purpose, PromptPurpose::CatalogPassword);
+    assert!(rig.any("Held back: nothing goes to"), "{}", rig.all());
+    assert_eq!(rig.stored(id).as_deref(), Some("pw-bound-hand"));
+    check_held(&rig, id);
 }
 
 #[test]
@@ -1180,7 +1203,9 @@ fn a_new_sync_address_asks_about_the_password_it_would_be_sent() {
     rig.fill("Position sync address", &second.address("/sync/"));
     rig.key(PromptKey::Enter);
     assert!(
-        rig.any("Use the saved password for sync? y or n. The sync address of sync-moved changed."),
+        rig.any(
+            "Use the saved password for sync? y or n. The sync address of sync-moved is now at 127.0.0.1."
+        ),
         "{}",
         rig.all()
     );
@@ -1367,8 +1392,9 @@ fn a_moved_sync_address_asks_before_the_catalog_password_goes_to_it() {
             .app
             .catalog_accept_address(id, Endpoint::Sync, Some(then_said));
         rig.app.adopt(&effects, true);
-        let ask =
-            format!("Use the saved password for sync? y or n. The sync address of {id} changed.");
+        let ask = format!(
+            "Use the saved password for sync? y or n. The sync address of {id} moved to 127.0.0.1;"
+        );
         assert!(rig.any(&ask), "{id}: {}", rig.all());
         if remember {
             rig.confirm(Confirm::Yes);
@@ -1512,4 +1538,165 @@ fn the_forms_test_honors_sign_out_and_a_refused_password() {
         assert!(!sent, "{how}: the held-back password was sent");
         assert_eq!(rig.stored(id).as_deref(), Some("pw-held-back"), "{how}");
     }
+}
+
+// ---- The joined review's fixes ----
+
+/// A catalog that refuses every sign-in.
+fn refusing_catalog(_: &str) -> String {
+    reply(
+        "401 Unauthorized",
+        "WWW-Authenticate: Basic realm=\"books\"\r\n",
+        "",
+    )
+}
+
+/// True when any request `server` saw carried a sign-in or a sync key.
+fn got_a_secret(server: &StandIn) -> bool {
+    server.heads().iter().any(|h| {
+        let h = h.to_ascii_lowercase();
+        h.contains("authorization:") || h.contains("x-auth-key:")
+    })
+}
+
+/// Answers the save's remaining questions with Yes, until it is done.
+fn yes_until_saved(rig: &mut Rig) {
+    for _ in 0..6 {
+        if !rig.app.confirmation_pending() {
+            return;
+        }
+        rig.confirm(Confirm::Yes);
+    }
+    assert!(!rig.app.confirmation_pending(), "{}", rig.all());
+}
+
+#[test]
+fn a_server_file_never_turns_same_sign_in_on() {
+    for (n, other_host) in [(1, false), (2, true)] {
+        let catalog = StandIn::start(signed_catalog);
+        let other = StandIn::start(signed_catalog);
+        let sync = if other_host { &other } else { &catalog };
+        let mut rig = Rig::new();
+        let name = format!("File shelf {n}");
+        let file = rig._tmp.path().join("shelf.twcatalog");
+        // A sync address and no sync user name.
+        let body = format!(
+            "name = \"{name}\"\ncatalog = \"{}\"\nusername = \"ada\"\nsync = \"{}\"\n",
+            catalog.address("/opds"),
+            sync.address("/sync")
+        );
+        std::fs::write(&file, body).unwrap();
+        rig.action(ActionId::CatalogImport);
+        rig.set(file.to_str().unwrap());
+        rig.key(PromptKey::Enter);
+        rig.go_to_field("Sync uses the same sign-in");
+        assert_eq!(rig.field().1, "off", "{name}");
+        rig.go_to_field("Sync user name");
+        assert_eq!(rig.field().1, "ada", "{name}");
+        rig.fill("Password", &format!("pw-file-{n}"));
+        rig.save();
+        yes_until_saved(&mut rig);
+        assert!(!rig.any("Send the catalog password to sync too"), "{name}");
+        let saved = &rig.servers()[0].1;
+        assert!(!saved.sync_same_login, "{name}");
+        // The catalog got the password; sync got nothing of it.
+        if other_host {
+            assert!(!got_a_secret(&other), "{name}: {:?}", other.heads());
+        } else {
+            let to_sync = catalog
+                .heads()
+                .iter()
+                .any(|h| h.to_ascii_lowercase().contains("x-auth-key:"));
+            assert!(!to_sync, "{name}");
+        }
+    }
+}
+
+#[test]
+fn same_sign_in_for_another_sync_host_asks_and_no_sends_nothing_there() {
+    for (n, yes) in [(1, false), (2, true)] {
+        let catalog = StandIn::start(signed_catalog);
+        let sync = StandIn::start(signed_catalog);
+        let mut rig = Rig::new();
+        rig.action(ActionId::CatalogAdd);
+        rig.fill("Name", &format!("Two hosts {n}"));
+        rig.fill("Catalog address", &catalog.address("/opds"));
+        rig.fill("User name", "ada");
+        rig.fill("Password", &format!("pw-two-hosts-{n}"));
+        rig.fill("Position sync address", &sync.address("/sync"));
+        rig.go_to_field("Sync uses the same sign-in");
+        assert_eq!(rig.field().1, "on");
+        rig.key(PromptKey::Enter);
+        let ask = "Send the catalog password to sync too? y or n. \
+                   Position sync at 127.0.0.1 gets a key made from it.";
+        assert!(rig.any(ask), "{}", rig.all());
+        assert!(
+            !got_a_secret(&catalog) && !got_a_secret(&sync),
+            "nothing before"
+        );
+        rig.confirm(if yes { Confirm::Yes } else { Confirm::No });
+        yes_until_saved(&mut rig);
+        let saved = &rig.servers()[0].1;
+        assert_eq!(saved.sync_same_login, yes);
+        assert_eq!(got_a_secret(&sync), yes, "{:?}", sync.heads());
+        if !yes {
+            assert!(rig.any("Sync asks for its own password"), "{}", rig.all());
+            assert_eq!(saved.sync_username, "ada");
+        }
+        // Asked once: an edit with nothing changed asks nothing again.
+        if yes {
+            let before = rig.texts().len();
+            rig.action(ActionId::CatalogEdit);
+            rig.save();
+            yes_until_saved(&mut rig);
+            let again = rig.texts()[before..]
+                .iter()
+                .any(|t| t.contains("Send the catalog password to sync too"));
+            assert!(!again, "{}", rig.all());
+        }
+    }
+}
+
+#[test]
+fn save_anyway_never_keeps_a_password_the_server_refused() {
+    let server = StandIn::start(refusing_catalog);
+    let mut rig = Rig::new();
+    rig.action(ActionId::CatalogAdd);
+    rig.fill("Name", "Refused shelf");
+    rig.fill("Catalog address", &server.address("/opds"));
+    rig.fill("User name", "ada");
+    rig.fill("Password", "pw-refused-typed");
+    rig.save();
+    yes_until_saved(&mut rig);
+    assert!(
+        rig.any("Saved Refused shelf without its password: the server refused it."),
+        "{}",
+        rig.all()
+    );
+    let id = rig.servers()[0].0.clone();
+    assert_eq!(rig.stored(&id), None);
+    assert_eq!(rig.password(&id), None);
+}
+
+#[test]
+fn same_sign_in_lost_ends_with_a_save_of_the_sync_address_and_with_forget() {
+    let server = StandIn::start(open_catalog);
+    let mut rig = Rig::new();
+    let id = "lost-mark";
+    rig.saved(id, &server.address("/opds"), "pw-lost-mark");
+    rig.app
+        .catalog_servers
+        .same_login_lost
+        .insert(id.to_owned());
+    // The reader's save binds the sync address as it is now.
+    rig.app.catalog_write_print(id, Endpoint::Sync);
+    assert!(!rig.app.catalog_servers.same_login_lost.contains(id));
+    rig.app
+        .catalog_servers
+        .same_login_lost
+        .insert(id.to_owned());
+    rig.action(ActionId::CatalogForget);
+    rig.confirm(Confirm::Yes);
+    assert!(rig.app.catalog_server(id).is_none());
+    assert!(!rig.app.catalog_servers.same_login_lost.contains(id));
 }

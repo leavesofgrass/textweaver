@@ -92,6 +92,9 @@ enum SaveAsk {
     /// This address's origin changed and no new password was typed for
     /// it: keep the saved one?
     KeepPassword(Endpoint),
+    /// "Same sign-in" on for a sync address on another host: send the
+    /// catalog password there too?
+    SameLogin,
     /// Sign in to this address without encryption?
     PlainHttp(Endpoint),
     /// Is this server on your own network?
@@ -189,12 +192,62 @@ impl App {
         if matches!(form.origin, Origin::Edit(_)) {
             for end in [Endpoint::Catalog, Endpoint::Sync] {
                 if self.catalog_keep_needed(&id, &form, &draft, end) {
-                    let q = self.catalog_keep_ask_text(&draft, end);
+                    let q = self.catalog_keep_ask_text(&id, &draft, end);
                     return self.catalog_save_ask(SaveAsk::KeepPassword(end), id, form, draft, &q);
                 }
             }
         }
+        if self.catalog_same_login_needed(&id, &form, &draft) {
+            let q = self.catalog_same_login_ask_text(&id, &draft);
+            return self.catalog_save_ask(SaveAsk::SameLogin, id, form, draft, &q);
+        }
         self.catalog_test(id, form, draft)
+    }
+
+    /// True when "same sign-in" is on for a sync address on another host
+    /// than the catalog, and the reader has not said yes to it in this app
+    /// for that address: from a file, a new server, or a switch turned on
+    /// or an address moved in the form, the catalog password never goes
+    /// there unasked.
+    fn catalog_same_login_needed(&self, id: &str, form: &ServerForm, draft: &Draft) -> bool {
+        // A Yes to "Use the saved password for sync?" answered it already.
+        if !draft.server.sync_same_login || draft.asked_same_login || draft.asked_keep[1] {
+            return false;
+        }
+        let Some(sync) = self
+            .catalog_test_address(id, draft, Endpoint::Sync)
+            .and_then(|t| typed::origin_print(&t.address))
+        else {
+            return false;
+        };
+        // With no catalog address, the password typed is sync's own.
+        let Some(catalog) = self
+            .catalog_test_address(id, draft, Endpoint::Catalog)
+            .and_then(|t| typed::origin_print(&t.address))
+        else {
+            return false;
+        };
+        if catalog == sync {
+            return false;
+        }
+        // Given before, in this app, for this sync address and this
+        // catalog address: the saved prints say so.
+        let base = &form.base;
+        let given = matches!(form.origin, Origin::Edit(_))
+            && base.sync_same_login
+            && base.sync_origin.strip_suffix(super::SAME_LOGIN_MARK) == Some(sync.as_str())
+            && base.catalog_origin == catalog;
+        !given
+    }
+
+    /// "Send the catalog password to sync too?", naming the sync host
+    /// only.
+    fn catalog_same_login_ask_text(&self, id: &str, draft: &Draft) -> String {
+        let host = self
+            .catalog_test_address(id, draft, Endpoint::Sync)
+            .map(|t| t.host())
+            .unwrap_or_default();
+        self.msg_args("position-sync-same-login-ask", &args!["host" => host])
     }
 
     /// True when `end`'s origin changes with this save, no password was
@@ -255,13 +308,21 @@ impl App {
         new.is_some() && new != old
     }
 
-    /// "Keep the saved password?" for `end`, naming the server.
-    fn catalog_keep_ask_text(&self, draft: &Draft, end: Endpoint) -> String {
-        let id = match end {
+    /// "Keep the saved password for HOST?" for `end`, naming the new
+    /// address by its host only, and the server.
+    fn catalog_keep_ask_text(&self, id: &str, draft: &Draft, end: Endpoint) -> String {
+        let m_id = match end {
             Endpoint::Catalog => "catalog-keep-password-ask",
             Endpoint::Sync => "position-sync-keep-password-ask",
         };
-        self.msg_args(id, &args!["server" => draft.server.name.as_str()])
+        let host = self
+            .catalog_test_address(id, draft, end)
+            .map(|t| t.host())
+            .unwrap_or_default();
+        self.msg_args(
+            m_id,
+            &args!["server" => draft.server.name.as_str(), "host" => host],
+        )
     }
 
     /// The plain HTTP question for `end`: of the key, when a key in the
@@ -271,11 +332,12 @@ impl App {
             .catalog_test_address(id, draft, end)
             .is_some_and(|t| t.secret)
             && self.catalog_test_password(id, draft, end).is_none();
-        self.msg(match (end, key_only) {
+        let m_id = match (end, key_only) {
             (_, true) => "catalog-plain-http-key-ask",
             (Endpoint::Catalog, false) => "catalog-plain-http-ask",
             (Endpoint::Sync, false) => "position-sync-plain-http-ask",
-        })
+        };
+        self.msg_args(m_id, &args!["server" => draft.server.name.as_str()])
     }
 
     /// True when a secret is held for `account`, here or in the store.
@@ -529,6 +591,14 @@ impl App {
             }
             Outcome::Failed(end, problem) => (end, problem),
         };
+        // A refused password is never saved, even by "Save anyway".
+        draft.refused = [false; 2];
+        if matches!(
+            problem,
+            Problem::Client(Failure::SignInRefused) | Problem::SyncRefused
+        ) {
+            draft.refused[usize::from(end == Endpoint::Sync)] = true;
+        }
         match problem {
             Problem::Client(Failure::PlainHttpNotAllowed) => {
                 let q = self.catalog_plain_ask_text(&id, &draft, end);
@@ -658,7 +728,8 @@ impl App {
         if answer == Confirm::Repeat {
             let name = draft.server.name.clone();
             let text = match kind {
-                SaveAsk::KeepPassword(end) => self.catalog_keep_ask_text(&draft, end),
+                SaveAsk::KeepPassword(end) => self.catalog_keep_ask_text(&id, &draft, end),
+                SaveAsk::SameLogin => self.catalog_same_login_ask_text(&id, &draft),
                 SaveAsk::PlainHttp(end) => self.catalog_plain_ask_text(&id, &draft, end),
                 SaveAsk::Home(end) | SaveAsk::TryHttp(end) => {
                     let host = self.catalog_typed_host(&draft, end);
@@ -699,6 +770,23 @@ impl App {
                         }
                         draft.forget_sync_password = !yes;
                     }
+                }
+                self.catalog_ask_keep_or_test(id, form, draft)
+            }
+            SaveAsk::SameLogin => {
+                draft.asked_same_login = true;
+                if !yes {
+                    // Sync gets a sign-in of its own; the catalog password
+                    // goes nowhere but the catalog.
+                    draft.server.sync_same_login = false;
+                    if draft.server.sync_username.trim().is_empty() {
+                        draft.server.sync_username = draft.server.username.clone();
+                    }
+                    let m = self.msg_args(
+                        "position-sync-own-password",
+                        &args!["server" => draft.server.name.as_str()],
+                    );
+                    self.tell(&m);
                 }
                 self.catalog_ask_keep_or_test(id, form, draft)
             }
@@ -773,6 +861,21 @@ impl App {
         signed_in: Option<[(Endpoint, bool); 2]>,
     ) -> Vec<Effect> {
         let name = draft.server.name.clone();
+        // A password the server refused is not saved: the server is.
+        let mut refused_dropped = false;
+        if signed_in.is_none() {
+            let catalog_refused =
+                draft.refused[0] || (draft.refused[1] && draft.server.sync_same_login);
+            if catalog_refused && draft.password.take().is_some() {
+                refused_dropped = true;
+            }
+            if draft.refused[1]
+                && !draft.server.sync_same_login
+                && draft.sync_password.take().is_some()
+            {
+                refused_dropped = true;
+            }
+        }
         let remember = draft.server.remember_password && credentials::has_store();
         let [
             password_account,
@@ -856,6 +959,17 @@ impl App {
         self.catalog_servers
             .signed_in
             .retain(|(sid, _), _| *sid != id);
+        if signed_in.is_none() {
+            // A saved password the server refused is held back, as
+            // browsing holds it back.
+            let same = draft.server.sync_same_login;
+            if draft.refused[0] || (draft.refused[1] && same) {
+                self.catalog_password_refused(&id, Endpoint::Catalog);
+            }
+            if draft.refused[1] && !same {
+                self.catalog_password_refused(&id, Endpoint::Sync);
+            }
+        }
         if let Some(signed) = signed_in {
             for (end, yes) in signed {
                 if yes {
@@ -863,7 +977,9 @@ impl App {
                 }
             }
         }
-        let saved = if draft.from_file && !self.catalog_secret_held(&credential_accounts(&id)[0]) {
+        let saved = if refused_dropped {
+            "catalog-saved-without-password"
+        } else if draft.from_file && !self.catalog_secret_held(&credential_accounts(&id)[0]) {
             "catalog-imported"
         } else {
             "catalog-saved"
