@@ -39,10 +39,13 @@ fn atom(body: &str) -> Page {
 
 type Routes = Arc<dyn Fn(&str, Option<&str>) -> Option<Page> + Send + Sync>;
 
+/// The requests seen: each one's path and sign-in header.
+type Seen = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
 /// A stand-in OPDS server: one connection per request.
 struct StandIn {
     port: u16,
-    seen: Arc<Mutex<Vec<(String, Option<String>)>>>,
+    seen: Seen,
 }
 
 impl StandIn {
@@ -90,11 +93,7 @@ impl StandIn {
     }
 }
 
-fn serve(
-    mut stream: std::net::TcpStream,
-    routes: &Routes,
-    log: &Arc<Mutex<Vec<(String, Option<String>)>>>,
-) {
+fn serve(mut stream: std::net::TcpStream, routes: &Routes, log: &Seen) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut data = Vec::new();
     let mut buf = [0u8; 4096];

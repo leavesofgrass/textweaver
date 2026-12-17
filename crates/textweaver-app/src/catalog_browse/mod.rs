@@ -483,12 +483,7 @@ impl App {
     /// server's gap between two.
     #[allow(dead_code)]
     pub(crate) fn catalog_gate(&mut self, id: &str) -> Arc<Gate> {
-        Arc::clone(
-            self.catalog_browse
-                .gates
-                .entry(id.to_owned())
-                .or_insert_with(Gate::new),
-        )
+        Arc::clone(self.catalog_browse.gates.entry(id.to_owned()).or_default())
     }
 
     /// Server `id`'s catalog client and secret prefix, opening it if

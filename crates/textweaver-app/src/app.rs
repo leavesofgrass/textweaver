@@ -2305,6 +2305,9 @@ impl App {
             Some(ListKind::Live(l)) => return self.choose_live(l, n),
             #[cfg(feature = "catalogs")]
             Some(ListKind::Catalog) => return self.catalog_choose(n),
+            // Never shown without the feature.
+            #[cfg(not(feature = "catalogs"))]
+            Some(ListKind::Catalog) => {}
             Some(ListKind::Info) | Some(ListKind::Help) | None => {}
         }
         vec![Effect::Redraw]
