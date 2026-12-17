@@ -227,10 +227,33 @@ fn memory<T>(f: impl FnOnce(&mut BTreeMap<String, String>) -> T) -> Option<T> {
 /// The secret kept for `account`: the memory's in tests, else the system
 /// store's.
 fn get(account: &str) -> Option<String> {
+    if hidden_in_memory(account) {
+        return None;
+    }
     if let Some(v) = memory(|m| m.get(account).cloned()) {
         return v;
     }
     store::get(account)
+}
+
+/// Tests only (`fake::hide_credential_account`): accounts the memory
+/// store cannot read, as a locked store answers no secret at all.
+static HIDDEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Makes the memory store answer no secret for `account` (`on`), or
+/// read it again (tests).
+pub(crate) fn hide_in_memory(account: &str, on: bool) {
+    if let Ok(mut h) = HIDDEN.lock() {
+        h.retain(|a| a != account);
+        if on {
+            h.push(account.to_owned());
+        }
+    }
+}
+
+/// True when the memory store is in use and cannot read `account`.
+fn hidden_in_memory(account: &str) -> bool {
+    memory(|_| ()).is_some() && HIDDEN.lock().is_ok_and(|h| h.iter().any(|a| a == account))
 }
 
 /// Tests only (`fake::refuse_credential_account`): accounts whose writes

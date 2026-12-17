@@ -264,6 +264,14 @@ pub fn refuse_credential_account(account: &str, on: bool) {
     crate::credentials::refuse_in_memory(account, on);
 }
 
+/// With [`memory_credentials`]: the memory store answers no secret for
+/// `account` (`on`), or reads it again, as a locked system store answers
+/// none. With [`refuse_credential_account`] as well, the account can be
+/// neither read nor changed.
+pub fn hide_credential_account(account: &str, on: bool) {
+    crate::credentials::hide_in_memory(account, on);
+}
+
 /// One request a [`FakeGitHub`] answered: its path and query, and its
 /// headers with names in lower case.
 pub type Seen = (String, Vec<(String, String)>);

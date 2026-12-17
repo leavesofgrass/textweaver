@@ -106,6 +106,16 @@ enum SaveAsk {
     Untested(Endpoint),
 }
 
+/// What an address the form moved needs before the save goes on.
+enum KeepNeed {
+    /// Nothing: not moved, already answered, or a password typed for it.
+    No,
+    /// A password is held for it: "Keep the saved password?".
+    Ask,
+    /// None could be read for this account: made sure there is none.
+    Unseen(String),
+}
+
 /// How a test ended.
 enum Outcome {
     /// Every address answered as it should.
@@ -124,7 +134,9 @@ enum Outcome {
 enum Problem {
     Client(Failure),
     NotCatalog(CatalogError),
-    SyncRefused,
+    /// Position sync refused its sign-in; `true` when the catalog had just
+    /// accepted the same password ("same sign-in").
+    SyncRefused(bool),
     Sync(kosync::Reason),
 }
 
@@ -173,6 +185,26 @@ impl App {
                 id
             }
         };
+        // A kept secret address that cannot be read now (a locked or
+        // missing credential store): nothing about it can be checked, so
+        // nothing is saved (fail closed).
+        for (keep, end) in [
+            (draft.keep_catalog_secret, Endpoint::Catalog),
+            (draft.keep_sync_secret, Endpoint::Sync),
+        ] {
+            if keep
+                && self
+                    .catalog_secret_for_test(&end.address_account(&id))
+                    .is_none()
+            {
+                let m = self.msg_args(
+                    "catalog-secret-unreadable",
+                    &args!["server" => draft.server.name.as_str()],
+                );
+                self.error(&m);
+                return self.catalog_form_reopen_at(form, end);
+            }
+        }
         if !draft.turned_off.is_empty() {
             let what = std::mem::take(&mut draft.turned_off).join(", ");
             let m = self.msg_args("catalog-form-consents-off", &args!["what" => what]);
@@ -191,9 +223,32 @@ impl App {
     ) -> Vec<Effect> {
         if matches!(form.origin, Origin::Edit(_)) {
             for end in [Endpoint::Catalog, Endpoint::Sync] {
-                if self.catalog_keep_needed(&id, &form, &draft, end) {
-                    let q = self.catalog_keep_ask_text(&id, &draft, end);
-                    return self.catalog_save_ask(SaveAsk::KeepPassword(end), id, form, draft, &q);
+                match self.catalog_keep_needed(&id, &form, &draft, end) {
+                    KeepNeed::No => {}
+                    KeepNeed::Ask => {
+                        let q = self.catalog_keep_ask_text(&id, &draft, end);
+                        return self.catalog_save_ask(
+                            SaveAsk::KeepPassword(end),
+                            id,
+                            form,
+                            draft,
+                            &q,
+                        );
+                    }
+                    KeepNeed::Unseen(account) => {
+                        // No password could be read for it: one may still
+                        // be kept where the store did not answer. It is
+                        // removed before the new address is saved, or the
+                        // save stops (fail closed).
+                        if self.catalog_drop_secret(&account).is_err() {
+                            let m = self.msg_args(
+                                "catalog-store-unanswered",
+                                &args!["server" => draft.server.name.as_str()],
+                            );
+                            self.error(&m);
+                            return self.catalog_form_reopen_at(form, end);
+                        }
+                    }
                 }
             }
         }
@@ -214,18 +269,21 @@ impl App {
         if !draft.server.sync_same_login || draft.asked_same_login || draft.asked_keep[1] {
             return false;
         }
-        let Some(sync) = self
-            .catalog_test_address(id, draft, Endpoint::Sync)
-            .and_then(|t| typed::origin_print(&t.address))
-        else {
+        // With no catalog address, the password typed is sync's own; with
+        // no sync address, nothing goes to sync.
+        let has_catalog = draft.catalog.is_some() || draft.keep_catalog_secret;
+        let has_sync = draft.sync.is_some() || draft.keep_sync_secret;
+        if !has_catalog || !has_sync {
             return false;
+        }
+        // Either address that cannot be read or parsed now: asked (fail
+        // closed), never taken as the same host.
+        let print = |end| {
+            self.catalog_test_address(id, draft, end)
+                .and_then(|t| typed::origin_print(&t.address))
         };
-        // With no catalog address, the password typed is sync's own.
-        let Some(catalog) = self
-            .catalog_test_address(id, draft, Endpoint::Catalog)
-            .and_then(|t| typed::origin_print(&t.address))
-        else {
-            return false;
+        let (Some(sync), Some(catalog)) = (print(Endpoint::Sync), print(Endpoint::Catalog)) else {
+            return true;
         };
         if catalog == sync {
             return false;
@@ -246,22 +304,24 @@ impl App {
         let host = self
             .catalog_test_address(id, draft, Endpoint::Sync)
             .map(|t| t.host())
-            .unwrap_or_default();
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| draft.server.name.clone());
         self.msg_args("position-sync-same-login-ask", &args!["host" => host])
     }
 
-    /// True when `end`'s origin changes with this save, no password was
-    /// typed for it, a saved one would be sent to it, and the reader has
-    /// not answered yet. The origin it is compared with is the one the
-    /// saved password was given for: the fingerprint, else the address
-    /// before the edit.
+    /// What `end` needs when its origin changes with this save, no
+    /// password was typed for it and the reader has not answered yet: the
+    /// question when a saved one would be sent to it, else a check that
+    /// none is kept where the store could not answer. The origin it is
+    /// compared with is the one the saved password was given for: the
+    /// fingerprint, else the address before the edit.
     fn catalog_keep_needed(
         &self,
         id: &str,
         form: &ServerForm,
         draft: &Draft,
         end: Endpoint,
-    ) -> bool {
+    ) -> KeepNeed {
         let (asked, typed_password) = match end {
             Endpoint::Catalog => (draft.asked_keep[0], draft.password.is_some()),
             Endpoint::Sync if draft.server.sync_same_login => {
@@ -270,18 +330,15 @@ impl App {
             Endpoint::Sync => (draft.asked_keep[1], draft.sync_password.is_some()),
         };
         if asked || typed_password {
-            return false;
+            return KeepNeed::No;
         }
         let [catalog_account, _, sync_account, _] = credential_accounts(id);
         let account = match end {
             Endpoint::Sync if !draft.server.sync_same_login => sync_account,
             _ => catalog_account,
         };
-        if !self.catalog_secret_held(&account) {
-            return false;
-        }
         let Some(new) = self.catalog_test_address(id, draft, end) else {
-            return false;
+            return KeepNeed::No;
         };
         let new = typed::origin_print(&new.address);
         let base = &form.base;
@@ -305,7 +362,15 @@ impl App {
                     .to_owned(),
             )
         };
-        new.is_some() && new != old
+        // An address whose origin cannot be read counts as moved.
+        if new.is_some() && new == old {
+            return KeepNeed::No;
+        }
+        if self.catalog_secret_held(&account) {
+            KeepNeed::Ask
+        } else {
+            KeepNeed::Unseen(account)
+        }
     }
 
     /// "Keep the saved password for HOST?" for `end`, naming the new
@@ -313,6 +378,9 @@ impl App {
     fn catalog_keep_ask_text(&self, id: &str, draft: &Draft, end: Endpoint) -> String {
         let m_id = match end {
             Endpoint::Catalog => "catalog-keep-password-ask",
+            // Yes sends the catalog password, as a key.
+            Endpoint::Sync if draft.server.sync_same_login => "position-sync-keep-catalog-ask",
+            // No forgets sync's own.
             Endpoint::Sync => "position-sync-keep-password-ask",
         };
         let host = self
@@ -591,13 +659,29 @@ impl App {
             }
             Outcome::Failed(end, problem) => (end, problem),
         };
+        // The catalog's acceptance speaks for the sync password only when
+        // it is the same one.
+        let problem = match problem {
+            Problem::SyncRefused(true) if !draft.server.sync_same_login => {
+                Problem::SyncRefused(false)
+            }
+            p => p,
+        };
         // A refused password is never saved, even by "Save anyway".
         draft.refused = [false; 2];
         if matches!(
             problem,
-            Problem::Client(Failure::SignInRefused) | Problem::SyncRefused
+            Problem::Client(Failure::SignInRefused) | Problem::SyncRefused(_)
         ) {
             draft.refused[usize::from(end == Endpoint::Sync)] = true;
+        }
+        if matches!(problem, Problem::SyncRefused(true)) && draft.server.sync_same_login {
+            // The catalog accepted the password and keeps it; only sync's
+            // use of it ends: sync gets a sign-in of its own.
+            draft.server.sync_same_login = false;
+            if draft.server.sync_username.trim().is_empty() {
+                draft.server.sync_username = draft.server.username.clone();
+            }
         }
         match problem {
             Problem::Client(Failure::PlainHttpNotAllowed) => {
@@ -664,7 +748,10 @@ impl App {
                 self.msg_args("catalog-library-sign-in", &server())
             }
             Problem::NotCatalog(_) => self.msg_args("catalog-test-not-catalog", &server()),
-            Problem::SyncRefused => self.msg_args("position-sync-refused", &server()),
+            Problem::SyncRefused(true) => {
+                self.msg_args("position-sync-refused-catalog-kept", &server())
+            }
+            Problem::SyncRefused(false) => self.msg_args("position-sync-refused", &server()),
             Problem::Sync(reason) => {
                 let reason = self.msg(reason.message_id());
                 self.msg_args(
@@ -1080,11 +1167,16 @@ fn run_test(
         match client.get(&request) {
             Ok(reply) => match kosync::read_check(reply.status) {
                 Checked::SignedIn => sync_signed_in = true,
-                Checked::Refused => return Outcome::Failed(Endpoint::Sync, Problem::SyncRefused),
+                Checked::Refused => {
+                    return Outcome::Failed(
+                        Endpoint::Sync,
+                        Problem::SyncRefused(catalog_signed_in),
+                    );
+                }
                 Checked::Failed(r) => return Outcome::Failed(Endpoint::Sync, Problem::Sync(r)),
             },
             Err(Failure::SignInRefused | Failure::SignInNeeded(_)) => {
-                return Outcome::Failed(Endpoint::Sync, Problem::SyncRefused);
+                return Outcome::Failed(Endpoint::Sync, Problem::SyncRefused(catalog_signed_in));
             }
             Err(f) => return Outcome::Failed(Endpoint::Sync, Problem::Client(f)),
         }

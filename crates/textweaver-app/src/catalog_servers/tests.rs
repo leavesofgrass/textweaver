@@ -1204,7 +1204,7 @@ fn a_new_sync_address_asks_about_the_password_it_would_be_sent() {
     rig.key(PromptKey::Enter);
     assert!(
         rig.any(
-            "Use the saved password for sync? y or n. The sync address of sync-moved is now at 127.0.0.1."
+            "Use the saved password for sync? y or n. The sync address of sync-moved is now at 127.0.0.1; Yes sends it a key made from the catalog password."
         ),
         "{}",
         rig.all()
@@ -1393,7 +1393,8 @@ fn a_moved_sync_address_asks_before_the_catalog_password_goes_to_it() {
             .catalog_accept_address(id, Endpoint::Sync, Some(then_said));
         rig.app.adopt(&effects, true);
         let ask = format!(
-            "Use the saved password for sync? y or n. The sync address of {id} moved to 127.0.0.1;"
+            "Use the saved password for sync? y or n. The sync address of {id} moved to 127.0.0.1; \
+             Yes sends it a key made from the catalog password."
         );
         assert!(rig.any(&ask), "{id}: {}", rig.all());
         if remember {
@@ -1699,4 +1700,104 @@ fn same_sign_in_lost_ends_with_a_save_of_the_sync_address_and_with_forget() {
     rig.confirm(Confirm::Yes);
     assert!(rig.app.catalog_server(id).is_none());
     assert!(!rig.app.catalog_servers.same_login_lost.contains(id));
+}
+
+#[test]
+fn a_kept_address_the_store_cannot_read_stops_the_save_and_sends_nothing() {
+    use textweaver_components::fake::hide_credential_account;
+    let server = StandIn::start(signed_catalog);
+    let mut rig = Rig::new();
+    rig.action(ActionId::CatalogAdd);
+    rig.fill("Name", "Hidden shelf");
+    rig.fill(
+        "Catalog address",
+        &server.address("/api/opds/h1dd3n-k3y-0f-reader"),
+    );
+    rig.fill("User name", "ada");
+    rig.fill("Password", "pw-hidden-shelf");
+    rig.fill("Position sync address", &server.address("/sync/"));
+    rig.save();
+    yes_until_saved(&mut rig);
+    let id = rig.servers()[0].0.clone();
+    assert!(rig.servers()[0].1.address_is_secret, "{}", rig.all());
+    let asked = server.heads().len();
+    // The store is locked: the kept address cannot be read.
+    let address = credential_accounts(&id)[1].clone();
+    hide_credential_account(&address, true);
+    rig.action(ActionId::CatalogEdit);
+    rig.key(PromptKey::Enter);
+    let said = rig.any(
+        "Not saved: the kept address of Hidden shelf could not be read from the credential store.",
+    );
+    hide_credential_account(&address, false);
+    assert!(said, "{}", rig.all());
+    assert!(!rig.app.confirmation_pending(), "no question skipped past");
+    assert_eq!(server.heads().len(), asked, "nothing was sent");
+}
+
+#[test]
+fn a_moved_address_whose_password_cannot_be_read_stops_or_forgets_it() {
+    use textweaver_components::fake::{hide_credential_account, refuse_credential_account};
+    let first = StandIn::start(signed_catalog);
+    let second = StandIn::start(signed_catalog);
+    let mut rig = Rig::new();
+    let id = "unread-moved";
+    rig.saved(id, &first.address("/opds"), "pw-unread-moved");
+    let account = credential_accounts(id)[0].clone();
+    // Locked: neither read nor changed.
+    hide_credential_account(&account, true);
+    refuse_credential_account(&account, true);
+    rig.action(ActionId::CatalogEdit);
+    rig.fill("Catalog address", &second.address("/opds"));
+    rig.key(PromptKey::Enter);
+    let stopped = rig.any("Stopped: the credential store did not answer for unread-moved.");
+    let address = rig.servers()[0].1.catalog.clone();
+    refuse_credential_account(&account, false);
+    assert!(stopped, "{}", rig.all());
+    assert_eq!(address, first.address("/opds"), "not saved");
+    assert!(!got_a_secret(&second), "nothing went to the new host");
+    // It answers removals again, still not reads: what is kept is
+    // removed before the new address is saved.
+    rig.save();
+    yes_until_saved(&mut rig);
+    hide_credential_account(&account, false);
+    assert!(rig.any("Saved unread-moved."), "{}", rig.all());
+    assert_eq!(rig.stored(id), None, "the old password never follows");
+    assert!(!got_a_secret(&second));
+}
+
+/// A catalog that accepts its sign-in, and a sync server that refuses.
+fn sync_refusing(head: &str) -> String {
+    if head
+        .to_ascii_lowercase()
+        .starts_with("get /sync/users/auth")
+    {
+        return reply("401 Unauthorized", "", "{}");
+    }
+    signed_catalog(head)
+}
+
+#[test]
+fn sync_refusing_the_shared_password_keeps_it_for_the_catalog() {
+    let server = StandIn::start(sync_refusing);
+    let mut rig = Rig::new();
+    rig.action(ActionId::CatalogAdd);
+    rig.fill("Name", "Half shelf");
+    rig.fill("Catalog address", &server.address("/opds"));
+    rig.fill("User name", "ada");
+    rig.fill("Password", "pw-half-shelf");
+    rig.fill("Position sync address", &server.address("/sync/"));
+    rig.save();
+    yes_until_saved(&mut rig);
+    assert!(
+        rig.any("Position sync refused the password of Half shelf; the catalog accepted it, and keeps it."),
+        "{}",
+        rig.all()
+    );
+    assert!(!rig.any("without its password"), "{}", rig.all());
+    let (id, saved) = rig.servers()[0].clone();
+    assert!(!saved.sync_same_login, "sync asks for its own");
+    assert_eq!(saved.sync_username, "ada");
+    assert_eq!(rig.password(&id), Some("pw-half-shelf".to_owned()));
+    assert_eq!(sync_password(&rig, &id), None);
 }

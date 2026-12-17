@@ -204,6 +204,7 @@ catalog-search-too-long
 catalog-searching
 catalog-secret-address-kept
 catalog-secret-session-only
+catalog-secret-unreadable
 catalog-server-changed
 catalog-server-row
 catalog-server-unknown
@@ -215,6 +216,7 @@ catalog-signed-in
 catalog-signed-out
 catalog-signed-out-saved-unused
 catalog-stopped
+catalog-store-unanswered
 catalog-switched
 catalog-test-not-catalog
 catalog-test-passed
@@ -367,7 +369,9 @@ position-sync-behind-ask
 position-sync-book-none
 position-sync-book-set
 position-sync-failed
+position-sync-keep-catalog-ask
 position-sync-keep-moved-ask
+position-sync-keep-moved-catalog-ask
 position-sync-keep-password-ask
 position-sync-moved
 position-sync-no-fingerprint
@@ -384,6 +388,7 @@ position-sync-pending
 position-sync-plain-http-ask
 position-sync-receive-only
 position-sync-refused
+position-sync-refused-catalog-kept
 position-sync-same-login-ask
 position-sync-sent
 position-sync-signed-in

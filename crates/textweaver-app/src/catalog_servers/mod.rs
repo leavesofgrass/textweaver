@@ -541,6 +541,16 @@ impl App {
                 self.ask(&q);
                 return vec![Effect::Redraw];
             } else {
+                // No password could be read for it: make sure none is kept
+                // where the store did not answer, before the new address is
+                // taken; else it stays held (fail closed).
+                let account = self.catalog_keep_account(id, end, &server);
+                if self.catalog_drop_secret(&account).is_err() {
+                    let name = server.display_name(id).to_owned();
+                    let m = self.msg_args("catalog-store-unanswered", &args!["server" => name]);
+                    self.error(&m);
+                    return vec![Effect::Redraw];
+                }
                 self.catalog_servers.same_login_lost.remove(id);
                 self.catalog_write_print(id, end);
             }
@@ -570,6 +580,10 @@ impl App {
     fn catalog_keep_question(&self, id: &str, end: Endpoint) -> String {
         let m_id = match end {
             Endpoint::Catalog => "catalog-keep-moved-ask",
+            // The account asked about is the catalog's: Yes sends it.
+            Endpoint::Sync if self.catalog_servers.same_login_lost.contains(id) => {
+                "position-sync-keep-moved-catalog-ask"
+            }
             Endpoint::Sync => "position-sync-keep-moved-ask",
         };
         let name = self.catalog_server_name(id);
