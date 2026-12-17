@@ -801,7 +801,9 @@ pub const CW_SAME: &str = "same";
 /// Turns `[speech.cw] keying_follows` of textweaver before beta 7's wave 4
 /// into `keying_wpm`, in a parsed `settings.toml` or an import:
 /// `keying_follows = true` makes `keying_wpm = "same"`; false keeps the
-/// number. The old key is removed. Returns whether it was found.
+/// number, or, with no number saved, writes the old default
+/// ([`OLD_KEYING_WPM`]) so the file keeps its meaning. The old key is
+/// removed. Returns whether it was found.
 pub fn migrate_keying_follows(table: &mut toml::Table) -> bool {
     let Some(cw) = table
         .get_mut("speech")
@@ -816,9 +818,18 @@ pub fn migrate_keying_follows(table: &mut toml::Table) -> bool {
     };
     if old.as_bool() == Some(true) {
         cw.insert("keying_wpm".into(), toml::Value::String(CW_SAME.into()));
+    } else if !cw.contains_key("keying_wpm") {
+        cw.insert(
+            "keying_wpm".into(),
+            toml::Value::Integer(i64::from(OLD_KEYING_WPM)),
+        );
     }
     true
 }
+
+/// The keying speed's default before beta 7's wave 4, in words per minute.
+/// A file that turned `keying_follows` off and kept that default keeps it.
+pub const OLD_KEYING_WPM: u16 = 20;
 
 /// `[speech.cw] keyer_memory`: which paddle the keyer remembers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -5454,20 +5465,26 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.keying_speed(), 25);
         let text = toml::to_string(&s).unwrap();
         assert!(text.contains("keying_wpm = \"same\""), "{text}");
-        // The old switch, in every combination with the number.
+        // The old switch, in every combination with the number; neither set
+        // is the first case above (12, by K1). Following off with no number
+        // keeps the old default, 20, so the file's meaning is unchanged.
         for (old, wpm, speed) in [
             (
-                "keying_follows = true\nkeying_wpm = 20\n",
+                "keying_follows = true\nkeying_wpm = 15\n",
                 CwOrSame::Same,
                 25,
             ),
             ("keying_follows = true\n", CwOrSame::Same, 25),
             (
-                "keying_follows = false\nkeying_wpm = 20\n",
-                CwOrSame::Own(20),
+                "keying_follows = false\nkeying_wpm = 15\n",
+                CwOrSame::Own(15),
+                15,
+            ),
+            (
+                "keying_follows = false\n",
+                CwOrSame::Own(OLD_KEYING_WPM),
                 20,
             ),
-            ("keying_follows = false\n", CwOrSame::Own(12), 12),
         ] {
             let (s, w) = load(&format!("[speech.cw]\nwpm = 25\n{old}"));
             assert!(w.is_empty(), "{old}: {w:?}");
