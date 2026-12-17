@@ -359,7 +359,9 @@ impl App {
 
     /// The server book `book` (a library key) was downloaded from, by
     /// id, from its trusted download record. None for a book with no
-    /// record, a sample, or a record no longer trusted.
+    /// record, a sample, or a record no longer trusted. For tests:
+    /// [`Self::ps_target`] decides from one reading.
+    #[cfg(test)]
     pub(crate) fn position_sync_book_origin(&mut self, book: &str) -> Option<String> {
         match self.ps_record(book) {
             BookRecord::Trusted(b) if !b.sample => Some(b.server),
@@ -369,7 +371,9 @@ impl App {
 
     /// Book `book`'s own sync choice: from its trusted download record;
     /// for a book with no record or one no longer trusted, "off" kept in
-    /// position sync's file. None for a sample or no choice.
+    /// position sync's file. None for a sample or no choice. For tests:
+    /// [`Self::ps_target`] decides from one reading.
+    #[cfg(test)]
     pub(crate) fn position_sync_book_choice(&mut self, book: &str) -> Option<Choice> {
         match self.ps_record(book) {
             BookRecord::Trusted(b) if !b.sample => match b.sync.as_str() {

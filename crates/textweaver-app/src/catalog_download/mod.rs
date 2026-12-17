@@ -94,7 +94,7 @@ pub(crate) enum BookRecord {
     /// No entry for the file.
     None,
     /// An entry that may be trusted, its sync value checked.
-    Trusted(Book),
+    Trusted(Box<Book>),
     /// An entry no longer trusted: only whether its sync value is `off`,
     /// and whether it is a sample.
     Untrusted { off: bool, sample: bool },
@@ -527,7 +527,7 @@ impl App {
         if !self.catalog_sync_choice_ok(&book.sync) {
             book.sync.clear();
         }
-        BookRecord::Trusted(book)
+        BookRecord::Trusted(Box::new(book))
     }
 
     /// Whether `sync` may be a book's own sync choice: empty, `off`, or
