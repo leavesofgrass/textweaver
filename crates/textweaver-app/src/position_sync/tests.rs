@@ -1305,7 +1305,7 @@ fn a_user_name_that_cannot_be_sent_is_said_as_such() {
     r.sync_now();
     assert!(s.seen().is_empty());
     assert!(
-        r.any("Sync user name of Home shelf cannot be sent."),
+        r.any("Sync user name not sendable: Home shelf."),
         "{:?}",
         r.texts()
     );
