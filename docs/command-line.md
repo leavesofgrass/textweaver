@@ -72,7 +72,7 @@ tw cite export --to ris -o references.ris
 
 ## JSON
 
-Every command that prints facts takes `--json`, either on the command or on the subcommand that prints them: `tw info --json`, `tw text --json` (the same as `--to json`), `tw cite list --json` (and `check`, `styles`, `add`, `import`, `remove`, and `export` with `--out`), `tw settings path --json`, `tw components list --json`, `tw ocr status --json`, `tw broker account list --json`, `tw broker pin --json`. The keys are English in every language.
+Every command that prints facts takes `--json`, either on the command or on the subcommand that prints them: `tw info --json`, `tw text --json` (the same as `--to json`), `tw cite list --json` (and `check`, `styles`, `add`, `import`, `remove`, and `export` with `--out`), `tw settings path --json`, `tw components list --json`, `tw ocr status --json`, `tw broker account list --json`, `tw broker pin --json`, and every action of `tw catalog` and `tw position` ([their keys](#json-for-catalogs-and-positions)). The keys are English in every language.
 
 ## tw info
 
@@ -92,7 +92,7 @@ An EPUB that gives none prints "No accessibility information given." With `--jso
 
 ## The data folder
 
-textweaver keeps your settings, places, notes and libraries in its data folders. `tw settings path` names them all, with the log file. `--home DIR` puts all of them under `DIR` for one run; the `TEXTWEAVER_HOME` environment variable does the same for every run. `--home` works on `tw` and `tw open` (the reader), `speak`, `voices`, `backends`, `convert`, `export-audio`, `library`, `vault`, `dictate`, `marks`, `notes`, `migrate-star`, `cite`, `settings`, `define`, `stats`, `study`, `summarize`, `changes`, `sync`, `serve`, `components`, `update` and `broker`, and on `tw ocr status` and `tw ocr download`, where the OCR models are kept.
+textweaver keeps your settings, places, notes and libraries in its data folders. `tw settings path` names them all, with the log file. `--home DIR` puts all of them under `DIR` for one run; the `TEXTWEAVER_HOME` environment variable does the same for every run. `--home` works on `tw` and `tw open` (the reader), `speak`, `voices`, `backends`, `convert`, `export-audio`, `library`, `vault`, `dictate`, `marks`, `notes`, `migrate-star`, `cite`, `settings`, `define`, `stats`, `study`, `summarize`, `changes`, `sync`, `serve`, `components`, `update` and `broker`, on each action of `catalog` and `position`, and on `tw ocr status` and `tw ocr download`, where the OCR models are kept.
 
 With a command, give `--home` after the command's name, as in `tw components list --home D:/x`, not before it. `tw --home D:/x components list` is refused as a mistake in the command, because the options before a command's name are the reader's, which do not go with a command. Some commands with actions, such as `tw broker`, `tw notes` and `tw study`, take `--home` on each action; put it after the action. For the reader alone, `--home` goes before the file, with the other reader options.
 
@@ -101,6 +101,59 @@ With a command, give `--home` after the command's name, as in `tw components lis
 A command that removes or downloads something asks first: `tw cite remove`, `tw stats clear`, `tw settings reset`, `tw settings profile delete`, `tw components download` and `remove`, `tw ocr download` and `tw dictate download`. The question goes to standard error and ends with "y or n"; type `y` or `yes`, in any case, and press Enter. Anything else keeps things as they are.
 
 A question needs a terminal. When standard input is a pipe or a file, as in a script, `tw` never waits for an answer: it stops with exit status 1 and says "Add --yes to go ahead without a question." Add `-y` or `--yes` when you mean it.
+
+## Catalogs and position sync
+
+`tw catalog` and `tw position` do from a script what Catalogs and "Sync my place now" do in the app, with the same saved servers, the same answers you gave there, and the same folders for downloads. They make no request you did not ask for: no quiet check runs, and opening a book with `tw position` sends and fetches nothing by itself.
+
+- `tw catalog list` lists the saved servers: each name, with the host of its catalog and of its sync address. An address is never printed, since a secret one holds a key.
+- `tw catalog add NAME ADDRESS [--user NAME] [--sync ADDRESS]` saves a server as the app's form does: it tests the address and the sign-in first. Give an empty `ADDRESS` (`""`) for a sync server with no catalog.
+- `tw catalog forget NAME` forgets a server and the passwords kept for it. It asks first; `--yes` answers.
+- `tw catalog browse NAME [PATH]` lists one level, its rows numbered from 1. `PATH` is row numbers from the first page, separated by slashes: `tw catalog browse Library 2/5` lists what row 5 of row 2 holds. A level opens at its first page, never at the place you left it in the app, and the place you left is kept.
+- `tw catalog search NAME WORDS` searches one catalog; `tw catalog search --all WORDS` searches every saved catalog, as Search all does.
+- `tw catalog get NAME PATH [--format F] [--to FOLDER]` downloads the book at `PATH` and prints its file. The book goes where the app's downloads go, under textweaver's own name for it; a book downloaded before is not fetched again. `--format epub` chooses one of the formats the book offers. `--to FOLDER` also copies it into a folder of your own, under the same name, numbered when the name is taken, never over a file.
+- `tw catalog new [NAME] [--get]` checks one server, or every saved catalog, for new books now and lists them. `--get` downloads them too, except from a catalog that asks for use by people only, which is refused in words.
+- `tw catalog check NAME` tests the address and the sign-in: "Pass" and the first page's title, or the error with exit status 1.
+- `tw position status FILE` says where the book's sync server holds its place. Nothing moves and nothing is sent.
+- `tw position pull FILE` goes to the server's place, unless the place here is newer, and keeps it as the book's place. Nothing is sent.
+- `tw position push FILE` sends the place here to the book's sync server. Nothing is fetched.
+
+The book's sync server is the one the app chose for it: its own choice, the server it was downloaded from, or the server for other books.
+
+### Passwords
+
+A password is never an argument and never read from the environment. When a server asks for one, `tw` asks on the terminal, and what you type is not shown or spoken. In a script, give `--password-stdin` and the password as one line on standard input. With no terminal and no `--password-stdin`, the command stops with exit status 1 and says how to give it. A password is used for that one request; it is kept only as the app keeps it, by the server's own setting.
+
+### The app's questions
+
+Where the app would ask "y or n", `tw` answers yes only with the flag for exactly that question, and otherwise stops with exit status 1, the question, and the flag that answers it. A flag answers that question for that server and address only.
+
+| Flag | Answers yes to | Kept |
+|---|---|---|
+| `--home-network` | Is this server on your own network? | Recorded for this server's address, as in the app. |
+| `--allow-plain-http` | Sign in, or send a key, over plain http with no encryption. | Recorded for this server's address, as in the app. |
+| `--same-sign-in` | `tw catalog add`: send the catalog's password to a sync address on another host. | Recorded for this server. |
+| `--keep-password` | `tw catalog add`: keep the saved password for an address that changed. | For this save. |
+| `--check-new` | `tw catalog add`: check this catalog quietly for new books. Without it, the answer is no. | Recorded for this server. |
+| `--allow-home-link` | Follow a link of this catalog into your own network. | This run only. |
+| `--allow-plain-link` | Follow a plain http link from an https catalog. | This run only. |
+| `--allow-large` | `get` and `new`: a download over 500 megabytes. | This run only. |
+| `--save-unreadable` | `get` and `new`: save a format textweaver cannot open. | This run only. |
+| `--yes` | `tw catalog forget`: forget the server. | Not applicable. |
+
+A question with no flag, such as trying http when https does not answer, or saving a server whose test failed, stops the command; answer it in the app's Catalogs, or correct the address.
+
+### JSON for catalogs and positions
+
+With `--json`, each command prints one object. Its keys are stable and English. No value holds a password, a key, or an address: servers are named by name, id and host.
+
+- `list`: `servers`, each with `id`, `name`, `catalog_host`, `sync_host` (either may be `null`), `signs_in` and `check_new`.
+- `browse` and `search`: `server`, `title`, and `rows`, each with `number` (from 1), `kind` and `text`. The kinds are `level`, `book`, `more`, `search`, `sort-filter`, `facet`, `download`, `download-later`, `other-formats`, `details`, `web-page`, `sample`, `format`, `fact`, `skipped`, `new-since`, `server`, `add-server` and `search-all`.
+- `get`: `server`, `file` (the download), and `copy` (the copy made with `--to`, or `null`).
+- `new`: `books`, each with `server`, `title`, `authors` and `human_use_only`; `files`, the books downloaded with `--get`; `not_downloaded`, a line for each book not downloaded; and `said`, the app's messages.
+- `check`: `server`, `ok`, `title` and `rows`, the number of rows on the first page.
+- `add` and `forget`: `server` (the id), `name`, `done` (`added` or `forgotten`) and `said`, the app's last message about it.
+- `tw position`: `op` (`status`, `pull` or `push`), `server` (its name, or `null`), `off` (sync turned off for this book), `direction` (`both`, `receive-only` or `send-only`), `waiting` (places kept to send later for this book) and `said`, the app's messages, which say what happened.
 
 ## Exit status
 
