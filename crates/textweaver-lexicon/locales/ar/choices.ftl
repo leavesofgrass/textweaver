@@ -160,6 +160,24 @@ choice-speech-cw-keyer-ultimatic = ألتيماتيك
 choice-speech-cw-keyer-single-lever = ذراع واحد
 choice-speech-cw-keyer-bug = مفتاح بَغ
 choice-speech-cw-keyer-straight = مفتاح مستقيم
+
+choice-speech-cw-decoder-patience-normal = عادي
+
+choice-speech-cw-decoder-patience-steady = ثابت
+
+choice-speech-cw-decoder-patience-loose = متسامح
+
+choice-speech-cw-keyer-memory-both = كلاهما
+
+choice-speech-cw-keyer-memory-dit = النقطة فقط
+
+choice-speech-cw-keyer-memory-dah = الشرطة فقط
+
+choice-speech-cw-keyer-memory-off = متوقفة
+
+choice-speech-cw-keying-wpm-same = مثل سرعة الأحرف
+
+choice-speech-cw-sidetone-level-same = مثل مستوى نغمة CW
 choice-speech-cw-keys-preset-control-and-brackets = مفتاحا Control والقوسان
 choice-speech-cw-keys-preset-control = مفتاحا Control
 choice-speech-cw-keys-preset-brackets = مفتاحا القوسين
@@ -218,6 +236,16 @@ choice-speech-cw-practice-mode-echo = الصدى
 choice-speech-cw-practice-order-lcwo = Learn CW Online
 choice-speech-cw-practice-order-cwa = CW Academy
 choice-speech-cw-practice-order-custom = ترتيبك الخاص
+
+choice-speech-cw-tree-view-whole = الشجرة كلها
+
+choice-speech-cw-tree-view-follow = تتبع موضعي
+
+choice-speech-cw-tree-direction-auto = تلقائي
+
+choice-speech-cw-tree-direction-across = من اليسار إلى اليمين
+
+choice-speech-cw-tree-direction-down = من الأعلى إلى الأسفل
 choice-accessibility-interface-announcements-auto = تلقائي
 choice-accessibility-interface-announcements-off = متوقفة
 choice-accessibility-interface-announcements-minimal = في حدها الأدنى
@@ -232,3 +260,13 @@ choice-braille-brf-code-ueb = UEB
 choice-braille-brf-code-ebae = EBAE
 choice-braille-grade-uncontracted = غير مختصر (الدرجة 1)
 choice-braille-grade-contracted = مختصر (الدرجة 2)
+
+choice-catalogs-sync-ahead-ask = السؤال
+
+choice-catalogs-sync-ahead-always = الانتقال إليه دائمًا
+
+choice-catalogs-sync-ahead-never = عدم الانتقال إليه أبدًا
+
+choice-catalogs-sync-behind-ignore = البقاء بصمت
+
+choice-catalogs-sync-behind-ask = السؤال

@@ -117,6 +117,28 @@ cw-mouse-terminal-failed = يفشل الإبراق بالفأرة في هذه ا
 cw-keyer-status = المُبرِق: { $keyer }، { $wpm } كلمة في الدقيقة.
 cw-keyer-status-straight = المُبرِق: مفتاح مستقيم.
 cw-decoder-spaces-off = المسافات التلقائية متوقفة.
+
+## Beta 7, wave 4: the commands CW keying slower and faster. $wpm is the
+## keying speed in words per minute.
+cw-keying-speed = سرعة الإبراق { $wpm }.
+
+cw-keying-speed-slowest = سرعة الإبراق { $wpm }، وهي الأبطأ.
+
+cw-keying-speed-fastest = سرعة الإبراق { $wpm }، وهي الأسرع.
+
+# Said at the first paddle press after the speed moved to the straight key's.
+cw-keying-speed-from-hand = سرعة الإبراق { $wpm }، من يدك.
+
+## Said after a keying setting changes. $units is a number of dits.
+cw-keying-same-from-hand = يحدد المفتاح المستقيم حينئذ سرعة المجدافين.
+
+cw-word-gap-in-effect = فاصل الكلمات الساري: { $units }.
+
+# A value cut to half a dit at the keying speed.
+cw-in-effect-ms = الساري: { $ms } ميلي ثانية.
+
+# Asked before Delete clears the settings saved for each key.
+cw-profiles-forget-question = نسيان الإعدادات المحفوظة لكل مفتاح؟ y أو n
 ## Beta 7: where keyed Morse code is typed, and the codes for editing.
 ## $key and $palette are key names, $char a character, $name and $other
 ## cw-code-name-* words, $pair a pair of Shift signs.
@@ -211,6 +233,34 @@ cw-tree-open = شجرة شفرة مورس، { $count } شفرة.
 cw-tree-open-lesson = شجرة شفرة مورس، الدرس { $lesson }: المعروض { $count }.
 cw-tree-keys-1 = مفتاحا القوسين: نقطة وشرطة. اليسار: رجوع.
 cw-tree-keys-2 = Home: البداية. أي حرف: ابحث عنه.
+
+cw-tree-keys-zoom = Page Up وPage Down: تكبير وتصغير. End: تغيير العرض.
+
+cw-tree-keys-paddle = أثناء الإبراق، كبّر وصغّر بـPage Up وPage Down.
+
+cw-tree-size-whole = الشجرة كلها في العرض.
+
+cw-tree-size-whole-scrolls = الشجرة كلها بأصغر حجم. تُمرَّر.
+
+cw-tree-size-follow = تتبع موضعي. التكبير { $percent } بالمئة.
+
+cw-tree-size-follow-largest = تتبع موضعي. { $percent } بالمئة، الأكبر.
+
+cw-tree-size-follow-smallest = تتبع موضعي. { $percent } بالمئة، الأصغر.
+
+cw-tree-size-zoom = التكبير { $percent } بالمئة.
+
+cw-tree-size-largest = التكبير { $percent } بالمئة، الأكبر.
+
+cw-tree-size-smallest = التكبير { $percent } بالمئة، الأصغر.
+
+cw-tree-button-zoom-in = تكبير
+
+cw-tree-button-zoom-out = تصغير
+
+cw-tree-button-whole = الشجرة كلها
+
+cw-tree-button-follow = تتبع موضعي
 cw-tree-dit = نقطة
 cw-tree-dah = شرطة
 cw-tree-row-keying-off = الإبراق: متوقف
@@ -279,6 +329,11 @@ cw-setup-row-mouse-unavailable = أزرار الفأرة: غير متاحة هن
 cw-setup-row-automatic = Enter: مدخل MIDI تلقائي
 cw-setup-row-list = Enter: اختر من قائمة بدلًا من ذلك
 cw-setup-row-close = Enter: أغلق هذه القائمة
+
+# Beta 7, wave 4: shown after a key is saved; Left and Right change it.
+cw-setup-row-speed = سرعة الإبراق: { $wpm } كلمة في الدقيقة
+
+cw-setup-speed-how = السهمان الأيسر والأيمن يغيّران سرعة الإبراق. أغلق ثم أبرق لتجربتها.
 cw-setup-learn-title = النقطة والشرطة
 cw-setup-learn-dit-wait = النقطة: اضغط ذلك الجانب الآن
 cw-setup-learn-dit = النقطة: { $what }
@@ -494,3 +549,174 @@ cw-progress-today =
     }
 # Said once a run, when the code tree first opens.
 cw-tree-map = خريطة للاستكشاف. تعلّم بالسمع مع التمارين.
+
+## The Morse key comfort check (beta 7). $step is one of the step
+## messages below; $what is one of the cw-comfort-what names.
+cw-comfort-open = فحص الراحة. { $step } يخرج Escape دون تغيير شيء.
+
+cw-comfort-step-dits = أرسل نقطة واحدة عشر مرات. توقف قليلًا بين كل مرة.
+
+cw-comfort-step-dahs = أرسل شرطة واحدة عشر مرات. توقف قليلًا بين كل مرة.
+
+cw-comfort-step-short = اضغط عشر ضغطات قصيرة. توقف قليلًا بين كل ضغطة.
+
+cw-comfort-step-long = اضغط عشر ضغطات طويلة، بوصفها شرطات. توقف قليلًا بين كل ضغطة.
+
+cw-comfort-row-dits = الخطوة 1 من 2: عشر نقاط
+
+cw-comfort-row-dahs = الخطوة 2 من 2: عشر شرطات
+
+cw-comfort-row-short = الخطوة 1 من 2: عشر ضغطات قصيرة
+
+cw-comfort-row-long = الخطوة 2 من 2: عشر ضغطات طويلة
+
+cw-comfort-row-count = الضغطات حتى الآن: { $count }
+
+cw-comfort-row-next = Enter: الخطوة التالية الآن
+
+cw-comfort-row-finish = Enter: إنهاء وقراءة النتائج
+
+cw-comfort-row-leave = Enter: خروج دون تغيير شيء
+
+# Said once a step, at five presses.
+cw-comfort-count =
+    { $count ->
+        [one] ضغطة واحدة.
+        [two] ضغطتان.
+        [few] { $count } ضغطات.
+        [many] { $count } ضغطة.
+       *[other] { $count } ضغطة.
+    }
+
+cw-comfort-keying-failed = لم يبدأ الإبراق. لا فحص للراحة.
+
+cw-comfort-keying-off = توقف الإبراق. أُغلق فحص الراحة.
+
+cw-comfort-left = غادرت فحص الراحة. لم يتغير شيء.
+
+cw-comfort-closed = أُغلق فحص الراحة.
+
+cw-comfort-closed-nothing = أُغلق فحص الراحة. لم يتغير شيء.
+
+cw-comfort-done =
+    { $count ->
+        [0] النتائج جاهزة. لا تغيير مقترحًا.
+        [one] النتائج جاهزة. اقتراح واحد.
+        [two] النتائج جاهزة. اقتراحان.
+        [few] النتائج جاهزة. { $count } اقتراحات.
+        [many] النتائج جاهزة. { $count } اقتراحًا.
+       *[other] النتائج جاهزة. { $count } اقتراح.
+    }
+
+cw-comfort-what-dits = النقاط
+
+cw-comfort-what-dahs = الشرطات
+
+cw-comfort-what-short = الضغطات القصيرة
+
+cw-comfort-what-long = الضغطات الطويلة
+
+cw-comfort-too-few = { $what }: ما يكفي للقياس غير متوفر.
+
+cw-comfort-uneven = { $what }: غير منتظمة لتُقرأ.
+
+cw-comfort-times = { $what }: { $typical } ميلي ثانية في المعتاد. الأقصر { $shortest }.
+
+cw-comfort-instant = { $what }: فورية. يرسل المفتاح الضغط والرفع معًا.
+
+cw-comfort-paddles-only = يعمل كمجدافين لا كمفتاح مستقيم.
+
+cw-comfort-no-key = لم يُعدّ أي مفتاح مورس. استخدم أولًا إعداد مفتاح مورس.
+
+cw-comfort-one-each = { $what }: عنصر واحد لكل ضغطة. جيد.
+
+cw-comfort-overran = { $what }: { $n } من { $count } ضغطة أرسلت عنصرين أو أكثر.
+
+cw-comfort-dit-length = طول النقطة: { $ms } ميلي ثانية. نحو { $wpm } كلمة في الدقيقة.
+
+cw-comfort-dah-ratio = طول الشرطة: { $ratio } أضعاف النقطة.
+
+cw-comfort-bounce = الارتداد: حتى { $ms } ميلي ثانية.
+
+cw-comfort-no-bounce = الارتداد: لم يُرَ شيء.
+
+cw-comfort-none-suggested = لا تغيير مقترحًا.
+
+cw-comfort-offer-speed = الإبراق بسرعة { $value } كلمة في الدقيقة. الآن { $now }. يضبطها Enter.
+
+cw-comfort-offer-pause = فترة التوقف قبل التكرار { $value } ميلي ثانية. الآن { $now }. يضبطها Enter.
+
+cw-comfort-offer-dah = طول الشرطة { $value } نقطة. الآن { $now }. يضبطه Enter.
+
+cw-comfort-offer-filter = مرشح التلامس { $value } ميلي ثانية. الآن { $now }. يضبطه Enter.
+
+# A change in words, inside the rows below.
+cw-comfort-change-speed = سرعة الإبراق { $value } كلمة في الدقيقة
+
+cw-comfort-change-pause = فترة التوقف قبل التكرار { $value } ميلي ثانية
+
+cw-comfort-change-dah = طول الشرطة { $value } نقطة
+
+cw-comfort-change-filter = مرشح التلامس { $value } ميلي ثانية
+
+cw-comfort-row-set = ضُبط: { $change }.
+
+cw-comfort-already-set = مضبوط من قبل: { $change }.
+
+cw-comfort-row-all =
+    { $count ->
+        [one] تطبيق الكل: تغيير واحد. { $changes }. يضبطه Enter.
+        [two] تطبيق الكل: تغييران. { $changes }. يضبطهما Enter.
+        [few] تطبيق الكل: { $count } تغييرات. { $changes }. يضبطها Enter.
+        [many] تطبيق الكل: { $count } تغييرًا. { $changes }. يضبطها Enter.
+       *[other] تطبيق الكل: { $count } تغيير. { $changes }. يضبطها Enter.
+    }
+
+cw-comfort-row-all-done = تطبيق الكل: لا شيء بقي للضبط
+
+cw-comfort-row-close = Enter: إغلاق فحص الراحة
+
+## "Press any key" in the key setup (beta 7). $key is a key's name in
+## words: "Left Control", "Volume up", "F13".
+cw-setup-any-row-dit = Enter: اضغط أي مفتاح للنقطة
+
+cw-setup-any-row-dah = Enter: اضغط أي مفتاح للشرطة
+
+cw-setup-any-row-listening = الاستماع إلى مفتاح. Escape يوقف
+
+cw-setup-any-row-uses-dit = Enter يستخدم { $key } للنقطة
+
+cw-setup-any-row-uses-dah = Enter يستخدم { $key } للشرطة
+
+# $warning is one of the cw-setup-any-warn messages, kept on the row.
+cw-setup-any-row-uses-dit-warn = Enter يستخدم { $key } للنقطة. { $warning }
+
+cw-setup-any-row-uses-dah-warn = Enter يستخدم { $key } للشرطة. { $warning }
+
+cw-setup-any-press-dit = اضغط مفتاح النقطة. Escape يوقف.
+
+cw-setup-any-press-dah = اضغط مفتاح الشرطة. Escape يوقف.
+
+cw-setup-any-heard = سُمع { $key }. Enter يستخدمه.
+
+# $warning is one of the cw-setup-any-warn messages.
+cw-setup-any-heard-warn = سُمع { $key }. { $warning } Enter يستخدمه.
+
+cw-setup-any-warn-volume = وهو يغيّر الصوت أيضًا.
+
+cw-setup-any-warn-media = وهو يتحكم أيضًا فيما يُشغَّل.
+
+cw-setup-any-warn-print-screen = وقد يلتقط الشاشة أيضًا.
+
+cw-setup-any-warn-control = وهو يوقف قارئ الشاشة عن الكلام أيضًا.
+
+cw-setup-any-confirm = سُمع { $key }، وتستخدمه القوائم أيضًا. اضغطه مرة أخرى لاستخدامه، أو اضغط مفتاحًا آخر.
+
+cw-setup-any-refused = لا يصلح { $key } مفتاح مورس. اضغط غيره، أو Escape.
+
+cw-setup-any-unknown = لا اسم لذلك المفتاح، فلا يصلح للإبراق. اضغط غيره، أو Escape.
+
+cw-setup-any-stopped = توقف الاستماع. لم يُختر مفتاح.
+
+# After a Morse key is saved in the setup.
+cw-setup-comfort-hint = جرّب بعد ذلك فحص راحة مفتاح مورس. يلائم الإبراق يدك، في أدوات، شفرة مورس.

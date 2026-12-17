@@ -157,6 +157,24 @@ choice-speech-piper-phonemizer-rust = o do textweaver
 choice-speech-cw-keyer-iambic-b = iâmbico B
 choice-speech-cw-keyer-iambic-a = iâmbico A
 choice-speech-cw-keyer-straight = manipulador vertical
+
+choice-speech-cw-decoder-patience-normal = normal
+
+choice-speech-cw-decoder-patience-steady = constante
+
+choice-speech-cw-decoder-patience-loose = tolerante
+
+choice-speech-cw-keyer-memory-both = ambos
+
+choice-speech-cw-keyer-memory-dit = só ponto
+
+choice-speech-cw-keyer-memory-dah = só traço
+
+choice-speech-cw-keyer-memory-off = desligada
+
+choice-speech-cw-keying-wpm-same = igual à velocidade dos caracteres
+
+choice-speech-cw-sidetone-level-same = igual ao volume do tom CW
 choice-speech-cw-keyer-ultimatic = ultimatic
 choice-speech-cw-keyer-single-lever = alavanca única
 choice-speech-cw-keyer-bug = bug
@@ -218,6 +236,16 @@ choice-speech-cw-practice-mode-echo = eco
 choice-speech-cw-practice-order-lcwo = Learn CW Online
 choice-speech-cw-practice-order-cwa = CW Academy
 choice-speech-cw-practice-order-custom = própria
+
+choice-speech-cw-tree-view-whole = a árvore inteira
+
+choice-speech-cw-tree-view-follow = seguir a minha posição
+
+choice-speech-cw-tree-direction-auto = automática
+
+choice-speech-cw-tree-direction-across = da esquerda para a direita
+
+choice-speech-cw-tree-direction-down = de cima para baixo
 choice-accessibility-interface-announcements-auto = automático
 choice-accessibility-interface-announcements-off = desativados
 choice-accessibility-interface-announcements-minimal = mínimos
@@ -232,3 +260,13 @@ choice-braille-brf-code-ueb = UEB
 choice-braille-brf-code-ebae = EBAE
 choice-braille-grade-uncontracted = integral (grau 1)
 choice-braille-grade-contracted = abreviado (grau 2)
+
+choice-catalogs-sync-ahead-ask = perguntar
+
+choice-catalogs-sync-ahead-always = ir sempre para lá
+
+choice-catalogs-sync-ahead-never = nunca ir para lá
+
+choice-catalogs-sync-behind-ignore = ficar em silêncio
+
+choice-catalogs-sync-behind-ask = perguntar

@@ -160,6 +160,24 @@ choice-speech-cw-keyer-ultimatic = ultimático
 choice-speech-cw-keyer-single-lever = palanca única
 choice-speech-cw-keyer-bug = bug
 choice-speech-cw-keyer-straight = manipulador vertical
+
+choice-speech-cw-decoder-patience-normal = normal
+
+choice-speech-cw-decoder-patience-steady = constante
+
+choice-speech-cw-decoder-patience-loose = flexible
+
+choice-speech-cw-keyer-memory-both = ambos
+
+choice-speech-cw-keyer-memory-dit = solo punto
+
+choice-speech-cw-keyer-memory-dah = solo raya
+
+choice-speech-cw-keyer-memory-off = desactivada
+
+choice-speech-cw-keying-wpm-same = igual que la velocidad de caracteres
+
+choice-speech-cw-sidetone-level-same = igual que el volumen del tono CW
 choice-speech-cw-keys-preset-control-and-brackets = Teclas Control y teclas de corchete
 choice-speech-cw-keys-preset-control = Teclas Control
 choice-speech-cw-keys-preset-brackets = Teclas de corchete
@@ -218,6 +236,16 @@ choice-speech-cw-practice-mode-echo = eco
 choice-speech-cw-practice-order-lcwo = Learn CW Online
 choice-speech-cw-practice-order-cwa = CW Academy
 choice-speech-cw-practice-order-custom = propio
+
+choice-speech-cw-tree-view-whole = el árbol entero
+
+choice-speech-cw-tree-view-follow = seguir mi lugar
+
+choice-speech-cw-tree-direction-auto = automática
+
+choice-speech-cw-tree-direction-across = de izquierda a derecha
+
+choice-speech-cw-tree-direction-down = de arriba abajo
 choice-accessibility-interface-announcements-auto = automático
 choice-accessibility-interface-announcements-off = desactivados
 choice-accessibility-interface-announcements-minimal = mínimos
@@ -232,3 +260,13 @@ choice-braille-brf-code-ueb = UEB
 choice-braille-brf-code-ebae = EBAE
 choice-braille-grade-uncontracted = sin contraer (grado 1)
 choice-braille-grade-contracted = contraído (grado 2)
+
+choice-catalogs-sync-ahead-ask = preguntar
+
+choice-catalogs-sync-ahead-always = ir siempre allí
+
+choice-catalogs-sync-ahead-never = no ir nunca allí
+
+choice-catalogs-sync-behind-ignore = quedarse en silencio
+
+choice-catalogs-sync-behind-ask = preguntar

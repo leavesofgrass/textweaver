@@ -368,12 +368,42 @@ setting-speech-cw-practice-delay-ms-help = Le silence avant l’envoi de chaque 
 setting-speech-cw-keyer = Manipulateur CW
 setting-speech-cw-keyer-help = Comment les contacts d'une palette deviennent des dit et des dah en manipulant le morse. Iambique A et B envoient dit et dah à tour de rôle tant que les deux palettes sont tenues ; B ajoute un élément de plus quand on relâche la pression des deux. Ultimatic envoie la palette pressée en dernier. Levier simple envoie la palette pressée en premier et ignore l'autre jusqu'à son relâchement. Bug cadence les dit et manipule les dah à la main. Pioche manipule la tonalité avec n'importe quel contact.
 setting-speech-cw-keying-wpm = Vitesse de manipulation CW
+
+setting-speech-cw-keying-wpm-help = La vitesse des points et des traits du manipulateur en manipulant le morse. Le décodeur l’attend au début. Son premier cran, comme la vitesse des caractères, manipule à la vitesse des caractères CW, de sorte que vous manipulez à la vitesse où vous écoutez ; un nombre permet de manipuler à une vitesse et d’écouter à une autre.
+
+setting-speech-cw-keying-speed-from-hand = La vitesse des palettes CW suit ma pioche
+
+setting-speech-cw-keying-speed-from-hand-help = Pour une station avec une pioche et des palettes. La vitesse de manipulation des palettes passe à la vitesse mesurée sur votre pioche, après 8 de ses tonalités, à partir de 2 mots par minute d’écart, au plus une fois toutes les 5 secondes. Un nombre propre à la vitesse de manipulation CW est le point de départ, et la vitesse y est enregistrée quand la manipulation s’arrête ; comme la vitesse des caractères repart chaque fois de la vitesse des caractères CW.
+
+setting-speech-cw-keyer-dah = Durée du trait en manipulation CW
+
+setting-speech-cw-keyer-dah-help = La durée d’un trait, en points. 3 est la norme. Plus long, il se distingue mieux d’un point à basse vitesse. En manipulation seulement : agit dans les manipulateurs iambique, ultimatic et à levier simple, pas sur les traits d’un bug ni d’une pioche, faits à la main.
+
+setting-speech-cw-repeat-pause-ms = Pause de répétition en manipulation CW
+
+setting-speech-cw-repeat-pause-ms-help = Une attente supplémentaire avant qu’une palette maintenue se répète, une fois par maintien. Laisse le temps de relâcher après un point ou un trait. 0 est la manipulation normale. C’est une aide à l’apprentissage : la pause s’entend, même dans les lettres, et le décodeur ne la compte pas.
+
+setting-speech-cw-keyer-memory = Mémoire des points et des traits CW
+
+setting-speech-cw-keyer-memory-help = Quelle palette, effleurée pendant le son de l’autre, est retenue et envoyée ensuite. Sans mémoire, une palette encore tenue à la fin est quand même envoyée. Un bug n’utilise que la mémoire du point.
 setting-speech-cw-keyer-weight = Pondération du manipulateur CW
 setting-speech-cw-keyer-weight-help = La part de tonalité dans un point et dans le silence qui le suit. 50 est la norme. Plus haut, chaque point et chaque trait s’allonge et chaque silence raccourcit d’autant ; plus bas, c’est l’inverse. La vitesse ne change pas, et ce que vous manipulez se lit pareil.
+
+setting-speech-cw-contact-filter-ms = Filtre de contact en manipulation CW
+
+setting-speech-cw-contact-filter-ms-help = Ignore les rebonds d’un contact pendant ce nombre de millisecondes après un changement. Pour les clés et interrupteurs qui envoient des points parasites. 0 est désactivé. Il n’ajoute aucun délai à un appui, et un simple effleurement plus court envoie quand même un élément. En vigueur jamais plus d’un demi-point à la vitesse de manipulation.
+
+setting-speech-cw-letter-gap = Espace entre lettres en manipulation CW
+
+setting-speech-cw-letter-gap-help = La durée de silence qui termine une lettre, en unités. De 1,5 à 6, et 2 est ce que le décodeur a toujours utilisé. Augmentez-la si vos lettres se séparent. Diminuez-la si elles se collent. L’espace entre mots, à partir de 4, reste au moins une unité au-dessus.
 setting-speech-cw-auto-space = Espaces automatiques CW
 setting-speech-cw-auto-space-help = Écrire une espace après un silence aussi long que l’écart entre mots de la manipulation CW. Désactivé, une pause n’écrit jamais d’espace : manipulez le code Espace, ou appuyez sur la barre d’espace.
 setting-speech-cw-word-gap = Écart entre mots de la manipulation CW
 setting-speech-cw-word-gap-help = La durée d’un silence qui écrit une espace en manipulant le morse. Elle se compte en unités de la vitesse apprise par le décodeur ; un point vaut une unité. 5 est la norme. Augmentez-la si des espaces apparaissent sans que vous le vouliez.
+
+setting-speech-cw-decoder-patience = Patience du décodeur en manipulation CW
+
+setting-speech-cw-decoder-patience-help = La façon dont le décodeur suit votre main. Tolérante pardonne les points et les traits inégaux. Régulière suit plus tôt un changement de vitesse. Normale est le décodeur tel qu’il a toujours été.
 setting-speech-cw-swap-paddles = Inverser les palettes CW
 setting-speech-cw-swap-paddles-help = Inverser point et trait, pour une palette utilisée de l'autre main. Tous les types de clé suivent : MIDI, touches du clavier et boutons gauche et droit de la souris.
 setting-speech-cw-sidetone = Tonalité locale CW
@@ -382,6 +412,22 @@ setting-speech-cw-sidetone-hz = Hauteur de la tonalité locale CW
 setting-speech-cw-sidetone-hz-help = La hauteur de la tonalité locale entendue en manipulant le morse, distincte de la tonalité CW du morse envoyé. Un changement s'entend aussitôt, même pendant la manipulation.
 setting-speech-cw-sidetone-low-delay = Faible latence de la tonalité locale CW
 setting-speech-cw-sidetone-low-delay-help = Demander au périphérique audio un tampon plus petit pour la tonalité locale de la manipulation. La tonalité suit alors la clé plus vite. Désactivez-la si la tonalité crépite. S’applique à la prochaine activation de la manipulation.
+
+setting-speech-cw-sidetone-level = Volume de la tonalité locale CW
+
+setting-speech-cw-sidetone-level-help = Le volume de la tonalité entendue en manipulant. Son premier cran, comme le volume de la tonalité CW, est aussi fort que le morse qu’on lit ; un nombre règle la tonalité locale à part, et la lecture garde le volume de la tonalité CW. Un changement s’entend à la tonalité suivante.
+
+setting-speech-cw-sidetone-edge-ms = Attaque de la tonalité locale CW
+
+setting-speech-cw-sidetone-edge-ms-help = La rapidité avec laquelle chaque tonalité monte et descend. Plus haut, c’est plus doux et plus agréable à l’oreille. Plus bas, c’est plus net. En manipulation seulement. Un changement s’applique dès la tonalité suivante, et ne dépasse jamais un demi-point à la vitesse de manipulation.
+
+setting-speech-cw-profile-per-input = Réglages CW mémorisés par clé
+
+setting-speech-cw-profile-per-input-help = Chaque clé Morse garde ses propres réglages de manipulateur. Ce sont le manipulateur, la vitesse de manipulation, l’échange des palettes, les mémoires, la pondération, la durée du trait, le filtre de contact et la pause de répétition. La clé en usage est l’entrée MIDI ouverte, sinon les touches du clavier, sinon la souris. Choisir une autre clé ramène ses réglages.
+
+setting-speech-cw-profiles = Réglages CW enregistrés par clé
+
+setting-speech-cw-profiles-help = Les réglages de manipulateur enregistrés pour chaque clé Morse. Ils sont enregistrés tant que Réglages CW mémorisés par clé est activé. Supprimer les oublie tous ; les réglages en vigueur restent tels quels.
 setting-speech-cw-midi-input = Entrée MIDI CW
 setting-speech-cw-keying-now = Ce qui manipule maintenant
 setting-speech-cw-keying-now-help = Ce qui manipule le morse maintenant : les touches du clavier, la souris et chaque entrée MIDI à l’écoute. Désactivée veut dire que la manipulation CW est désactivée. Changez-le avec les lignes ci-dessous.
@@ -442,6 +488,18 @@ setting-speech-cw-practice-session-minutes = Entraînement CW : rappel de séanc
 setting-speech-cw-practice-session-minutes-help = Après ce nombre de minutes d’entraînement, un rappel suggère de s’arrêter. 0 le désactive. Le rappel n’arrête jamais une série.
 setting-speech-cw-tree-sound = Faire sonner le code dans l’arbre
 setting-speech-cw-tree-sound-help = Dans l’arbre du code Morse, chaque déplacement fait sonner le code du nouvel endroit. Un déplacement peut venir d’une touche, d’un clic ou d’un caractère tapé. Les déplacements faits avec la clé Morse ne sonnent pas de nouveau.
+
+setting-speech-cw-tree-view = Vue de l’arbre des codes
+
+setting-speech-cw-tree-view-help = Ce que montre le dessin de l’arbre du code Morse dans l’application. L’arbre entier rétrécit jusqu’à ce que tous les codes soient à l’écran. Suivre ma position garde le zoom et défile avec la position. Fin dans l’arbre passe de l’un à l’autre.
+
+setting-speech-cw-tree-zoom = Zoom de l’arbre des codes
+
+setting-speech-cw-tree-zoom-help = La taille du dessin de l’arbre du code Morse quand il suit votre position. 100 est la taille standard. Page précédente et Page suivante dans l’arbre la changent, comme les touches de taille du texte.
+
+setting-speech-cw-tree-direction = Sens de l’arbre des codes
+
+setting-speech-cw-tree-direction-help = Le sens dans lequel le dessin de l’arbre du code Morse court dans l’application. De haut en bas, c’est ainsi que les tableaux imprimés le dessinent. Automatique choisit le sens qui donne les plus grands cercles. Les touches sont les mêmes dans les deux cas.
 setting-speech-cw-tree-lesson-only = L’arbre montre seulement la leçon
 setting-speech-cw-tree-lesson-only-help = L’arbre du code Morse ne montre que les caractères de votre leçon Koch. La ligne Afficher de l’arbre le change aussi.
 setting-speech-voice-params = Débit et hauteur par voix
@@ -562,3 +620,43 @@ setting-live-broker-share-topic = Sujet de publication
 setting-live-broker-share-topic-help = Le sujet sur lequel Publier ce document en direct publie.
 setting-live-broker-checkin-topic = Sujet des pointages
 setting-live-broker-checkin-topic-help = Le sujet des pointages quand la source en direct n’a pas de sujet simple.
+
+setting-catalogs-folder = Dossier des téléchargements de catalogues
+
+setting-catalogs-folder-help = Où les livres des catalogues sont enregistrés, un dossier par serveur. Vide utilise catalog-books dans le dossier de données.
+
+setting-catalogs-formats = Formats de catalogue
+
+setting-catalogs-formats-help = Les formats que prend Télécharger et lire, le premier d’abord. EPUB, DAISY, PDF, HTML et texte brut viennent en tête par défaut.
+
+setting-catalogs-largest-download = Plus gros téléchargement de catalogue
+
+setting-catalogs-largest-download-help = Les livres plus gros que cela ne sont pas téléchargés. 1024 mégaoctets font 1 Gio.
+
+setting-catalogs-check-hours = Heures entre les recherches de livres nouveaux
+
+setting-catalogs-check-hours-help = Le moins d’heures possible entre deux vérifications silencieuses d’un catalogue pour des livres nouveaux.
+
+setting-catalogs-device-name = Nom de l’appareil pour la synchro de position
+
+setting-catalogs-device-name-help = Le nom que la synchro de position donne à cet appareil, 40 caractères au plus. Jamais le nom propre de l’ordinateur.
+
+setting-catalogs-sync-other-books = Synchro de position pour les autres livres
+
+setting-catalogs-sync-other-books-help = Le serveur, par identifiant, avec lequel les livres ne venant pas d’un catalogue synchronisent leur position. Vide veut dire aucun.
+
+setting-catalogs-sync-minutes = Minutes entre les envois de la position
+
+setting-catalogs-sync-minutes-help = Pendant la lecture, le moins de minutes possible entre deux envois de votre position.
+
+setting-catalogs-sync-ahead = Quand un autre appareil est plus loin
+
+setting-catalogs-sync-ahead-help = Ce qui se passe quand la position plus récente d’un autre appareil est plus loin que la vôtre. Demander, y aller toujours, ou n’y aller jamais.
+
+setting-catalogs-sync-behind = Quand un autre appareil est en retard
+
+setting-catalogs-sync-behind-help = Ce qui se passe quand la position plus récente d’un autre appareil est en arrière de la vôtre. Rester silencieux, ou demander.
+
+setting-catalogs-servers = Serveurs de catalogue
+
+setting-catalogs-servers-help = Catalogues et serveurs de synchro de position enregistrés. Ajoutez-les avec Ajouter un serveur ; les mots de passe restent dans le gestionnaire d’identifiants.

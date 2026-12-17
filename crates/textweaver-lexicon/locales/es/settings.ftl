@@ -368,12 +368,42 @@ setting-speech-cw-practice-delay-ms-help = El silencio antes de enviar cada grup
 setting-speech-cw-keyer = Manipulador CW
 setting-speech-cw-keyer-help = Cómo los contactos de un manipulador de paletas se convierten en puntos y rayas al manipular Morse. Yámbico A y B envían puntos y rayas por turnos mientras se mantienen ambas paletas; B añade un elemento más cuando se suelta un apretón. Ultimático envía la paleta pulsada en último lugar. Palanca única envía la paleta pulsada primero e ignora la otra hasta que se suelta. Bug marca los puntos solo y las rayas se manipulan a mano. Manipulador vertical manipula el tono con cualquier contacto.
 setting-speech-cw-keying-wpm = Velocidad de manipulación CW
+
+setting-speech-cw-keying-wpm-help = La velocidad de los puntos y rayas del manipulador al manipular Morse. El decodificador la espera al principio. Su primer paso, igual que la velocidad de caracteres, manipula a la velocidad de caracteres CW, de modo que manipula a la velocidad a la que escucha; un número le permite manipular a una velocidad y escuchar a otra.
+
+setting-speech-cw-keying-speed-from-hand = La velocidad de las paletas CW sigue a mi manipulador vertical
+
+setting-speech-cw-keying-speed-from-hand-help = Para una estación con manipulador vertical y paletas. La velocidad de manipulación de las paletas pasa a la velocidad medida en su manipulador vertical, tras 8 de sus tonos, con una diferencia de 2 palabras por minuto o más, como máximo una vez cada 5 segundos. Un número propio para la velocidad de manipulación CW es donde empieza, y la velocidad se guarda ahí cuando la manipulación se desactiva; igual que la velocidad de caracteres empieza cada vez desde la velocidad de caracteres CW.
+
+setting-speech-cw-keyer-dah = Duración de la raya al manipular CW
+
+setting-speech-cw-keyer-dah-help = Cuánto dura una raya, en puntos. 3 es el estándar. Más larga se distingue mejor de un punto a baja velocidad. Solo al manipular: actúa en los manipuladores yámbico, ultimático y de palanca única, no en las rayas de un bug ni de un manipulador vertical, que se hacen a mano.
+
+setting-speech-cw-repeat-pause-ms = Pausa de repetición al manipular CW
+
+setting-speech-cw-repeat-pause-ms-help = Una espera adicional antes de que se repita una paleta mantenida, una vez por pulsación sostenida. Da tiempo de soltar tras un punto o una raya. 0 es la manipulación estándar. Es una ayuda para aprender: la pausa se oye, también dentro de las letras, y el decodificador no la cuenta.
+
+setting-speech-cw-keyer-memory = Memoria de punto y raya CW
+
+setting-speech-cw-keyer-memory-help = Qué paleta, tocada durante el sonido de la otra, se recuerda y se envía a continuación. Sin memoria, una paleta que sigue mantenida al final se envía igualmente. Un bug usa solo la memoria del punto.
 setting-speech-cw-keyer-weight = Ponderación del manipulador CW
 setting-speech-cw-keyer-weight-help = Qué parte de un punto y del silencio que le sigue es tono. 50 es el estándar. Más alto alarga cada punto y cada raya y acorta cada silencio en el mismo tiempo; más bajo hace lo contrario. La velocidad no cambia, y lo que manipula se lee igual.
+
+setting-speech-cw-contact-filter-ms = Filtro de contacto al manipular CW
+
+setting-speech-cw-contact-filter-ms-help = Ignora el rebote de un contacto durante estos milisegundos tras cambiar. Para llaves e interruptores que envían puntos sueltos. 0 es desactivado. No añade retardo a una pulsación, y un toque único más corto que él sigue enviando un elemento. Vigente nunca más de medio punto a la velocidad de manipulación.
+
+setting-speech-cw-letter-gap = Espacio entre letras al manipular CW
+
+setting-speech-cw-letter-gap-help = Cuánto silencio termina una letra, en unidades. Va de 1,5 a 6, y 2 es lo que el decodificador usó siempre. Súbalo si sus letras se separan. Bájelo si se juntan. El espacio entre palabras, desde 4, se mantiene al menos una unidad por encima.
 setting-speech-cw-auto-space = Espacios automáticos CW
 setting-speech-cw-auto-space-help = Escribir un espacio tras un silencio tan largo como el intervalo entre palabras de la manipulación CW. Desactivado, una pausa nunca escribe un espacio: manipule el código Espacio, o pulse la barra espaciadora.
 setting-speech-cw-word-gap = Intervalo entre palabras de la manipulación CW
 setting-speech-cw-word-gap-help = Cuánto dura un silencio que escribe un espacio al manipular Morse. Se cuenta en unidades de la velocidad que ha aprendido el decodificador; un punto es una unidad. 5 es el estándar. Súbalo si aparecen espacios donde no los quería.
+
+setting-speech-cw-decoder-patience = Paciencia del decodificador al manipular CW
+
+setting-speech-cw-decoder-patience-help = Cómo sigue el decodificador su mano. Flexible perdona puntos y rayas desiguales. Constante sigue antes un cambio de velocidad. Normal es el decodificador como siempre fue.
 setting-speech-cw-swap-paddles = Intercambiar paletas CW
 setting-speech-cw-swap-paddles-help = Intercambiar punto y raya, para una paleta usada con la otra mano. Todo tipo de llave lo sigue: MIDI, teclas del teclado y los botones izquierdo y derecho del ratón.
 setting-speech-cw-sidetone = Tono local CW
@@ -382,6 +412,22 @@ setting-speech-cw-sidetone-hz = Altura del tono local CW
 setting-speech-cw-sidetone-hz-help = La altura del tono local que se oye al manipular Morse, aparte del tono CW del Morse enviado. Un cambio se oye enseguida, incluso al manipular.
 setting-speech-cw-sidetone-low-delay = Tono local CW con poco retardo
 setting-speech-cw-sidetone-low-delay-help = Pedir al dispositivo de sonido un búfer más pequeño para el tono local de la manipulación. El tono sigue entonces a la llave más pronto. Desactívelo si el tono local crepita. Se aplica la próxima vez que se active la manipulación.
+
+setting-speech-cw-sidetone-level = Volumen del tono local CW
+
+setting-speech-cw-sidetone-level-help = Qué volumen tiene el tono que se oye al manipular. Su primer paso, igual que el volumen del tono CW, es tan fuerte como el Morse que se lee; un número ajusta el tono local aparte, y la lectura conserva el volumen del tono CW. Un cambio se oye en el siguiente tono.
+
+setting-speech-cw-sidetone-edge-ms = Flanco del tono local CW
+
+setting-speech-cw-sidetone-edge-ms-help = Con qué rapidez sube y baja cada tono. Más alto es más suave y más grato al oído. Más bajo es más seco. Solo al manipular. Un cambio se aplica desde el siguiente tono, y nunca es más de medio punto a la velocidad de manipulación.
+
+setting-speech-cw-profile-per-input = Ajustes CW recordados por llave
+
+setting-speech-cw-profile-per-input-help = Cada llave Morse conserva sus propios ajustes del manipulador. Son el manipulador, la velocidad de manipulación, el intercambio de paletas, las memorias, la ponderación, la duración de la raya, el filtro de contacto y la pausa de repetición. La llave en uso es la entrada MIDI abierta, si no las teclas del teclado, si no el ratón. Elegir otra llave recupera sus ajustes.
+
+setting-speech-cw-profiles = Ajustes CW guardados por llave
+
+setting-speech-cw-profiles-help = Los ajustes del manipulador guardados para cada llave Morse. Se guardan mientras Ajustes CW recordados por llave está activado. Suprimir los olvida todos; los ajustes vigentes se quedan como están.
 setting-speech-cw-midi-input = Entrada MIDI CW
 setting-speech-cw-keying-now = Manipulación ahora
 setting-speech-cw-keying-now-help = Qué manipula Morse ahora: las teclas del teclado, el ratón y cada entrada MIDI que escucha. Desactivada significa que la manipulación CW está desactivada. Cámbielo con las filas de abajo.
@@ -442,6 +488,18 @@ setting-speech-cw-practice-session-minutes = Aviso de sesión de la práctica CW
 setting-speech-cw-practice-session-minutes-help = Tras tantos minutos de práctica, un aviso sugiere parar. 0 lo desactiva. El aviso nunca detiene una ronda.
 setting-speech-cw-tree-sound = Sonar el código en el árbol de códigos
 setting-speech-cw-tree-sound-help = En el árbol del código Morse, cada movimiento suena el código del lugar nuevo. Un movimiento puede hacerse con una tecla, un clic o un carácter escrito. Los movimientos hechos con la llave Morse no se vuelven a sonar.
+
+setting-speech-cw-tree-view = Vista del árbol de códigos
+
+setting-speech-cw-tree-view-help = Qué muestra en la aplicación el dibujo del árbol del código Morse. El árbol entero se reduce hasta que todos los códigos están a la vista. Seguir mi lugar mantiene el zoom y se desplaza con el lugar. Fin en el árbol alterna entre ambas.
+
+setting-speech-cw-tree-zoom = Zoom del árbol de códigos
+
+setting-speech-cw-tree-zoom-help = El tamaño del dibujo del árbol del código Morse cuando sigue su lugar. 100 es el tamaño estándar. Re Pág y Av Pág en el árbol lo cambian, y también las teclas de tamaño del texto.
+
+setting-speech-cw-tree-direction = Dirección del árbol de códigos
+
+setting-speech-cw-tree-direction-help = Hacia dónde corre en la aplicación el dibujo del árbol del código Morse. De arriba abajo es como lo dibujan las tablas impresas. Automática elige la dirección que da círculos mayores. Las teclas son las mismas en ambas.
 setting-speech-cw-tree-lesson-only = El árbol de códigos muestra solo la lección
 setting-speech-cw-tree-lesson-only-help = El árbol del código Morse muestra solo los caracteres de su lección Koch. La fila Mostrar del árbol también lo cambia.
 setting-speech-voice-params = Velocidad y tono por voz
@@ -562,3 +620,43 @@ setting-live-broker-share-topic = Tema para publicar
 setting-live-broker-share-topic-help = El tema en el que publica Publicar este documento en vivo.
 setting-live-broker-checkin-topic = Tema de registros
 setting-live-broker-checkin-topic-help = El tema de los registros cuando la fuente en vivo no tiene un tema simple.
+
+setting-catalogs-folder = Carpeta de descargas de catálogos
+
+setting-catalogs-folder-help = Dónde se guardan los libros de los catálogos, una carpeta por servidor. Vacía usa catalog-books en la carpeta de datos.
+
+setting-catalogs-formats = Formatos de catálogo
+
+setting-catalogs-formats-help = Los formatos que toma Descargar y leer, el primero primero. EPUB, DAISY, PDF, HTML y texto sin formato van delante por defecto.
+
+setting-catalogs-largest-download = Descarga de catálogo más grande
+
+setting-catalogs-largest-download-help = Los libros mayores que esto no se descargan. 1024 megabytes son 1 GiB.
+
+setting-catalogs-check-hours = Horas entre búsquedas de libros nuevos
+
+setting-catalogs-check-hours-help = Las menos horas posibles entre dos comprobaciones silenciosas de un catálogo en busca de libros nuevos.
+
+setting-catalogs-device-name = Nombre del dispositivo para la sincronización de posición
+
+setting-catalogs-device-name-help = El nombre que la sincronización de posición da a este dispositivo, de 40 caracteres como máximo. Nunca el nombre propio del equipo.
+
+setting-catalogs-sync-other-books = Sincronización de posición de otros libros
+
+setting-catalogs-sync-other-books-help = El servidor, por identificador, con el que sincronizan su lugar los libros que no vienen de un catálogo. Vacío es ninguno.
+
+setting-catalogs-sync-minutes = Minutos entre envíos del lugar
+
+setting-catalogs-sync-minutes-help = Mientras lee, los menos minutos posibles entre dos envíos de su lugar.
+
+setting-catalogs-sync-ahead = Cuando otro dispositivo va más adelante
+
+setting-catalogs-sync-ahead-help = Qué ocurre cuando el lugar más reciente de otro dispositivo está más adelante que el suyo. Preguntar, ir siempre allí o no ir nunca.
+
+setting-catalogs-sync-behind = Cuando otro dispositivo va más atrás
+
+setting-catalogs-sync-behind-help = Qué ocurre cuando el lugar más reciente de otro dispositivo está más atrás que el suyo. Quedarse en silencio o preguntar.
+
+setting-catalogs-servers = Servidores de catálogo
+
+setting-catalogs-servers-help = Catálogos y servidores de sincronización de posición guardados. Añádalos con Añadir un servidor; las contraseñas quedan en el almacén de credenciales.

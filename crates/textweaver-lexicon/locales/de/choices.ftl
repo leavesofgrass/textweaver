@@ -160,6 +160,24 @@ choice-speech-cw-keyer-ultimatic = Ultimatic
 choice-speech-cw-keyer-single-lever = Einhebel
 choice-speech-cw-keyer-bug = Bug
 choice-speech-cw-keyer-straight = Handtaste
+
+choice-speech-cw-decoder-patience-normal = normal
+
+choice-speech-cw-decoder-patience-steady = gleichmäßig
+
+choice-speech-cw-decoder-patience-loose = nachsichtig
+
+choice-speech-cw-keyer-memory-both = beide
+
+choice-speech-cw-keyer-memory-dit = nur Punkt
+
+choice-speech-cw-keyer-memory-dah = nur Strich
+
+choice-speech-cw-keyer-memory-off = aus
+
+choice-speech-cw-keying-wpm-same = wie das Zeichentempo
+
+choice-speech-cw-sidetone-level-same = wie die CW-Tonlautstärke
 choice-speech-cw-keys-preset-control-and-brackets = Strg-Tasten und Klammertasten
 choice-speech-cw-keys-preset-control = Strg-Tasten
 choice-speech-cw-keys-preset-brackets = Klammertasten
@@ -218,6 +236,16 @@ choice-speech-cw-practice-mode-echo = Echo
 choice-speech-cw-practice-order-lcwo = Learn CW Online
 choice-speech-cw-practice-order-cwa = CW Academy
 choice-speech-cw-practice-order-custom = Eigene
+
+choice-speech-cw-tree-view-whole = der ganze Baum
+
+choice-speech-cw-tree-view-follow = meiner Stelle folgen
+
+choice-speech-cw-tree-direction-auto = automatisch
+
+choice-speech-cw-tree-direction-across = von links nach rechts
+
+choice-speech-cw-tree-direction-down = von oben nach unten
 choice-accessibility-interface-announcements-auto = automatisch
 choice-accessibility-interface-announcements-off = aus
 choice-accessibility-interface-announcements-minimal = minimal
@@ -232,3 +260,13 @@ choice-braille-brf-code-ueb = UEB
 choice-braille-brf-code-ebae = EBAE
 choice-braille-grade-uncontracted = Vollschrift (Grad 1)
 choice-braille-grade-contracted = Kurzschrift (Grad 2)
+
+choice-catalogs-sync-ahead-ask = fragen
+
+choice-catalogs-sync-ahead-always = immer dorthin gehen
+
+choice-catalogs-sync-ahead-never = nie dorthin gehen
+
+choice-catalogs-sync-behind-ignore = still bleiben
+
+choice-catalogs-sync-behind-ask = fragen

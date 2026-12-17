@@ -298,8 +298,48 @@ action-braille-grade-toggle = Braille zwischen Vollschrift und Kurzschrift umsch
 action-save-changes-to-word = Die angenommenen und abgelehnten Änderungen und die Kommentare in die Word-Datei speichern, nachdem eine Kopie des Originals behalten wurde
 action-cw-keying = CW-Morsegeben ein- oder ausschalten: Morsecode von einer Taste oder Paddle-Taste wird dort geschrieben, wo auch die Tastatur schreiben würde
 action-cw-mouse-keying = Das Morsegeben mit den Maustasten ein- oder ausschalten
+
+action-cw-keying-slower = Die Punkte und Striche des Keyers um ein Wort pro Minute langsamer machen und das Gebetempo ansagen
+
+action-cw-keying-faster = Die Punkte und Striche des Keyers um ein Wort pro Minute schneller machen und das Gebetempo ansagen
 action-cw-setup-key = Die Morsetaste durch Drücken finden: Jeder Druck wird mit seiner Zeile genannt, die Eingabetaste wählt die fokussierte Zeile
 action-cw-choose-input = Den MIDI-Eingang, die Tastaturtasten oder die Maustasten fürs Morsegeben aus einer Liste wählen
+
+action-cw-comfort-check = Zehn Punkte und zehn Striche geben, dann das Gemessene und die vorgeschlagenen Einstellungen lesen; nichts ändert sich, bis Sie eine wählen
+
+action-catalogs = Buchkataloge: die Liste der gespeicherten Server; die Eingabetaste öffnet einen und listet seine Bücher
+
+action-catalog-add = Einen Buchkatalog oder Positionssync-Server in einem Formular hinzufügen: Name, Adresse, Benutzername und Passwort
+
+action-catalog-add-known = Einen bekannten Katalog aus einer kurzen Liste freier Buchseiten hinzufügen, mit eingetragener Adresse
+
+action-catalog-edit = Einen gespeicherten Server im selben, ausgefüllten Formular bearbeiten: den geöffneten oder einen aus einer Liste gewählten
+
+action-catalog-forget = Einen gespeicherten Server und sein Passwort nach einer Frage vergessen; die von ihm geladenen Bücher bleiben
+
+action-catalog-switch = Zu einem anderen gespeicherten Katalog wechseln, aus einer Liste gewählt, auf seiner ersten Seite
+
+action-catalog-search = Diesen Katalog durchsuchen: Wörter eingeben, und die gefundenen Bücher werden aufgelistet
+
+action-catalog-search-all = Alle Kataloge auf einmal durchsuchen: Wörter eingeben, und die Bücher jedes Katalogs werden Server für Server aufgelistet
+
+action-catalog-reload = Die gezeigte Katalogseite neu laden und den Server noch einmal fragen
+
+action-catalog-downloads = Downloads: die aus Katalogen ladenden und geladenen Bücher, jedes mit seinem Zustand in Worten
+
+action-catalog-check-new = Jeden gespeicherten Katalog jetzt auf neue Bücher prüfen und sagen, wie viele jeder hat
+
+action-catalog-export = Einen Server als Datei zum Weitergeben oder Umziehen speichern, ohne sein Passwort und ohne geheime Adresse
+
+action-catalog-import = Einen Server aus einer auf einem anderen Computer gespeicherten Datei hinzufügen; das Passwort wird erfragt
+
+action-catalog-forget-password = Das im Anmeldeinformationsspeicher des Systems gehaltene Passwort eines Servers vergessen; es wird bei Bedarf neu erfragt
+
+action-catalog-sign-out = Von einem Server abmelden: nur das für diese Sitzung gehaltene Passwort verwerfen
+
+action-position-sync-now = Meine Stelle jetzt synchronisieren: die Stelle dieses Buchs an seinen Sync-Server senden und die neueste von anderen Geräten holen
+
+action-position-sync-book = Positionssync für dieses Buch: seinen Sync-Server wählen oder keinen
 action-open-live-source = Eine Live-Quelle öffnen: die eingerichteten Live-Quellen auflisten; Eingabe verbindet mit einer und zeigt ihr Protokoll, während es wächst
 action-set-up-live-source = Eine Live-Quelle in einem Formular einrichten: Name, Host des Brokers, Verschlüsselung, Port, Topic, Benutzername und Ansicht; Tab wechselt zwischen den Feldern, Eingabe speichert
 action-edit-live-source = Eine Live-Quelle im selben, ausgefüllten Formular bearbeiten: die geöffnete oder eine aus einer Liste gewählte

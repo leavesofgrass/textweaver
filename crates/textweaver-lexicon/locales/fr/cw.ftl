@@ -121,6 +121,28 @@ cw-keyer-status = Manipulateur : { $keyer }, { $wpm } mots par minute.
 cw-keyer-status-straight = Manipulateur : pioche.
 cw-decoder-spaces-off = Les espaces automatiques sont désactivés.
 
+## Beta 7, wave 4: the commands CW keying slower and faster. $wpm is the
+## keying speed in words per minute.
+cw-keying-speed = Vitesse de manipulation { $wpm }.
+
+cw-keying-speed-slowest = Vitesse de manipulation { $wpm }, la plus lente.
+
+cw-keying-speed-fastest = Vitesse de manipulation { $wpm }, la plus rapide.
+
+# Said at the first paddle press after the speed moved to the straight key's.
+cw-keying-speed-from-hand = Vitesse de manipulation { $wpm }, celle de votre main.
+
+## Said after a keying setting changes. $units is a number of dits.
+cw-keying-same-from-hand = La pioche règle alors la vitesse des palettes.
+
+cw-word-gap-in-effect = Espace entre mots en vigueur : { $units }.
+
+# A value cut to half a dit at the keying speed.
+cw-in-effect-ms = En vigueur : { $ms } millisecondes.
+
+# Asked before Delete clears the settings saved for each key.
+cw-profiles-forget-question = Oublier les réglages enregistrés par clé ? y ou n
+
 ## Beta 7: where keyed Morse code is typed, and the codes for editing.
 ## $key and $palette are key names, $char a character, $name and $other
 ## cw-code-name-* words, $pair a pair of Shift signs.
@@ -208,6 +230,34 @@ cw-tree-open = Arbre du code Morse, { $count } codes.
 cw-tree-open-lesson = Arbre du code Morse, leçon { $lesson } : { $count } affichés.
 cw-tree-keys-1 = Touches crochet : dit et dah. Gauche : retour.
 cw-tree-keys-2 = Début : le départ. Tout caractère : le trouver.
+
+cw-tree-keys-zoom = Page précédente, suivante : zoom. Fin : changer de vue.
+
+cw-tree-keys-paddle = Pendant la manipulation, zoom avec Page précédente, suivante.
+
+cw-tree-size-whole = Arbre entier à l’écran.
+
+cw-tree-size-whole-scrolls = Arbre entier, taille minimale. Il défile.
+
+cw-tree-size-follow = Suivre ma position. Zoom { $percent } pour cent.
+
+cw-tree-size-follow-largest = Suivre ma position. { $percent } pour cent, le maximum.
+
+cw-tree-size-follow-smallest = Suivre ma position. { $percent } pour cent, le minimum.
+
+cw-tree-size-zoom = Zoom { $percent } pour cent.
+
+cw-tree-size-largest = Zoom { $percent } pour cent, le maximum.
+
+cw-tree-size-smallest = Zoom { $percent } pour cent, le minimum.
+
+cw-tree-button-zoom-in = Agrandir
+
+cw-tree-button-zoom-out = Réduire
+
+cw-tree-button-whole = Arbre entier
+
+cw-tree-button-follow = Suivre ma position
 cw-tree-dit = dit
 cw-tree-dah = dah
 cw-tree-row-keying-off = Manipulation : désactivée
@@ -277,6 +327,11 @@ cw-setup-row-mouse-unavailable = Boutons de la souris : indisponibles ici
 cw-setup-row-automatic = Entrée : entrée MIDI automatique
 cw-setup-row-list = Entrée : choisir plutôt dans une liste
 cw-setup-row-close = Entrée : fermer cette liste
+
+# Beta 7, wave 4: shown after a key is saved; Left and Right change it.
+cw-setup-row-speed = Vitesse de manipulation : { $wpm } mots par minute
+
+cw-setup-speed-how = Gauche et Droite changent la vitesse de manipulation. Fermez, puis manipulez pour l’essayer.
 cw-setup-learn-title = Point et trait
 cw-setup-learn-dit-wait = Point : appuyez sur ce côté maintenant
 cw-setup-learn-dit = Point : { $what }
@@ -468,3 +523,165 @@ cw-progress-today =
     }
 # Said once a run, when the code tree first opens.
 cw-tree-map = Une carte à explorer. Apprenez à l’oreille avec les exercices.
+
+## The Morse key comfort check (beta 7). $step is one of the step
+## messages below; $what is one of the cw-comfort-what names.
+cw-comfort-open = Test de confort. { $step } Échap quitte, rien ne change.
+
+cw-comfort-step-dits = Envoyez un point, dix fois. Faites une pause entre chaque.
+
+cw-comfort-step-dahs = Envoyez un trait, dix fois. Faites une pause entre chaque.
+
+cw-comfort-step-short = Faites dix appuis courts. Faites une pause entre chaque.
+
+cw-comfort-step-long = Faites dix appuis longs, comme des traits. Faites une pause entre chaque.
+
+cw-comfort-row-dits = Étape 1 sur 2 : dix points
+
+cw-comfort-row-dahs = Étape 2 sur 2 : dix traits
+
+cw-comfort-row-short = Étape 1 sur 2 : dix appuis courts
+
+cw-comfort-row-long = Étape 2 sur 2 : dix appuis longs
+
+cw-comfort-row-count = Appuis jusqu’ici : { $count }
+
+cw-comfort-row-next = Entrée : passer tout de suite à l’étape suivante
+
+cw-comfort-row-finish = Entrée : terminer et lire les résultats
+
+cw-comfort-row-leave = Entrée : quitter, rien ne change
+
+# Said once a step, at five presses.
+cw-comfort-count =
+    { $count ->
+        [one] { $count } appui.
+       *[other] { $count } appuis.
+    }
+
+cw-comfort-keying-failed = La manipulation n’a pas démarré. Pas de test de confort.
+
+cw-comfort-keying-off = Manipulation désactivée. Test de confort fermé.
+
+cw-comfort-left = Test de confort quitté. Rien n’a changé.
+
+cw-comfort-closed = Test de confort fermé.
+
+cw-comfort-closed-nothing = Test de confort fermé. Rien n’a changé.
+
+cw-comfort-done =
+    { $count ->
+        [0] Résultats prêts. Aucun changement suggéré.
+        [one] Résultats prêts. 1 suggestion.
+       *[other] Résultats prêts. { $count } suggestions.
+    }
+
+cw-comfort-what-dits = Points
+
+cw-comfort-what-dahs = Traits
+
+cw-comfort-what-short = Appuis courts
+
+cw-comfort-what-long = Appuis longs
+
+cw-comfort-too-few = { $what } : pas assez pour mesurer.
+
+cw-comfort-uneven = { $what } : trop irréguliers pour être lus.
+
+cw-comfort-times = { $what } : { $typical } millisecondes en général. Le plus court, { $shortest }.
+
+cw-comfort-instant = { $what } : instantané. La clé envoie l’appui et le relâchement ensemble.
+
+cw-comfort-paddles-only = Fonctionne comme des palettes, pas comme une pioche.
+
+cw-comfort-no-key = Aucune clé Morse n’est configurée. Utilisez d’abord Configurer une clé Morse.
+
+cw-comfort-one-each = { $what } : un élément par appui. Bien.
+
+cw-comfort-overran = { $what } : { $n } appuis sur { $count } ont envoyé 2 éléments ou plus.
+
+cw-comfort-dit-length = Durée du point : { $ms } millisecondes. Environ { $wpm } mots par minute.
+
+cw-comfort-dah-ratio = Durée du trait : { $ratio } fois celle d’un point.
+
+cw-comfort-bounce = Rebond : jusqu’à { $ms } millisecondes.
+
+cw-comfort-no-bounce = Rebond : aucun vu.
+
+cw-comfort-none-suggested = Aucun changement suggéré.
+
+cw-comfort-offer-speed = Manipuler à { $value } mots par minute. Actuellement { $now }. Entrée l’applique.
+
+cw-comfort-offer-pause = Pause de répétition à { $value } millisecondes. Actuellement { $now }. Entrée l’applique.
+
+cw-comfort-offer-dah = Durée du trait à { $value } points. Actuellement { $now }. Entrée l’applique.
+
+cw-comfort-offer-filter = Filtre de contact à { $value } millisecondes. Actuellement { $now }. Entrée l’applique.
+
+# A change in words, inside the rows below.
+cw-comfort-change-speed = vitesse de manipulation { $value } mots par minute
+
+cw-comfort-change-pause = pause de répétition { $value } millisecondes
+
+cw-comfort-change-dah = durée du trait { $value } points
+
+cw-comfort-change-filter = filtre de contact { $value } millisecondes
+
+cw-comfort-row-set = Appliqué : { $change }.
+
+cw-comfort-already-set = Déjà appliqué : { $change }.
+
+cw-comfort-row-all =
+    { $count ->
+        [one] Tout appliquer : 1 changement. { $changes }. Entrée l’applique.
+       *[other] Tout appliquer : { $count } changements. { $changes }. Entrée les applique.
+    }
+
+cw-comfort-row-all-done = Tout appliquer : rien à appliquer
+
+cw-comfort-row-close = Entrée : fermer le test de confort
+
+## "Press any key" in the key setup (beta 7). $key is a key's name in
+## words: "Left Control", "Volume up", "F13".
+cw-setup-any-row-dit = Entrée : appuyer sur une touche pour le point
+
+cw-setup-any-row-dah = Entrée : appuyer sur une touche pour le trait
+
+cw-setup-any-row-listening = Écoute d’une touche. Échap arrête
+
+cw-setup-any-row-uses-dit = Entrée utilise { $key } comme point
+
+cw-setup-any-row-uses-dah = Entrée utilise { $key } comme trait
+
+# $warning is one of the cw-setup-any-warn messages, kept on the row.
+cw-setup-any-row-uses-dit-warn = Entrée utilise { $key } comme point. { $warning }
+
+cw-setup-any-row-uses-dah-warn = Entrée utilise { $key } comme trait. { $warning }
+
+cw-setup-any-press-dit = Appuyez sur la touche pour le point. Échap arrête.
+
+cw-setup-any-press-dah = Appuyez sur la touche pour le trait. Échap arrête.
+
+cw-setup-any-heard = { $key } entendue. Entrée l’utilise.
+
+# $warning is one of the cw-setup-any-warn messages.
+cw-setup-any-heard-warn = { $key } entendue. { $warning } Entrée l’utilise.
+
+cw-setup-any-warn-volume = Elle change aussi le volume.
+
+cw-setup-any-warn-media = Elle commande aussi ce qui est en cours de lecture.
+
+cw-setup-any-warn-print-screen = Elle peut aussi capturer l’écran.
+
+cw-setup-any-warn-control = Elle fait aussi taire un lecteur d’écran.
+
+cw-setup-any-confirm = { $key } entendue, que les listes utilisent aussi. Appuyez de nouveau pour l’utiliser, ou sur une autre touche.
+
+cw-setup-any-refused = { $key } ne peut pas être une clé Morse. Appuyez sur une autre, ou sur Échap.
+
+cw-setup-any-unknown = Cette touche n’a pas de nom, elle ne peut donc pas manipuler. Appuyez sur une autre, ou sur Échap.
+
+cw-setup-any-stopped = Écoute arrêtée. Aucune touche choisie.
+
+# After a Morse key is saved in the setup.
+cw-setup-comfort-hint = Essayez ensuite le test de confort de la clé Morse. Il ajuste la manipulation à votre main, dans Outils, Code Morse.

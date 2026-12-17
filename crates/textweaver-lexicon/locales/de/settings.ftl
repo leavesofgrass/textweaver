@@ -368,12 +368,42 @@ setting-speech-cw-practice-delay-ms-help = Die Stille, bevor jede Gruppe gesende
 setting-speech-cw-keyer = CW-Keyer
 setting-speech-cw-keyer-help = Wie die Kontakte einer Paddle-Taste beim Morsegeben zu Punkten und Strichen werden. Iambic A und B senden abwechselnd Punkte und Striche, solange beide Paddle-Kontakte gehalten werden; B fügt ein weiteres Element hinzu, wenn ein Squeeze losgelassen wird. Ultimatic sendet den zuletzt gedrückten Kontakt. Einhebel sendet den zuerst gedrückten Kontakt und ignoriert den anderen, bis er losgelassen wird. Bug taktet die Punkte und gibt die Striche von Hand. Handtaste tastet den Ton mit jedem Kontakt.
 setting-speech-cw-keying-wpm = CW-Gebetempo
+
+setting-speech-cw-keying-wpm-help = Das Tempo der Punkte und Striche des Keyers beim Morsegeben. Der Decoder erwartet es zunächst. Die erste Stufe, wie das Zeichentempo, gibt im CW-Zeichentempo, sodass Sie so schnell geben, wie Sie hören; eine Zahl lässt Sie in einem Tempo geben und in einem anderen hören.
+
+setting-speech-cw-keying-speed-from-hand = CW-Paddle-Tempo folgt meiner Handtaste
+
+setting-speech-cw-keying-speed-from-hand-help = Für eine Station mit Handtaste und Paddle. Das Gebetempo der Paddles wechselt auf das an Ihrer Handtaste gemessene Tempo, nach 8 ihrer Töne, ab 2 Wörtern pro Minute Unterschied, höchstens einmal in 5 Sekunden. Eine eigene Zahl für das CW-Gebetempo ist der Startwert, und das Tempo wird dort gespeichert, wenn das Morsegeben ausgeschaltet wird; wie das Zeichentempo startet jedes Mal vom CW-Zeichentempo.
+
+setting-speech-cw-keyer-dah = Länge des CW-Strichs beim Morsegeben
+
+setting-speech-cw-keyer-dah-help = Wie lang ein Strich ist, in Punkten. 3 ist Standard. Länger lässt sich bei niedrigem Tempo leichter vom Punkt unterscheiden. Nur beim Morsegeben: wirkt in den Keyern Iambic, Ultimatic und Einhebel, nicht bei den Strichen eines Bugs oder einer Handtaste, die von Hand entstehen.
+
+setting-speech-cw-repeat-pause-ms = Wiederholpause beim CW-Morsegeben
+
+setting-speech-cw-repeat-pause-ms-help = Eine zusätzliche Wartezeit, bevor sich ein gehaltenes Paddle wiederholt, einmal je Halten. Gibt Zeit zum Loslassen nach einem Punkt oder Strich. 0 ist normales Morsegeben. Es ist eine Lernhilfe: Die Pause ist zu hören, auch in Buchstaben, und der Decoder zählt sie nicht.
+
+setting-speech-cw-keyer-memory = CW-Punkt- und Strichspeicher
+
+setting-speech-cw-keyer-memory-help = Welches Paddle, das während des Tons des anderen angetippt wird, gemerkt und als Nächstes gesendet wird. Ohne Speicher wird ein am Ende noch gehaltenes Paddle trotzdem gesendet. Ein Bug nutzt nur den Punktspeicher.
 setting-speech-cw-keyer-weight = CW-Keyer-Gewichtung
 setting-speech-cw-keyer-weight-help = Wie viel von einem Punkt und der Pause danach Ton ist. 50 ist Standard. Höher macht jeden Punkt und Strich länger und jede Pause um dieselbe Zeit kürzer; niedriger das Gegenteil. Das Tempo ändert sich nicht, und was Sie geben, wird gleich gelesen.
+
+setting-speech-cw-contact-filter-ms = CW-Kontaktfilter beim Morsegeben
+
+setting-speech-cw-contact-filter-ms-help = Ignoriert das Prellen eines Kontakts so viele Millisekunden nach einer Änderung. Für Tasten und Schalter, die verirrte Punkte senden. 0 ist aus. Er verzögert keinen Druck, und eine einzelne kürzere Berührung sendet trotzdem ein Element. Wirksam nie mehr als ein halber Punkt im Gebetempo.
+
+setting-speech-cw-letter-gap = CW-Buchstabenabstand beim Morsegeben
+
+setting-speech-cw-letter-gap-help = Wie lange eine Stille einen Buchstaben beendet, in Einheiten. Er reicht von 1,5 bis 6, und 2 hat der Decoder immer verwendet. Erhöhen Sie ihn, wenn Ihre Buchstaben auseinanderfallen. Senken Sie ihn, wenn sie ineinanderlaufen. Der Wortabstand, ab 4, bleibt mindestens eins darüber.
 setting-speech-cw-auto-space = Automatische CW-Leerzeichen
 setting-speech-cw-auto-space-help = Nach einer Pause von der Länge des Wortabstands beim CW-Morsegeben ein Leerzeichen schreiben. Aus: Eine Pause schreibt nie ein Leerzeichen; geben Sie den Leertasten-Code oder drücken Sie die Leertaste.
 setting-speech-cw-word-gap = Wortabstand beim CW-Morsegeben
 setting-speech-cw-word-gap-help = Wie lang eine Pause sein muss, damit sie beim Morsegeben ein Leerzeichen schreibt. Sie wird in Einheiten des Tempos gezählt, das der Decoder gelernt hat; ein Punkt ist eine Einheit. 5 ist Standard. Erhöhen Sie sie, wenn Leerzeichen erscheinen, die Sie nicht wollten.
+
+setting-speech-cw-decoder-patience = Geduld des CW-Decoders beim Morsegeben
+
+setting-speech-cw-decoder-patience-help = Wie der Decoder Ihrer Hand folgt. Nachsichtig verzeiht ungleiche Punkte und Striche. Gleichmäßig folgt einer Tempoänderung früher. Normal ist der Decoder, wie er immer war.
 setting-speech-cw-swap-paddles = CW-Paddles tauschen
 setting-speech-cw-swap-paddles-help = Punkt und Strich tauschen, für eine Paddle-Taste, die mit der anderen Hand bedient wird. Jede Art von Taste folgt dem: MIDI, Tastaturtasten und die linke und rechte Maustaste.
 setting-speech-cw-sidetone = CW-Mithörton
@@ -382,6 +412,22 @@ setting-speech-cw-sidetone-hz = Tonhöhe des CW-Mithörtons
 setting-speech-cw-sidetone-hz-help = Die Tonhöhe des Mithörtons beim Morsegeben, unabhängig vom CW-Ton gesendeter Morsezeichen. Eine Änderung ist sofort zu hören, auch beim Morsegeben.
 setting-speech-cw-sidetone-low-delay = CW-Mithörton mit geringer Verzögerung
 setting-speech-cw-sidetone-low-delay-help = Beim Audiogerät einen kleineren Puffer für den Mithörton anfordern. Der Ton folgt der Taste dann früher. Schalten Sie es aus, wenn der Mithörton knackt. Es gilt beim nächsten Einschalten des Morsegebens.
+
+setting-speech-cw-sidetone-level = Lautstärke des CW-Mithörtons
+
+setting-speech-cw-sidetone-level-help = Wie laut der beim Morsegeben gehörte Ton ist. Die erste Stufe, wie die CW-Tonlautstärke, ist so laut wie gelesener Morsecode; eine Zahl stellt den Mithörton für sich ein, und das Lesen behält die CW-Tonlautstärke. Eine Änderung ist beim nächsten Ton zu hören.
+
+setting-speech-cw-sidetone-edge-ms = Flanke des CW-Mithörtons
+
+setting-speech-cw-sidetone-edge-ms-help = Wie schnell jeder Ton ansteigt und abfällt. Höher ist weicher und angenehmer fürs Ohr. Niedriger ist knackiger. Nur beim Morsegeben. Eine Änderung gilt ab dem nächsten Ton, und sie beträgt nie mehr als einen halben Punkt im Gebetempo.
+
+setting-speech-cw-profile-per-input = CW-Einstellungen je Taste merken
+
+setting-speech-cw-profile-per-input-help = Jede Morsetaste behält ihre eigenen Keyer-Einstellungen. Das sind Keyer, Gebetempo, Paddle-Tausch, Speicher, Gewichtung, Strichlänge, Kontaktfilter und Wiederholpause. Die benutzte Taste ist der geöffnete MIDI-Eingang, sonst die Tastaturtasten, sonst die Maus. Eine andere Taste bringt ihre Einstellungen zurück.
+
+setting-speech-cw-profiles = CW-Einstellungen je Taste gespeichert
+
+setting-speech-cw-profiles-help = Die für jede Morsetaste gespeicherten Keyer-Einstellungen. Sie werden gespeichert, solange CW-Einstellungen je Taste merken an ist. Entf vergisst sie alle; die wirksamen Einstellungen bleiben, wie sie sind.
 setting-speech-cw-midi-input = CW-MIDI-Eingang
 setting-speech-cw-keying-now = Morsegeben jetzt
 setting-speech-cw-keying-now-help = Was jetzt Morsecode gibt: die Tastaturtasten, die Maus und jeder zuhörende MIDI-Eingang. Aus heißt, CW-Morsegeben ist aus. Ändern Sie es mit den Zeilen darunter.
@@ -442,6 +488,18 @@ setting-speech-cw-practice-session-minutes = CW-Übung: Erinnerung an die Sitzun
 setting-speech-cw-practice-session-minutes-help = Nach so vielen Minuten Übung schlägt eine Erinnerung vor aufzuhören. 0 schaltet sie aus. Die Erinnerung beendet nie eine Runde.
 setting-speech-cw-tree-sound = Code im Morsecode-Baum hörbar
 setting-speech-cw-tree-sound-help = Im Morsecode-Baum klingt jede Bewegung mit dem Code des neuen Ortes. Eine Bewegung kann per Taste, Klick oder getipptem Zeichen erfolgen. Bewegungen mit der Morsetaste klingen nicht noch einmal.
+
+setting-speech-cw-tree-view = Ansicht des Codebaums
+
+setting-speech-cw-tree-view-help = Was die Zeichnung des Morsecode-Baums in der App zeigt. Der ganze Baum schrumpft, bis jeder Code in der Ansicht ist. Meiner Stelle folgen behält den Zoom und scrollt mit der Stelle. Ende im Baum wechselt zwischen beiden.
+
+setting-speech-cw-tree-zoom = Zoom des Codebaums
+
+setting-speech-cw-tree-zoom-help = Die Größe der Zeichnung des Morsecode-Baums, wenn sie Ihrer Stelle folgt. 100 ist die Standardgröße. Bild auf und Bild ab im Baum ändern sie, ebenso die Tasten für die Textgröße.
+
+setting-speech-cw-tree-direction = Richtung des Codebaums
+
+setting-speech-cw-tree-direction-help = In welche Richtung die Zeichnung des Morsecode-Baums in der App läuft. Von oben nach unten ist, wie gedruckte Tafeln ihn zeichnen. Automatisch wählt die Richtung mit den größeren Kreisen. Die Tasten sind in beiden gleich.
 setting-speech-cw-tree-lesson-only = Morsecode-Baum zeigt nur die Lektion
 setting-speech-cw-tree-lesson-only-help = Der Morsecode-Baum zeigt nur die Zeichen Ihrer Koch-Lektion. Die Zeile Zeigen im Baum ändert dies auch.
 setting-speech-voice-params = Tempo und Tonhöhe je Stimme
@@ -562,3 +620,43 @@ setting-live-broker-share-topic = Thema zum Veröffentlichen
 setting-live-broker-share-topic-help = Das Thema, auf dem „Dieses Dokument live veröffentlichen“ veröffentlicht.
 setting-live-broker-checkin-topic = Thema für Anmeldungen
 setting-live-broker-checkin-topic-help = Das Thema für Anmeldungen, wenn die Live-Quelle kein einfaches Thema hat.
+
+setting-catalogs-folder = Download-Ordner der Kataloge
+
+setting-catalogs-folder-help = Wo Bücher aus Katalogen gespeichert werden, ein Ordner je Server. Leer verwendet catalog-books im Datenordner.
+
+setting-catalogs-formats = Katalogformate
+
+setting-catalogs-formats-help = Die Formate, die Laden und lesen nimmt, das erste zuerst. EPUB, DAISY, PDF, HTML und Nur-Text stehen standardmäßig vorn.
+
+setting-catalogs-largest-download = Größter Katalog-Download
+
+setting-catalogs-largest-download-help = Größere Bücher werden nicht geladen. 1024 Megabyte sind 1 GiB.
+
+setting-catalogs-check-hours = Stunden zwischen Prüfungen auf neue Bücher
+
+setting-catalogs-check-hours-help = Die wenigsten Stunden zwischen zwei stillen Prüfungen eines Katalogs auf neue Bücher.
+
+setting-catalogs-device-name = Gerätename für den Positionssync
+
+setting-catalogs-device-name-help = Der Name, den der Positionssync diesem Gerät gibt, höchstens 40 Zeichen. Nie der eigene Name des Computers.
+
+setting-catalogs-sync-other-books = Positionssync für andere Bücher
+
+setting-catalogs-sync-other-books-help = Der Server, nach Kennung, mit dem Bücher, die nicht aus einem Katalog stammen, ihre Stelle synchronisieren. Leer heißt keiner.
+
+setting-catalogs-sync-minutes = Minuten zwischen dem Senden der Stelle
+
+setting-catalogs-sync-minutes-help = Beim Lesen die wenigsten Minuten zwischen zwei Sendungen Ihrer Stelle.
+
+setting-catalogs-sync-ahead = Wenn ein anderes Gerät weiter ist
+
+setting-catalogs-sync-ahead-help = Was geschieht, wenn die neuere Stelle eines anderen Geräts weiter vorn liegt als Ihre. Fragen, immer dorthin gehen oder nie hingehen.
+
+setting-catalogs-sync-behind = Wenn ein anderes Gerät zurückliegt
+
+setting-catalogs-sync-behind-help = Was geschieht, wenn die neuere Stelle eines anderen Geräts hinter Ihrer liegt. Still bleiben oder fragen.
+
+setting-catalogs-servers = Katalogserver
+
+setting-catalogs-servers-help = Gespeicherte Kataloge und Positionssync-Server. Fügen Sie sie mit Server hinzufügen hinzu; Passwörter bleiben im Anmeldeinformationsspeicher.

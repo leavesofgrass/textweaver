@@ -295,8 +295,48 @@ name-braille-grade-toggle = Grade du braille
 name-save-changes-to-word = Enregistrer dans le fichier Word
 name-cw-keying = Manipulation CW
 name-cw-mouse-keying = Manipulation CW à la souris
+
+name-cw-keying-slower = Manipulation CW plus lente
+
+name-cw-keying-faster = Manipulation CW plus rapide
 name-cw-setup-key = Configurer une clé Morse
 name-cw-choose-input = Choisir une entrée de clé Morse
+
+name-cw-comfort-check = Test de confort de la clé Morse
+
+name-catalogs = Catalogues
+
+name-catalog-add = Ajouter un serveur
+
+name-catalog-add-known = Ajouter un catalogue connu
+
+name-catalog-edit = Modifier un serveur
+
+name-catalog-forget = Oublier un serveur
+
+name-catalog-switch = Changer de catalogue
+
+name-catalog-search = Chercher dans ce catalogue
+
+name-catalog-search-all = Chercher dans tous les catalogues
+
+name-catalog-reload = Recharger
+
+name-catalog-downloads = Téléchargements
+
+name-catalog-check-new = Chercher les livres nouveaux maintenant
+
+name-catalog-export = Enregistrer un serveur comme fichier
+
+name-catalog-import = Ajouter un serveur depuis un fichier
+
+name-catalog-forget-password = Oublier un mot de passe enregistré
+
+name-catalog-sign-out = Se déconnecter
+
+name-position-sync-now = Synchroniser ma position maintenant
+
+name-position-sync-book = Synchro de position pour ce livre
 name-open-live-source = Ouvrir une source en direct
 name-set-up-live-source = Configurer une source en direct
 name-edit-live-source = Modifier une source en direct
