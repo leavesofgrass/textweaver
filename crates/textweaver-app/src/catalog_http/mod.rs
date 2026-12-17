@@ -1268,7 +1268,7 @@ impl Client {
     /// A test client: test host names, hosts treated as public, and a
     /// shorter idle time.
     #[cfg(test)]
-    fn with_hooks(
+    pub(crate) fn with_hooks(
         mut self,
         hosts: Vec<(String, std::net::SocketAddr)>,
         public: &[&str],

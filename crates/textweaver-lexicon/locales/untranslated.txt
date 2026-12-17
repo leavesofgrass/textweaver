@@ -64,6 +64,7 @@ catalog-imported
 catalog-keep-password-ask
 catalog-level-empty
 catalog-level-entered
+catalog-level-entered-unit
 catalog-library-sign-in
 catalog-link-refused
 catalog-loading
@@ -75,6 +76,7 @@ catalog-no-address
 catalog-no-reload
 catalog-no-server
 catalog-no-web-page
+catalog-none-open
 catalog-not-a-catalog
 catalog-not-a-catalog-other
 catalog-offline
@@ -186,6 +188,8 @@ name-catalog-accessibility-none
 name-catalog-add
 name-catalog-add-known
 name-catalog-check-new
+name-catalog-conformance
+name-catalog-conformance-unknown
 name-catalog-details
 name-catalog-details-title
 name-catalog-download-later
@@ -206,6 +210,7 @@ name-catalog-fact-formats
 name-catalog-fact-formats-none
 name-catalog-fact-language
 name-catalog-fact-language-none
+name-catalog-fact-price
 name-catalog-fact-protection
 name-catalog-fact-published
 name-catalog-fact-publisher
@@ -219,6 +224,10 @@ name-catalog-forget-password
 name-catalog-format
 name-catalog-format-size
 name-catalog-formats-title
+name-catalog-hazard-flashing
+name-catalog-hazard-motion
+name-catalog-hazard-sound
+name-catalog-hazard-unknown
 name-catalog-import
 name-catalog-kind-archive
 name-catalog-kind-empty
@@ -251,6 +260,7 @@ name-catalog-sign-out
 name-catalog-skipped-row
 name-catalog-sort-filter
 name-catalog-sort-filter-title
+name-catalog-stopped-row
 name-catalog-switch
 name-catalog-sync-only
 name-catalog-web-page

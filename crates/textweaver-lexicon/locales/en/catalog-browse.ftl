@@ -31,6 +31,7 @@ name-catalog-facet-chosen = { $group }: { $facet }, chosen
 name-catalog-sync-only = Position sync only
 name-catalog-search-all-row = { $server }: { $row }
 name-catalog-skipped-row = Skipped { $server }: { $reason }
+name-catalog-stopped-row = Stopped { $server }: not asked.
 name-catalog-search-all-title = Search all catalogs for { $words }
 name-catalog-sort-filter-title = Sort and filter, { $title }
 
@@ -57,6 +58,7 @@ name-catalog-fact-language = Language: { $language }
 name-catalog-fact-language-none = Language: not stated
 name-catalog-fact-publisher = Publisher: { $publisher }
 name-catalog-fact-published = Published: { $date }
+name-catalog-fact-price = Price: { $value } { $currency }
 name-catalog-fact-protection = Protection: { $kind }
 name-catalog-protection-none = None stated.
 name-catalog-protection-lcp = Readium LCP
@@ -93,12 +95,34 @@ name-catalog-a11y-images = images are described
 name-catalog-a11y-images-no = images are not described
 name-catalog-a11y-no-hazards = no hazards
 name-catalog-a11y-hazards = hazards: { $list }
+name-catalog-hazard-flashing = flashing
+name-catalog-hazard-motion = motion simulation
+name-catalog-hazard-sound = sound
+name-catalog-hazard-unknown = a hazard textweaver does not know
+name-catalog-conformance = EPUB Accessibility { $epub }, WCAG { $wcag } Level { $level }
+name-catalog-conformance-unknown = a standard textweaver does not know
 
 ## Browsing.
 catalog-download-not-built = Downloading is not built yet; it comes in a later version. Use Open the web page meanwhile.
 catalog-too-long = Too long to show whole: { $title }. Use search.
 catalog-place-gone = Saved place gone: back at { $title }.
 catalog-server-changed = { $server } changed: opened afresh.
+catalog-none-open = No catalog open. Open one with Catalogs first.
+catalog-level-entered-unit =
+    { $title }, { $unit ->
+        [books] { $count ->
+            [one] 1 book
+           *[other] { $count } books
+        }
+        [groups] { $count ->
+            [one] 1 group
+           *[other] { $count } groups
+        }
+       *[entries] { $count ->
+            [one] 1 entry
+           *[other] { $count } entries
+        }
+    }.
 catalog-home-server-ask = Is { $server } on your own network? y or n. { $host } is a private address.
 catalog-plain-link-ask = Follow an unencrypted link? y or n. No sign-in is sent with it.
 catalog-no-address = No catalog address for { $server }. Add one with Edit a server.

@@ -342,9 +342,11 @@ fn levels_go_in_and_up_and_land_on_the_row_left() {
     assert!(said.contains("Example Library"), "{said}");
     enter_on(&mut app, "Classics");
     assert_eq!(title(&app), "Classics");
+    // Searched where the level above searches (R8).
     assert_eq!(
         items(&app),
         [
+            "Search this catalog",
             "Emma, Jane Austen. EPUB, Text.",
             "Persuasion, Jane Austen. EPUB, Text.",
             "More, page 2"
@@ -368,6 +370,7 @@ fn more_loads_the_next_page_only_when_asked_and_a_repeat_ends_the_level() {
     assert_eq!(
         items(&app),
         [
+            "Search this catalog",
             "Emma, Jane Austen. EPUB, Text.",
             "Persuasion, Jane Austen. EPUB, Text.",
             "Middlemarch, George Eliot. EPUB, Text."
@@ -423,7 +426,12 @@ fn typing_filters_the_rows_loaded() {
     for _ in 0..4 {
         key(&mut app, ListKey::Backspace);
     }
-    assert_eq!(items(&app).len(), 3);
+    assert_eq!(items(&app).len(), 4);
+    // Across the title and the author.
+    for c in "emma, jane".chars() {
+        key(&mut app, ListKey::Char(c));
+    }
+    assert_eq!(items(&app), ["Emma, Jane Austen. EPUB, Text."]);
     assert_eq!(s.paths(), ["/opds", "/classics"]);
 }
 
@@ -477,7 +485,10 @@ fn search_this_catalog_shows_results_as_a_level() {
     assert_eq!(app.prompt_purpose, PromptPurpose::CatalogSearch);
     app.dispatch(Command::Answer("emma".into()));
     settle(&mut app);
-    assert_eq!(items(&app), ["Emma, Jane Austen. EPUB, Text."]);
+    assert_eq!(
+        items(&app),
+        ["Search this catalog", "Emma, Jane Austen. EPUB, Text."]
+    );
     assert!(
         s.paths().iter().any(|p| p == "/search?q=emma"),
         "{:?}",
@@ -759,6 +770,12 @@ fn a_typo_is_never_held_and_the_right_password_is_held_once_accepted() {
     assert!(asks_password(&app), "{}", app.status_text());
     assert!(saved.state().held.is_empty());
     assert_eq!(saved.state().refused, 0);
+    // Never "Signed in" before the server accepts.
+    assert!(
+        !app.status_text().contains("Signed in"),
+        "{}",
+        app.status_text()
+    );
     answer(&mut app, "example-pass");
     assert_eq!(title(&app), "Members");
     assert_eq!(saved.state().held, ["example-pass"]);
@@ -923,4 +940,224 @@ fn a_changed_or_forgotten_server_is_dropped_and_its_place_removed() {
         .join("catalog-places.json");
     let text = std::fs::read_to_string(places).unwrap_or_default();
     assert!(!text.contains("classics"), "{text}");
+}
+
+// ---- The review's missing tests ----
+
+#[test]
+fn the_home_question_and_a_links_question_are_apart() {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    // The stand-in's page names its own port in the link.
+    let port = Arc::new(AtomicU16::new(0));
+    let in_page = Arc::clone(&port);
+    let s = StandIn::start(move |path, _| match path {
+        "/opds" => {
+            let link = format!(
+                "http://shelf.example:{}/shelf",
+                in_page.load(Ordering::Relaxed)
+            );
+            Some(atom(&feed("Home Shelf", "", &level_entry("Shelf", &link))))
+        }
+        "/shelf" => Some(atom(&feed("Shelf", "", ""))),
+        _ => None,
+    });
+    let at = std::net::SocketAddr::from(([127, 0, 0, 1], s.port));
+    port.store(at.port(), Ordering::Relaxed);
+    let saved = TestServers::default();
+    let entry = server(
+        "Home Shelf",
+        &format!("http://home.example:{}/opds", at.port()),
+    );
+    let mut app = app_with(&[("h", entry)]);
+    app.set_saved_servers(Box::new(saved.clone()));
+    app.catalog_browse.test_hosts = Some((
+        vec![("home.example".into(), at), ("shelf.example".into(), at)],
+        Vec::new(),
+    ));
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Home Shelf");
+    // The server's own private address: the home question.
+    let home_q = app.status_text().to_owned();
+    assert!(app.confirmation_pending(), "{home_q}");
+    assert!(home_q.contains("own network"), "{home_q}");
+    assert!(s.paths().is_empty());
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    settle(&mut app);
+    assert_eq!(title(&app), "Home Shelf");
+    assert!(
+        saved
+            .state()
+            .session
+            .home("h", &app.settings.catalogs.servers["h"])
+    );
+    // A link into the private network: asked apart, the yes above does
+    // not answer it.
+    enter_on(&mut app, "Shelf");
+    let link_q = app.status_text().to_owned();
+    assert!(app.confirmation_pending(), "{link_q}");
+    assert!(link_q.contains("shelf.example"), "{link_q}");
+    assert_ne!(link_q, home_q);
+    app.dispatch(Command::Confirm(Confirm::No));
+    settle(&mut app);
+    assert_eq!(s.paths(), ["/opds"]);
+    // A yes to the link follows it, and is not kept as the home answer.
+    enter_on(&mut app, "Shelf");
+    app.dispatch(Command::Confirm(Confirm::Yes));
+    settle(&mut app);
+    assert_eq!(title(&app), "Shelf");
+    assert_eq!(s.paths(), ["/opds", "/shelf"]);
+}
+
+#[test]
+fn a_title_is_cleaned_and_cut_in_its_row_and_the_list_title() {
+    let long = "Long ".repeat(40);
+    let s = StandIn::start(move |path, _| match path {
+        "/opds" => Some(atom(&feed(
+            "Odd Titles",
+            "",
+            &format!(
+                "{}{}",
+                level_entry(&format!("{long}shelf"), "/long"),
+                // A C1 control (as a character reference), a direction
+                // override and a zero-width space.
+                book_entry("Bad&#x9F;\u{202e}\u{200b}Title", "Ada Example", 1)
+            ),
+        ))),
+        "/long" => Some(atom(&feed(&format!("{long}shelf"), "", ""))),
+        _ => None,
+    });
+    let mut app = app_with(&[("o", server("Odd Titles", &s.url("/opds")))]);
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Odd Titles");
+    let rows = items(&app);
+    let book = rows
+        .iter()
+        .find(|r| r.contains("Ada Example"))
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    assert!(
+        book.chars()
+            .all(|c| !c.is_control() && !matches!(c, '\u{202e}' | '\u{200b}')),
+        "{book:?}"
+    );
+    // The control is a space; the invisible marks are gone.
+    assert!(book.starts_with("Bad Title, "), "{book:?}");
+    let level = rows.iter().find(|r| r.starts_with("Long")).unwrap();
+    assert!(level.chars().count() <= 130, "{}", level.chars().count());
+    enter_on(&mut app, "Long");
+    assert!(title(&app).chars().count() <= 120, "{}", title(&app));
+    assert!(title(&app).starts_with("Long"));
+}
+
+#[test]
+fn pages_are_dropped_oldest_server_first_and_ten_minutes_after_leaving() {
+    let a = library();
+    let b = library();
+    let mut app = app_with(&[
+        ("a", server("Library A", &a.url("/opds"))),
+        ("b", server("Library B", &b.url("/opds"))),
+    ]);
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Library A");
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Library B");
+    let loaded = |app: &App, id: &str| app.catalog_browse.servers[id].levels[0].loaded;
+    assert!(loaded(&app, "a") && loaded(&app, "b"));
+    // Over the limit: the server not shown goes first.
+    app.catalog_browse.servers.get_mut("a").unwrap().levels[0].bytes = super::CACHE_BYTES;
+    app.catalog_browse.trim();
+    assert!(!loaded(&app, "a"));
+    assert!(loaded(&app, "b"));
+    // Left more than ten minutes ago: dropped; the one shown stays.
+    enter_on(&mut app, "Classics");
+    app.dispatch(Command::Action(ActionId::Catalogs));
+    enter_on(&mut app, "Library A");
+    let later = Instant::now() + super::KEEP_FOR + Duration::from_secs(1);
+    app.catalog_browse.expire(later);
+    assert!(!loaded(&app, "b"));
+    assert!(loaded(&app, "a"));
+}
+
+#[test]
+fn search_all_skips_a_server_that_needs_a_password_and_never_asks() {
+    let lib = library();
+    let m = members();
+    let mut app = app_with(&[
+        ("a-lib", server("Example Library", &lib.url("/opds"))),
+        ("m", member_entry(&m, true)),
+    ]);
+    app.dispatch(Command::Action(ActionId::CatalogSearchAll));
+    app.dispatch(Command::Answer("emma".into()));
+    settle(&mut app);
+    assert!(!asks_password(&app));
+    let rows = items(&app);
+    assert_eq!(rows[0], "Example Library: Emma, Jane Austen. EPUB, Text.");
+    assert!(
+        rows.iter().any(|r| r.starts_with("Skipped Members Shelf")),
+        "{rows:?}"
+    );
+    assert!(m.sign_ins().iter().all(Option::is_none));
+}
+
+#[test]
+fn escape_during_search_all_shows_what_was_found_and_who_was_not_asked() {
+    let lib = library();
+    let slow = StandIn::start(|_, _| {
+        let mut p = atom(&feed("Slow", "", ""));
+        p.wait = Duration::from_secs(3);
+        Some(p)
+    });
+    let mut app = app_with(&[
+        ("a-lib", server("Example Library", &lib.url("/opds"))),
+        ("b-slow", server("Slow Shop", &slow.url("/opds"))),
+        ("c-last", server("Last Shop", &lib.url("/opds"))),
+    ]);
+    app.dispatch(Command::Action(ActionId::CatalogSearchAll));
+    app.dispatch(Command::Answer("emma".into()));
+    let start = Instant::now();
+    while app
+        .catalog_browse
+        .job
+        .as_ref()
+        .is_none_or(|j| j.server != "b-slow")
+    {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(10));
+        app.tick(Instant::now());
+    }
+    app.dispatch(Command::Cancel);
+    assert!(app.catalog_browse.job.is_none());
+    let rows = items(&app);
+    assert_eq!(rows[0], "Example Library: Emma, Jane Austen. EPUB, Text.");
+    assert!(
+        rows.iter().any(|r| r.starts_with("Stopped Slow Shop")),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(|r| r.starts_with("Stopped Last Shop")),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn a_search_results_level_offers_search_this_catalog() {
+    let s = library();
+    let mut app = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_catalog(&mut app);
+    enter_on(&mut app, "Search this catalog");
+    app.dispatch(Command::Answer("emma".into()));
+    settle(&mut app);
+    assert_eq!(
+        items(&app),
+        ["Search this catalog", "Emma, Jane Austen. EPUB, Text."]
+    );
+    // A level whose page has no search of its own can be searched too.
+    key(&mut app, ListKey::Backspace);
+    settle(&mut app);
+    enter_on(&mut app, "Classics");
+    assert_eq!(items(&app)[0], "Search this catalog");
+    assert!(
+        app.status_text().contains("Classics, 2 books."),
+        "{}",
+        app.status_text()
+    );
 }

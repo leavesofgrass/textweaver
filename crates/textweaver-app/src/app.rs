@@ -1925,6 +1925,11 @@ impl App {
                         self.leave_prompt();
                         return self.catalog_prompt_cancelled();
                     }
+                    // A catalog request with no list shown (Search all
+                    // catalogs, started from its prompt): stopped.
+                    if !self.mode.is_prompt() && self.list.is_none() && self.catalog_job_running() {
+                        return self.catalog_cancelled();
+                    }
                 }
                 // Escape in a section of the settings: back to the sections.
                 if !self.mode.is_prompt()

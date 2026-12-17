@@ -128,12 +128,73 @@ fn accessibility_phrases(c: &Catalog, f: &AccessibilityFacts) -> Vec<String> {
         })
         .collect();
     if !f.hazards.is_empty() {
+        let mut words: Vec<String> = f.hazards.iter().map(|h| hazard_words(c, h)).collect();
+        words.dedup();
         out.push(c.fmt(
             "name-catalog-a11y-hazards",
-            &args!["list" => f.hazards.join(", ")],
+            &args!["list" => words.join(", ")],
         ));
     }
     out
+}
+
+/// A hazard as the W3C display guide words it; one textweaver has no
+/// name for is never read out as the catalog wrote it (D8).
+fn hazard_words(c: &Catalog, name: &str) -> String {
+    let id = match name.to_ascii_lowercase().as_str() {
+        "flashing" => "name-catalog-hazard-flashing",
+        "motionsimulation" => "name-catalog-hazard-motion",
+        "sound" => "name-catalog-hazard-sound",
+        _ => "name-catalog-hazard-unknown",
+    };
+    c.tr(id)
+}
+
+/// A conformance claim in words: "EPUB Accessibility 1.1, WCAG 2.1
+/// Level AA" for the forms the W3C display guide knows, else "a standard
+/// textweaver does not know", never the raw address (D8).
+pub(crate) fn conformance_words(c: &Catalog, claim: &str) -> String {
+    match conformance(claim) {
+        Some((epub, wcag, level)) => c.fmt(
+            "name-catalog-conformance",
+            &args!["epub" => epub, "wcag" => wcag, "level" => level],
+        ),
+        None => c.tr("name-catalog-conformance-unknown"),
+    }
+}
+
+/// The EPUB Accessibility version, the WCAG version and the level of a
+/// conformance claim: the EPUB Accessibility 1.0 addresses
+/// (`.../a11y/accessibility-20170105.html#wcag-aa`), and the 1.1 forms
+/// (`EPUB Accessibility 1.1 - WCAG 2.1 Level AA`, and
+/// `EPUB-A11Y-11_WCAG-21-AA`).
+fn conformance(claim: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let t = claim.trim().to_ascii_lowercase();
+    let level = |s: &str| match s {
+        "a" => Some("A"),
+        "aa" => Some("AA"),
+        "aaa" => Some("AAA"),
+        _ => None,
+    };
+    let wcag = |s: &str| match s {
+        "20" | "2.0" => Some("2.0"),
+        "21" | "2.1" => Some("2.1"),
+        "22" | "2.2" => Some("2.2"),
+        _ => None,
+    };
+    if t.contains("idpf.org/epub/a11y/accessibility-20170105.html#wcag-") {
+        let lv = t.rsplit("#wcag-").next()?;
+        return Some(("1.0", "2.0", level(lv)?));
+    }
+    if let Some(rest) = t.strip_prefix("epub-a11y-11_wcag-") {
+        let (v, lv) = rest.split_once('-')?;
+        return Some(("1.1", wcag(v)?, level(lv)?));
+    }
+    if let Some(rest) = t.strip_prefix("epub accessibility 1.1 - wcag ") {
+        let (v, lv) = rest.split_once(" level ")?;
+        return Some(("1.1", wcag(v.trim())?, level(lv.trim())?));
+    }
+    None
 }
 
 /// Every fact of `entry`, one row each, in D7's order. `server` is the
@@ -191,6 +252,12 @@ pub(crate) fn facts(c: &Catalog, entry: &Entry, server: &str, host: &str) -> Vec
     if let Some(d) = entry.published.as_ref().filter(|d| !d.is_empty()) {
         rows.push(c.fmt("name-catalog-fact-published", &args!["date" => d]));
     }
+    if let Some(BookState::Buy(Some(p))) = entry.state() {
+        rows.push(c.fmt(
+            "name-catalog-fact-price",
+            &args!["value" => p.value.as_str(), "currency" => p.currency.as_str()],
+        ));
+    }
     rows.push(c.fmt(
         "name-catalog-fact-protection",
         &args!["kind" => protection(c, entry.protection())],
@@ -205,9 +272,15 @@ pub(crate) fn facts(c: &Catalog, entry: &Entry, server: &str, host: &str) -> Vec
             ));
         }
         if !a.conforms_to.is_empty() {
+            let mut claims: Vec<String> = a
+                .conforms_to
+                .iter()
+                .map(|x| conformance_words(c, x))
+                .collect();
+            claims.dedup();
             rows.push(c.fmt(
                 "name-catalog-fact-conformance",
-                &args!["list" => a.conforms_to.join(", ")],
+                &args!["list" => claims.join("; ")],
             ));
         }
         if let Some(by) = a.certified_by.as_ref().filter(|b| !b.is_empty()) {
@@ -216,7 +289,10 @@ pub(crate) fn facts(c: &Catalog, entry: &Entry, server: &str, host: &str) -> Vec
         if let Some(s) = a.summary.as_ref().filter(|s| !s.is_empty()) {
             rows.push(c.fmt("name-catalog-fact-a11y-summary", &args!["summary" => s]));
         }
-        if phrases.is_empty() && a.conforms_to.is_empty() && a.summary.is_none() {
+        if phrases.is_empty()
+            && a.conforms_to.is_empty()
+            && a.summary.as_ref().is_none_or(|s| s.is_empty())
+        {
             rows.push(c.tr("name-catalog-accessibility-none"));
         }
     } else {
@@ -247,5 +323,28 @@ mod tests {
         assert_eq!(megabytes(1_048_576), "1.0");
         assert_eq!(megabytes(1_258_291), "1.2");
         assert_eq!(megabytes(400_000), "0.4");
+    }
+
+    #[test]
+    fn conformance_claims_are_worded_and_unknown_ones_never_read_raw() {
+        assert_eq!(
+            conformance("http://www.idpf.org/epub/a11y/accessibility-20170105.html#wcag-aa"),
+            Some(("1.0", "2.0", "AA"))
+        );
+        assert_eq!(
+            conformance("EPUB Accessibility 1.1 - WCAG 2.1 Level AA"),
+            Some(("1.1", "2.1", "AA"))
+        );
+        assert_eq!(
+            conformance("EPUB-A11Y-11_WCAG-22-AAA"),
+            Some(("1.1", "2.2", "AAA"))
+        );
+        assert_eq!(conformance("https://example.org/our-own-standard"), None);
+        let app = crate::app::App::new(crate::app::AppConfig::for_tests());
+        let c = app.cat();
+        let words = conformance_words(&c, "https://example.org/our-own-standard");
+        assert!(!words.contains("example.org"), "{words}");
+        assert_eq!(hazard_words(&c, "motionSimulation"), "motion simulation");
+        assert!(!hazard_words(&c, "strobeEffect").contains("strobe"));
     }
 }

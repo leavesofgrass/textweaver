@@ -427,6 +427,10 @@ pub(crate) struct Browser {
     search_all: Option<SearchAll>,
     /// A password was just typed: the next page says "Signed in as".
     just_signed_in: bool,
+    /// Test host names for every client opened, and those treated as
+    /// public (the client's own test seam).
+    #[cfg(test)]
+    test_hosts: Option<(Vec<(String, std::net::SocketAddr)>, Vec<String>)>,
 }
 
 impl Default for Browser {
@@ -446,6 +450,8 @@ impl Default for Browser {
             chosen: None,
             search_all: None,
             just_signed_in: false,
+            #[cfg(test)]
+            test_hosts: None,
         }
     }
 }
@@ -634,10 +640,12 @@ impl App {
             .settings
             .catalogs
             .servers
-            .values()
-            .any(|e| !switch || e.has_catalog());
+            .keys()
+            .any(|id| !switch || self.catalog_browse.servers.contains_key(id));
         if !any && switch {
-            return self.catalog_say_no_server();
+            let m = self.msg("catalog-none-open");
+            self.tell(&m);
+            return vec![Effect::Redraw];
         }
         let rows = self.catalog_rows();
         let focus = focus_on
@@ -666,8 +674,9 @@ impl App {
         let mut rows = Vec::new();
         match b.view {
             View::Servers { switch } => {
-                for (id, e) in self.settings.catalogs.servers.iter() {
-                    if !switch || e.has_catalog() {
+                // Switch catalog lists the servers open now (D3).
+                for id in self.settings.catalogs.servers.keys() {
+                    if !switch || b.servers.contains_key(id) {
                         rows.push(Row::Server(id.clone()));
                     }
                 }
@@ -681,7 +690,8 @@ impl App {
                 };
                 let filter = b.filter.to_lowercase();
                 if filter.is_empty() {
-                    if level.search.is_some() {
+                    // Every level that can be searched, results included (R8).
+                    if self.catalog_search_target().is_some() {
                         rows.push(Row::Search);
                     }
                     if !level.facets.is_empty() {
@@ -692,8 +702,7 @@ impl App {
                 let server = b.current.clone().unwrap_or_default();
                 for (i, e) in level.entries.iter().enumerate() {
                     if filter.is_empty()
-                        || e.row(&words, self.catalog_local(&server, e))
-                            .to_lowercase()
+                        || filter_text(&e.row(&words, self.catalog_local(&server, e)))
                             .contains(&filter)
                     {
                         rows.push(Row::Entry(i));
@@ -734,8 +743,7 @@ impl App {
                     let words = self.catalog_row_words();
                     for (i, (server, e)) in s.found.iter().enumerate() {
                         if filter.is_empty()
-                            || e.row(&words, self.catalog_local(server, e))
-                                .to_lowercase()
+                            || filter_text(&e.row(&words, self.catalog_local(server, e)))
                                 .contains(&filter)
                         {
                             rows.push(Row::Found(i));
@@ -892,10 +900,12 @@ impl App {
     /// The list's title: where the reader is.
     fn catalog_title(&self) -> String {
         let b = &self.catalog_browse;
+        // A catalog's title, cleaned and cut as in a row (R7).
+        let cut = |t: &str| textweaver_catalog::clean_text(t, textweaver_catalog::ROW_TITLE_MAX);
         let chosen_title = || {
             b.chosen
                 .as_ref()
-                .map(|c| c.entry.title.clone())
+                .map(|c| cut(&c.entry.title))
                 .unwrap_or_default()
         };
         match b.view {
@@ -904,7 +914,7 @@ impl App {
             View::Level => {
                 let id = b.current.clone().unwrap_or_default();
                 match b.level() {
-                    Some(l) if !l.title.is_empty() => l.title.clone(),
+                    Some(l) if !l.title.is_empty() => cut(&l.title),
                     _ => self.catalog_server_name(&id),
                 }
             }
@@ -918,7 +928,7 @@ impl App {
                 &args!["title" => chosen_title()],
             ),
             View::Facets => {
-                let title = b.level().map(|l| l.title.clone()).unwrap_or_default();
+                let title = b.level().map(|l| cut(&l.title)).unwrap_or_default();
                 self.msg_args("name-catalog-sort-filter-title", &args!["title" => title])
             }
             View::SearchAll => {
@@ -1024,9 +1034,22 @@ impl App {
         if level.entries.is_empty() {
             return self.msg_args("catalog-level-empty", &args!["title" => title]);
         }
+        // Books, groups, or entries for a mix (D2).
+        let groups = level
+            .entries
+            .iter()
+            .filter(|e| e.level_link().is_some())
+            .count();
+        let unit = if groups == 0 {
+            "books"
+        } else if groups == level.entries.len() {
+            "groups"
+        } else {
+            "entries"
+        };
         self.msg_args(
-            "catalog-level-entered",
-            &args!["title" => title, "count" => level.entries.len()],
+            "catalog-level-entered-unit",
+            &args!["title" => title, "count" => level.entries.len(), "unit" => unit],
         )
     }
 
@@ -1236,11 +1259,38 @@ impl App {
         }
     }
 
+    /// A catalog request is under way.
+    pub(crate) fn catalog_job_running(&self) -> bool {
+        self.catalog_browse.job.is_some()
+    }
+
     /// Escape, or the list's Cancel: stops a request and stays; else
     /// back from a book's lists; else leaves.
     pub(crate) fn catalog_cancelled(&mut self) -> Vec<Effect> {
         if let Some(job) = self.catalog_browse.job.take() {
             job.cancel.store(true, Ordering::Relaxed);
+            self.catalog_drop_typed(&job.server);
+            if matches!(job.what, JobWhat::SearchAllRoot | JobWhat::SearchAllResults)
+                && self.catalog_browse.search_all.is_some()
+            {
+                // Escape stops and stays (R8): the results so far, and
+                // every server not answered listed as stopped.
+                let mut not_asked = vec![job.server];
+                if let Some(s) = self.catalog_browse.search_all.as_mut() {
+                    not_asked.extend(s.queue.drain(..));
+                }
+                for id in not_asked {
+                    let name = self.catalog_server_name(&id);
+                    let m = self.msg_args("name-catalog-stopped-row", &args!["server" => name]);
+                    if let Some(s) = self.catalog_browse.search_all.as_mut() {
+                        s.skipped.push(m);
+                    }
+                }
+                let m = self.msg("catalog-stopped");
+                self.tell(&m);
+                self.list = Some(ListKind::Catalog);
+                return self.catalog_search_all_done();
+            }
             let m = self.msg("catalog-stopped");
             self.tell(&m);
             self.list = Some(ListKind::Catalog);
@@ -1610,9 +1660,18 @@ impl App {
         }
         let gate = self.catalog_gate(id);
         let client = match Client::with_gate(config, gate) {
-            Ok(c) => Arc::new(c),
+            Ok(c) => c,
             Err(f) => return Err(self.catalog_failure_text(id, &f)),
         };
+        #[cfg(test)]
+        let client = match &self.catalog_browse.test_hosts {
+            Some((hosts, public)) => {
+                let public: Vec<&str> = public.iter().map(String::as_str).collect();
+                client.with_hooks(hosts.clone(), &public, None)
+            }
+            None => client,
+        };
+        let client = Arc::new(client);
         self.catalog_browse.servers.insert(
             id.to_owned(),
             Server {
@@ -1941,15 +2000,12 @@ impl App {
                 }
                 // On the first new row: the fixed rows above the books
                 // stay where they were.
-                let fixed = usize::from(
-                    self.catalog_browse
-                        .level()
-                        .is_some_and(|l| l.search.is_some()),
-                ) + usize::from(
-                    self.catalog_browse
-                        .level()
-                        .is_some_and(|l| !l.facets.is_empty()),
-                );
+                let fixed = usize::from(self.catalog_search_target().is_some())
+                    + usize::from(
+                        self.catalog_browse
+                            .level()
+                            .is_some_and(|l| !l.facets.is_empty()),
+                    );
                 focus = first_new + fixed;
             }
             JobWhat::SearchAllRoot | JobWhat::SearchAllResults => {}
@@ -2587,6 +2643,16 @@ impl App {
         self.catalog_browse.filter.clear();
         self.catalog_present(0, Some(&intro))
     }
+}
+
+/// A row's text as typing filters it: lower case, without the marks that
+/// isolate a title or a name (R7), so "emma, jane" finds "Emma, Jane
+/// Austen".
+fn filter_text(row: &str) -> String {
+    row.chars()
+        .filter(|c| !matches!(c, '\u{2066}'..='\u{2069}'))
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// A book's actions, in D6's order; for one that cannot simply be
