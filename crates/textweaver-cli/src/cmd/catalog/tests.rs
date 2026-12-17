@@ -7,6 +7,7 @@
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use clap::Parser as _;
@@ -58,19 +59,45 @@ fn further_place() -> Vec<u8> {
 
 /// The stand-in's answer to `method path`. `/locked/` asks for a sign-in
 /// first; under `/far/`, the sync server holds another device's place
-/// further on.
-fn answer(method: &str, path: &str, basic: bool) -> (u16, &'static str, Vec<u8>) {
+/// further on. Under `/md/`, the catalog holds one Markdown book, a book
+/// textweaver opens, dated later once `newer` is set.
+fn answer(method: &str, path: &str, basic: bool, newer: bool) -> (u16, &'static str, Vec<u8>) {
     if let Some(rest) = path.strip_prefix("/locked") {
         if !basic {
             return (401, "text/plain", b"sign in".to_vec());
         }
-        return answer(method, rest, basic);
+        return answer(method, rest, basic, newer);
+    }
+    if let Some(rest) = path.strip_prefix("/md") {
+        let updated = if newer {
+            "2020-02-01T00:00:00Z"
+        } else {
+            "2020-01-01T00:00:00Z"
+        };
+        return match (method, rest) {
+            ("GET", "/opds") => (
+                200,
+                "application/atom+xml;profile=opds-catalog",
+                format!(
+                    r#"{FEED_HEAD}<entry><title>Notes</title><id>urn:example:notes</id><updated>{updated}</updated>
+<author><name>Ada Example</name></author>
+<link rel="http://opds-spec.org/acquisition" href="/md/books/notes.md" type="text/markdown"/></entry></feed>"#
+                )
+                .into_bytes(),
+            ),
+            ("GET", "/books/notes.md") => (
+                200,
+                "text/markdown",
+                b"# Notes\n\nCall me Ishmael. Some years ago.\n".to_vec(),
+            ),
+            _ => answer(method, rest, basic, newer),
+        };
     }
     if let Some(rest) = path.strip_prefix("/far") {
         if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
             return (200, "application/json", further_place());
         }
-        return answer(method, rest, basic);
+        return answer(method, rest, basic, newer);
     }
     // Under `/lost/`, the place held does not land in any book here.
     if let Some(rest) = path.strip_prefix("/lost") {
@@ -78,14 +105,14 @@ fn answer(method: &str, path: &str, basic: bool) -> (u16, &'static str, Vec<u8>)
             let body = br#"{"percentage":"half","progress":"x","device":"Reader","device_id":"other-device-2","timestamp":1765000000}"#;
             return (200, "application/json", body.to_vec());
         }
-        return answer(method, rest, basic);
+        return answer(method, rest, basic, newer);
     }
     // Under `/broken/`, the fetch of a place fails.
     if let Some(rest) = path.strip_prefix("/broken") {
         if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
             return (500, "text/plain", b"down".to_vec());
         }
-        return answer(method, rest, basic);
+        return answer(method, rest, basic, newer);
     }
     let feed = |entries: String| {
         (
@@ -121,7 +148,7 @@ fn answer(method: &str, path: &str, basic: bool) -> (u16, &'static str, Vec<u8>)
     }
 }
 
-fn serve_one(stream: TcpStream, log: &Log) {
+fn serve_one(stream: TcpStream, log: &Log, newer: &AtomicBool) {
     let mut reader = BufReader::new(match stream.try_clone() {
         Ok(s) => s,
         Err(_) => return,
@@ -158,7 +185,7 @@ fn serve_one(stream: TcpStream, log: &Log) {
         basic,
         key,
     });
-    let (status, ty, body) = answer(&method, &path, basic);
+    let (status, ty, body) = answer(&method, &path, basic, newer.load(Ordering::SeqCst));
     let mut stream = stream;
     let ask = if status == 401 {
         "WWW-Authenticate: Basic realm=\"Example\"\r\n"
@@ -175,16 +202,24 @@ fn serve_one(stream: TcpStream, log: &Log) {
 
 /// Starts a stand-in; its base address and the requests it saw.
 fn stand_in() -> (String, Log) {
+    let (base, log, _) = stand_in_dated();
+    (base, log)
+}
+
+/// [`stand_in`], with the switch that dates its Markdown book later.
+fn stand_in_dated() -> (String, Log, Arc<AtomicBool>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     let log: Log = Arc::default();
+    let newer = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&log);
+    let dated = Arc::clone(&newer);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            serve_one(stream, &seen);
+            serve_one(stream, &seen, &dated);
         }
     });
-    (base, log)
+    (base, log, newer)
 }
 
 fn seen(log: &Log) -> Vec<Seen> {
@@ -931,6 +966,121 @@ fn standard_input_values_are_checked_before_any_request() {
     .unwrap();
     let out = catalog(home.path(), &["list"]).unwrap();
     assert!(lines(&out).starts_with("FromStdin"), "{}", lines(&out));
+}
+
+/// Changes the saved server named `name` in the settings under `home`.
+fn change_server(
+    home: &Path,
+    name: &str,
+    change: impl FnOnce(&mut textweaver_app::store::catalog_settings::CatalogServer),
+) {
+    let mut d = super::Driver::new(
+        Some(home.to_owned()),
+        super::Answers::default(),
+        super::PasswordFrom::Terminal,
+    );
+    let id = d.app.cli_find_server(name).unwrap();
+    d.app
+        .update_settings(|s| {
+            if let Some(server) = s.catalogs.servers.get_mut(&id) {
+                change(server);
+            }
+        })
+        .unwrap();
+    d.finish();
+}
+
+#[test]
+fn a_downloaded_book_follows_its_own_record() {
+    let (base, log, newer) = stand_in_dated();
+    let home = home();
+    catalog(
+        home.path(),
+        &[
+            "add",
+            "Own",
+            &format!("{base}/md/opds"),
+            "--sync",
+            &format!("{base}/md/kosync"),
+            "--user",
+            "reader",
+            "--same-sign-in",
+            "--allow-plain-http",
+            "--home-network",
+            "--allow-plain-http-sync",
+            "--home-network-sync",
+        ],
+    )
+    .unwrap();
+    let out = catalog(home.path(), &["get", "Own", "1"]).unwrap();
+    let first = PathBuf::from(out.lines[0].clone());
+    let first_text = std::fs::read(&first).unwrap();
+    let book = first.display().to_string();
+
+    // With nothing chosen and no server for other books, the book syncs
+    // with the server it came from.
+    log.lock().unwrap().clear();
+    let out = position_cmd(home.path(), "-", &["status", &book, "--allow-plain-http"]).unwrap();
+    assert!(lines(&out).contains("No place on Own"), "{}", lines(&out));
+    assert!(
+        seen(&log)
+            .iter()
+            .any(|s| s.path.starts_with("/md/kosync/syncs/progress/")),
+        "{:?}",
+        seen(&log)
+    );
+
+    // A newer copy in the catalog: said on the book's row, and get saves
+    // it beside the old file, which stays as it was.
+    newer.store(true, Ordering::SeqCst);
+    let out = catalog(home.path(), &["browse", "Own"]).unwrap();
+    assert!(lines(&out).contains("Newer copy"), "{}", lines(&out));
+    let out = catalog(home.path(), &["browse", "Own", "1"]).unwrap();
+    assert!(
+        lines(&out).contains("Download the newer copy"),
+        "{}",
+        lines(&out)
+    );
+    let out = catalog(home.path(), &["get", "Own", "1"]).unwrap();
+    let second = PathBuf::from(out.lines[0].clone());
+    assert_ne!(second, first);
+    assert_eq!(second.parent(), first.parent());
+    assert_eq!(std::fs::read(&first).unwrap(), first_text);
+    assert!(second.is_file());
+
+    // "off" in the book's own record is honored: nothing is fetched.
+    let record = first
+        .parent()
+        .unwrap()
+        .join(".textweaver")
+        .join("catalog-record.json");
+    let mut v: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    let name = first.file_name().unwrap().to_str().unwrap().to_owned();
+    v["books"][&name]["sync"] = serde_json::Value::from("off");
+    std::fs::write(&record, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+    log.lock().unwrap().clear();
+    let err =
+        position_cmd(home.path(), "Own", &["status", &book, "--allow-plain-http"]).unwrap_err();
+    assert!(error_line(&err).contains("Position sync is off"), "{err}");
+    assert!(seen(&log).is_empty(), "{:?}", seen(&log));
+
+    // The server's downloads folder moved: the record is no longer
+    // trusted, and the book syncs with nothing, not with the server for
+    // other books, said in words.
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let folder = elsewhere.display().to_string();
+    change_server(home.path(), "Own", |s| s.folder = folder);
+    let second_book = second.display().to_string();
+    let err = position_cmd(
+        home.path(),
+        "Own",
+        &["status", &second_book, "--allow-plain-http"],
+    )
+    .unwrap_err();
+    assert!(error_line(&err).contains("not trusted"), "{err}");
+    assert!(seen(&log).is_empty(), "{:?}", seen(&log));
 }
 
 #[test]

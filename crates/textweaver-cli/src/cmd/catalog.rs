@@ -192,6 +192,12 @@ pub enum CatalogCommand {
         common: Common,
     },
     /// Download one book and print its file.
+    ///
+    /// A book downloaded before is not fetched again. When the catalog
+    /// holds a newer copy (its row says "Newer copy."), get downloads it,
+    /// as "Download the newer copy" does in the app: the new file is saved
+    /// beside the old one, which is kept, never written over, and takes
+    /// the old copy's own sync choice.
     Get {
         /// The server's name.
         name: String,

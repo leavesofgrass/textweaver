@@ -64,6 +64,7 @@ impl App {
                     BookAction::Details => CliAction::Details,
                     BookAction::WebPage => CliAction::WebPage,
                     BookAction::DownloadSample => CliAction::DownloadSample,
+                    BookAction::DownloadNewer => CliAction::DownloadNewer,
                 }),
                 Row::Format(_) => CliRow::Format,
                 Row::Fact => CliRow::Fact,

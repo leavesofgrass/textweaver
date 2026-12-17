@@ -87,6 +87,9 @@ pub enum CliAction {
     WebPage,
     /// Download a sample.
     DownloadSample,
+    /// Download the newer copy of a book already here: saved beside the
+    /// old file, which stays.
+    DownloadNewer,
 }
 
 /// What a row of the catalog list is.
@@ -144,6 +147,7 @@ impl CliRow {
             CliRow::Action(CliAction::Details) => "details",
             CliRow::Action(CliAction::WebPage) => "web-page",
             CliRow::Action(CliAction::DownloadSample) => "sample",
+            CliRow::Action(CliAction::DownloadNewer) => "download-newer",
             CliRow::Format => "format",
             CliRow::Fact => "fact",
             CliRow::Facet => "facet",

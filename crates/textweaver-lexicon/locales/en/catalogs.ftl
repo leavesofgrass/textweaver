@@ -336,6 +336,7 @@ position-sync-offer-dropped = Place from { $device } was offered. Sync my place 
 position-sync-none = No place on { $server } for this book yet.
 position-sync-off = Position sync is off for this book. Turn it on with Position sync for this book.
 position-sync-no-server = No sync server for this book. Choose one with Position sync for this book.
+position-sync-record-untrusted = No sync: this book's download record is not trusted or not readable. Choose As other books with Position sync for this book to sync it.
 position-sync-failed = Place not sent to { $server }: { $reason } It is sent again later.
 position-sync-unreachable = { $server } sync cannot be reached. Place kept here; it is sent later.
 position-sync-refused = Sync sign-in refused by { $server }. Check the sync user name with Edit a server.

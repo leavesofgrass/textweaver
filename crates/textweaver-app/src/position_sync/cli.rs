@@ -158,7 +158,17 @@ impl App {
                 return vec![Effect::Redraw];
             }
             Target::None => {
-                let m = self.msg("position-sync-no-server");
+                // Why, as the book's download record says: a sample is
+                // never synced, and a record not trusted or not readable
+                // syncs with nothing until the reader chooses by hand.
+                let m = match self.ps_record(&book) {
+                    BookRecord::Trusted(b) if b.sample => self.msg("position-sync-book-sample"),
+                    BookRecord::Untrusted { sample: true, .. } => {
+                        self.msg("position-sync-book-sample")
+                    }
+                    BookRecord::Untrusted { .. } => self.msg("position-sync-record-untrusted"),
+                    _ => self.msg("position-sync-no-server"),
+                };
                 self.error(&m);
                 return vec![Effect::Redraw];
             }
