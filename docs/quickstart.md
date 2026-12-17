@@ -40,6 +40,7 @@ textweaver records your place in each document and returns to it the next time y
 
 - **Alt+Shift+F2** shows or hides the Braille view in the textweaver app: the line you are reading as braille dots, for learning and teaching braille ([The Braille view](reading-aids.md#the-braille-view)).
 - **CW** is a speech engine that reads a document in Morse code, and the Morse code learning tools teach it: turn them on with Tools, Morse code, Morse learning tools, and they offer practice by copying, sending, listening and echo ([Learning Morse code](cw.md#learning-morse-code)). With a Morse key or paddle, a keyboard key or a mouse button, the command Set up a Morse key, in Tools, Morse code, finds your key by listening to it, and **Alt+Shift+F11** turns keying on, so that what you key is typed where the keyboard would type ([Key Morse code into a document](cw.md#key-morse-code-into-a-document)).
+- **Books from catalogs.** Tools, Catalogs lists the servers you saved, such as Project Gutenberg or your own Calibre. Add one, browse or search, and download a book to read it ([Book catalogs](catalogs.md)). A server that keeps your place can carry it between devices ([Position sync](position-sync.md)).
 - Obsidian notes, links between notes in a vault, and canvases open as documents ([Obsidian vaults](vault.md)).
 
 ## Who speaks

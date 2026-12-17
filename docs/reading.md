@@ -123,7 +123,7 @@ The layout rules are heuristics, so poetry, tables and forms may come out with l
 
 **Without liblouis**, the file opens as braille: the same headings, paragraphs and pages, but each cell shown as a Unicode braille pattern, which a Braille display renders as dots. textweaver says so when the file opens, and how to fix it. On Windows it offers to fetch liblouis for you (it asks first; see [Optional components](components.md)). On Linux and macOS, install your distribution's `liblouis` package, which provides `lou_translate`. Then open the file again.
 
-Only braille files that are distributed in the clear are read. Protected talking books, such as the audio books of NLS BARD, are not opened: textweaver does not touch any library's protection or terms.
+Only braille files that are distributed in the clear are read. Protected talking books, such as the audio books of NLS BARD, are not opened: textweaver does not touch any library's protection or terms. The same holds for a book from a catalog that needs a loan, a purchase or protection: it is never downloaded (see [Book catalogs](catalogs.md#protected-borrowed-and-bought-books)).
 
 ### Captions as transcripts
 

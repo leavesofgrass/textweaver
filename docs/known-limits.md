@@ -87,6 +87,18 @@ These limits apply to the textweaver app (`textweaver`). The terminal reader doe
 - **Beta 6 uses only Learn CW Online's character order.** Beta 6 has no choice of order. CW Academy's order or your own, reaching beta 6 through sync, does nothing there: its Koch rounds use Learn CW Online's order and that order's lesson.
 - **The sidetone needs a speech engine that plays its own audio.** There is none with the silent engine or when a screen reader speaks for textweaver.
 - **The adapters were tested from their manuals, not with the hardware** ([Adapters](cw.md#adapters)).
+- **Keyboard keys felt less responsive than MIDI in testing.** The delay of a keyboard adapter or a page turner has not been measured. textweaver times a keyboard key when its window receives it. Use a MIDI mode where there is one; see [The ways to key](cw.md#the-ways-to-key).
+
+## Book catalogs and position sync
+
+- **The chapter numbering of position sync has not been checked against a real KOReader device.** textweaver sends an EPUB place as `/body/DocFragment[N]/body`, with N counted from 1 over every item of the book's reading order, covers and navigation pages included. A place from KOReader may land on a neighboring chapter until this is tested with one. See [Position sync](position-sync.md#what-a-place-is).
+- **A place from another device picks a chapter, not a spot in it.** Only a place written by textweaver itself moves to an exact place.
+- **Only the very same file matches between devices.** A converted or edited copy is another book.
+- **The key sent to a sync server is the credential.** On plain HTTP it can be read on the network, so textweaver asks before it is sent.
+- **A failed send is kept for 28 days, and sent again only for the book that is open.** A place kept for a book you do not reopen within 28 days is dropped unsent.
+- **No account is made on a sync server from textweaver.** Make the account on the server.
+- **Protected, borrowed and bought titles are never downloaded.** Their rows say so, and the web page opens in your browser.
+- **What only a listening and Braille test settles is not claimed.** How well NVDA, JAWS and a Braille display read the catalog list, the form and the questions has not been tested by ear.
 
 ## Morse code practice and the code tree
 

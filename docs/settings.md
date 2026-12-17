@@ -24,21 +24,23 @@ Settings are grouped by task, in short sections, in the same order in the termin
 10. Morse code: the sound of Morse code, the keyer, the decoder, and the sidetone.
 11. Morse code: keys: every way to key, and "Keying now", which says what keys at this moment.
 12. Morse code: typing: where keyed text goes, and the codes for editing.
-13. Morse code: learning: the switch for the Morse code learning tools, and the practice and tree settings, which apply while it is on.
-14. Display.
-15. Colors.
-16. Spacing, font and ruler.
-17. Word aids: bionic reading, syllables, and difficult words.
-18. Word by word (RSVP).
-19. Editing, with the preview.
-20. Library and study tools.
-21. Dictation.
-22. Keyboard and language.
-23. Toolbars and panels (the graphical version's bars).
-24. Export.
-25. Live documents.
-26. Sync.
-27. Updates and components.
+13. Morse code: learning: the switch for the Morse code learning tools, and the practice settings, which apply while it is on.
+14. Morse code: tree: the code tree's sound, view, size and direction.
+15. Display.
+16. Colors.
+17. Spacing, font and ruler.
+18. Word aids: bionic reading, syllables, and difficult words.
+19. Word by word (RSVP).
+20. Editing, with the preview.
+21. Library and study tools.
+22. Dictation.
+23. Keyboard and language.
+24. Toolbars and panels (the graphical version's bars).
+25. Export.
+26. Live documents.
+27. Catalogs: book catalogs and position sync.
+28. Sync.
+29. Updates and components.
 
 A section lists only the settings that apply now. Voice and speech follows the speech engine: with a speaking voice it lists the voice, rate, and pitch, and the options of that engine only (Eloquence's dictionaries and library only while Eloquence is the engine, for example); with CW, it lists the Morse code speeds, tone, and prosigns instead of a voice. Settings for another system are not listed: OneCore voices appear only on Windows, and the Apple speech engine only on macOS. Nothing is lost: All settings, the last item, lists every setting, and a search finds every setting. A setting that does not apply now says why after its value, such as "Eloquence library: not set. Applies when Eloquence is the speech engine." It can still be changed, and the change says the same.
 
@@ -323,15 +325,19 @@ Braille output and input: BRF files written and read, math braille on the displa
 
 ### Morse code
 
-The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has four sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), and [Morse code: learning](#morse-code-learning). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
+The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has five sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), [Morse code: learning](#morse-code-learning), and [Morse code: tree](#morse-code-tree). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
 
 - `speech.cw.wpm`, default `20`: the character speed, 5 to 50 words per minute. While CW is the engine, the rate keys change it by one, and `effective_wpm` with it in proportion.
 - `speech.cw.effective_wpm`, default `10`: the effective (Farnsworth) speed, 5 to 50 words per minute. The gaps between characters and words stretch so the text goes at this speed; at or above `wpm`, the spacing is standard.
 - `speech.cw.tone_hz`, default `600`: the pitch of sent Morse code, 200 to 1500 hertz. The pitch keys move it by semitones. The keying sidetone has its own pitch, `speech.cw.sidetone_hz`.
 - `speech.cw.volume`, default `50`: the tone's level, 0 to 100 percent of full scale, before the speech volume.
 - `speech.cw.keyer`, default `"iambic_b"`: how a paddle's contacts become dits and dahs. The six types are `"iambic_b"`, `"iambic_a"`, `"ultimatic"`, `"single_lever"`, `"bug"` and `"straight"`, which keys the tone from either contact, as a straight key. [The keyer and your speed](cw.md#the-keyer-and-your-speed) describes each.
-- `speech.cw.keying_follows`, default `true`: the keyer runs at the character speed `wpm`. Off, it runs at `speech.cw.keying_wpm`, default `20`, 5 to 60 words per minute, so you can key at one speed and listen at another.
-- `speech.cw.keyer_memory`, default `true`: dot and dash memory. A paddle tapped while an element or the silence after it sounds is sent next.
+- `speech.cw.keying_wpm`, default `12`: the keying speed, 5 to 60 words per minute, so you can key at one speed and listen at another. The value `"same"` keys at the character speed `wpm`. The commands CW keying slower and CW keying faster change it by one word per minute.
+- `speech.cw.keyer_memory`, default `"both"`: dit and dah memory. A paddle tapped while an element or the silence after it sounds is sent next. The values are `"both"`, `"dit"`, `"dah"` and `"off"`.
+- `speech.cw.keyer_dah` (default `3` dits, 2.5 to 4), `speech.cw.repeat_pause_ms` (default `0`, 0 to 300 milliseconds), `speech.cw.contact_filter_ms` (default `0`, 0 to 30; stays on this computer), `speech.cw.letter_gap` (default `2` units, 1.5 to 6) and `speech.cw.decoder_patience` (`"normal"`, `"steady"` or `"loose"`): the comfort settings of the keyer and the decoder. See [Making keying comfortable](cw.md#making-keying-comfortable).
+- `speech.cw.sidetone_level` (default `"same"` as `volume`, or 0 to 100) and `speech.cw.sidetone_edge_ms` (default `5`, 2 to 15): the sidetone's own level and how softly each tone starts and ends.
+- `speech.cw.keying_speed_from_hand`, default `false`: the paddles' speed follows the speed measured from your straight key.
+- `speech.cw.profile_per_input`, default `false`: each Morse key keeps its own keyer settings; they are saved in `speech.cw.profiles`. Both stay on this computer.
 - `speech.cw.keyer_weight`, default `50`, 25 to 75 percent: how much of a dit and the silence after it is tone.
 - `speech.cw.auto_space`, default `true`: a silence as long as `speech.cw.word_gap` types a space. `speech.cw.word_gap`, default `5`, 4 to 20 units, is how long that silence is.
 - `speech.cw.swap_paddles`, default `false`: swap dit and dah, for every kind of key: MIDI, keyboard keys and the left and right mouse buttons. A straight key is never moved.
@@ -339,11 +345,11 @@ The sound of Morse code, and the keyer, the decoder and the sidetone for keying 
 - `speech.cw.sidetone_hz`, default `600`: the sidetone's pitch, 200 to 1500 hertz, apart from `tone_hz`. Both are 600 by default; changing one leaves the other as it is.
 - `speech.cw.sidetone_low_delay`, default `true`: ask the sound device for a smaller buffer, so the tone follows the key sooner. Turn it off if the sidetone crackles. It applies the next time keying turns on. The sidetone plays on the sound device chosen in Output device (see [Voice and speech](#voice-and-speech)) and follows it when it changes.
 
-A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off, and its low delay, applies the next time keying is turned on. The speeds, the tone, the keyer and decoder options and the sidetone sync between computers, except `sidetone_low_delay`, which belongs to this computer's sound device.
+A change to `[speech.cw]` applies from the next sentence; a reading in progress goes on from the last word with it. While keying, a new speed, keyer, paddle swap, sidetone pitch, or level applies at once; turning `speech.cw.sidetone` on or off, and its low delay, applies the next time keying is turned on. The speeds, the tone, the keyer and decoder options and the sidetone sync between computers, except `sidetone_low_delay`, which belongs to this computer's sound device, and `contact_filter_ms` and the settings kept for each key, which belong to this computer's keys. On the settings screens, the contact filter and the settings kept for each key are in Morse code: keys, and the letter gap, decoder patience and the speed taken from the straight key are in Morse code: typing.
 
 ### Morse code: keys
 
-Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in Tools, Morse code, and in the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
+Every way to key, in one section. Its first row, "Keying now", is not a setting: it says in words what keys at this moment, whether keying is off, which keyboard keys, the mouse, and which MIDI inputs are listening. It is shown and never set. The guided commands **Set up a Morse key** and **Choose a Morse key input** (both in Tools, Morse code, and in the command palette) choose these settings for you; see [Set up a Morse key](cw.md#set-up-a-morse-key). Every setting here stays on this computer, since it describes this computer's own keys and adapter, except Swap CW paddles, which syncs. The list of MIDI inputs is read apart from the settings screen, which says "Still reading the list of devices." while it waits.
 
 - `speech.cw.keys_preset`, default `"control_and_brackets"`: the keyboard keys that act as a Morse key while keying is on. The values are `"control_and_brackets"`, `"control"`, `"brackets"`, `"custom"` and `"off"`. See [Keyboard keys](cw.md#keyboard-keys).
 - `speech.cw.keys_dit`, `speech.cw.keys_dah` and `speech.cw.keys_straight`: with `"custom"`, the one physical key that keys each contact, by its standard name, such as `KeyZ` or `Space`. The name follows the key's place on a United States keyboard. The defaults are the left bracket, the right bracket and none.
@@ -385,6 +391,15 @@ The section's first row is the switch, **Morse learning tools**. While it is off
 - `speech.cw.practice_session_minutes`, default `15`: after this many minutes of practice, a spoken reminder suggests stopping, 0 to 60 in steps of 5. 0 turns it off. The reminder never stops a round. See [The session reminder](cw.md#the-session-reminder).
 - `speech.cw.tree_sound`, default `true`: the Morse code tree sounds the code of each new place, after it says the place, when the move was made by a key, a click or a typed character. Moves made with the Morse key are not sounded again.
 - `speech.cw.tree_lesson_only`, default `false`: the Morse code tree shows only the characters of your Koch lesson. The Show row in the tree changes this setting too.
+
+### Morse code: tree
+
+The Morse code tree's sound, and the size and view of its drawing in the graphical app. They apply while the learning tools are on, and sync between computers. The tree's lesson view, `speech.cw.tree_lesson_only`, is in Morse code: learning, above. See [The drawing's size and view](cw.md#the-drawings-size-and-view).
+
+- `speech.cw.tree_sound`: described under Morse code: learning, above.
+- `speech.cw.tree_view`, default `"whole"`: what the drawing shows. `"whole"` makes the circles as large as they can be with every place in view; `"follow"` draws at `tree_zoom` and scrolls to keep your place in view. End in the tree switches between them.
+- `speech.cw.tree_zoom`, default `100`: the size of the drawing when it follows your place, 75 to 300 percent in steps of 25. Page Up, Page Down and the text size keys change it.
+- `speech.cw.tree_direction`, default `"auto"`: which way the drawing runs: `"across"` (left to right), `"down"` (top down) or `"auto"`, which picks the way that gives the larger circles.
 
 ### Display
 
@@ -556,6 +571,20 @@ The broker textweaver runs inside the app, and where the app publishes (Tools, L
 - `live.broker.join_topics`, default `["#"]`: the topic filters a join code may read.
 - `live.broker.share_topic`, default `"textweaver/document"`: the topic Publish this document live publishes on.
 - `live.broker.checkin_topic`, default `"netlog/checkins"`: the topic Publish a check-in publishes on when the live source has no plain topic.
+
+### Catalogs
+
+Book catalogs and position sync. Servers are made and changed with Tools, Catalogs, Add a server and Edit a server, not by hand; see [Book catalogs](catalogs.md) and [Position sync](position-sync.md). The [settings reference](settings-reference.md#catalogs) gives every label, range and help.
+
+- `catalogs.servers`: the saved servers. Passwords are never in this table; they are in the system's credential store. Stays on this computer.
+- `catalogs.formats`, default `epub`, `daisy`, `pdf`, `html`, `text`, `docx`, `odt`, `rtf`, `markdown`: the formats Download and read takes, first one first.
+- `catalogs.largest_download`, default `1024`: the largest download in megabytes, 1 to 8192.
+- `catalogs.folder`, default empty: where books are saved; empty uses `catalog-books` in the data folder. Stays on this computer.
+- `catalogs.check_hours`, default `24`: the fewest hours between two quiet checks of one catalog, 1 to 168. A higher number applies at once. A lower number applies only to catalogs whose quiet check you turn on after the change; one already turned on keeps the hours it was agreed under. See [The quiet check](catalogs.md#the-quiet-check).
+- `catalogs.sync_other_books`, default empty: the server that books not from a catalog sync their place with. Stays on this computer.
+- `catalogs.sync_ahead`, default `"ask"`, and `catalogs.sync_behind`, default `"ignore"`: what happens when another device's place is further on, or behind.
+- `catalogs.sync_minutes`, default `5`: the fewest minutes between two sends of your place while reading, 1 to 60.
+- `catalogs.device_name`, default `"textweaver"`, and `catalogs.device_id`: the name position sync gives this device, and its random identity. Both stay on this computer.
 
 ### Sync
 
