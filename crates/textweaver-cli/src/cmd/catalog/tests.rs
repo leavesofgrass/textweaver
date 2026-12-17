@@ -1,13 +1,16 @@
-//! `tw catalog` and `tw position`, run in this process against a stand-in
-//! server on 127.0.0.1, with every file under a temporary folder and the
-//! credential store kept in memory: no network, no real store.
+//! `tw catalog` and `tw position`, run in this process against stand-in
+//! servers on 127.0.0.1, with every file under a folder in the build's
+//! target folder and the credential store kept in memory: no network, no
+//! real store, and no `tw` program run as a child. Each test names its
+//! servers apart, since the memory store is shared by the process.
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use clap::Parser as _;
+use textweaver_app::catalog_http::Secret;
 
 use super::{CatalogCommand, execute_with};
 use crate::cmd::position::{self, PositionCommand};
@@ -43,12 +46,30 @@ fn level(title: &str, href: &str) -> String {
     )
 }
 
-/// The stand-in's answer to `method path`; `/locked/` asks for a
-/// sign-in first.
+/// Another device's place, nine tenths into the book, stored just now.
+fn further_place() -> Vec<u8> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    format!(
+        r#"{{"percentage":0.9,"progress":"tw:0.9000","device":"Reader","device_id":"other-device-1","timestamp":{now}}}"#
+    )
+    .into_bytes()
+}
+
+/// The stand-in's answer to `method path`. `/locked/` asks for a sign-in
+/// first; under `/far/`, the sync server holds another device's place
+/// further on.
 fn answer(method: &str, path: &str, basic: bool) -> (u16, &'static str, Vec<u8>) {
     if let Some(rest) = path.strip_prefix("/locked") {
         if !basic {
             return (401, "text/plain", b"sign in".to_vec());
+        }
+        return answer(method, rest, basic);
+    }
+    if let Some(rest) = path.strip_prefix("/far") {
+        if method == "GET" && rest.starts_with("/kosync/syncs/progress/") {
+            return (200, "application/json", further_place());
         }
         return answer(method, rest, basic);
     }
@@ -138,7 +159,7 @@ fn serve_one(stream: TcpStream, log: &Log) {
     let _ = stream.write_all(&body);
 }
 
-/// Starts the stand-in; its base address and the requests it saw.
+/// Starts a stand-in; its base address and the requests it saw.
 fn stand_in() -> (String, Log) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -150,6 +171,10 @@ fn stand_in() -> (String, Log) {
         }
     });
     (base, log)
+}
+
+fn seen(log: &Log) -> Vec<Seen> {
+    log.lock().unwrap().clone()
 }
 
 #[derive(clap::Parser)]
@@ -164,6 +189,7 @@ struct PositionCli {
     command: PositionCommand,
 }
 
+/// `tw catalog ARGS --home HOME`, the password given as a terminal would.
 fn catalog(home: &Path, args: &[&str]) -> anyhow::Result<super::Output> {
     let mut argv = vec!["tw-catalog".to_owned()];
     argv.extend(args.iter().map(|s| (*s).to_owned()));
@@ -178,9 +204,62 @@ fn lines(out: &super::Output) -> String {
     out.lines.join("\n")
 }
 
+fn error_line(err: &anyhow::Error) -> String {
+    crate::cmd::one_line(err)
+}
+
+/// A folder for one test's settings, state and books, in the build's
+/// target folder, never the system's temporary folder; the credential
+/// store in memory.
 fn home() -> tempfile::TempDir {
     textweaver_components::fake::memory_credentials();
-    tempfile::tempdir().unwrap()
+    let exe = std::env::current_exe().unwrap();
+    let root: PathBuf = exe.parent().map(|p| p.join("catalog-cli-tests")).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    tempfile::tempdir_in(root).unwrap()
+}
+
+/// A small book to sync, in `home`.
+fn a_book(home: &Path) -> String {
+    let book = home.join("book.md");
+    std::fs::write(&book, "# A book\n\nCall me Ishmael. Some years ago.\n").unwrap();
+    book.display().to_string()
+}
+
+/// `tw position ARGS --home HOME`, with the book's sync server set to the
+/// saved server `server`; the password given as `--password-stdin` gives
+/// it, before any request.
+fn position_cmd(home: &Path, server: &str, args: &[&str]) -> anyhow::Result<super::Output> {
+    let mut argv = vec!["tw-position".to_owned()];
+    argv.extend(args.iter().map(|s| (*s).to_owned()));
+    argv.extend(["--home".to_owned(), home.display().to_string()]);
+    let cli = PositionCli::try_parse_from(argv).unwrap();
+    position::execute(cli.command, |d| {
+        d.give_password(Secret::new("correct horse"));
+        if let Some(id) = d.app.cli_find_server(server) {
+            d.app
+                .update_settings(|s| s.catalogs.sync_other_books = id)
+                .unwrap();
+        }
+    })
+}
+
+/// Saves a sync server named `name` at `sync`, with a user name.
+fn add_sync(home: &Path, name: &str, sync: &str) {
+    catalog(
+        home,
+        &[
+            "add",
+            name,
+            "--sync",
+            sync,
+            "--user",
+            "reader",
+            "--allow-plain-http-sync",
+            "--home-network-sync",
+        ],
+    )
+    .unwrap();
 }
 
 #[test]
@@ -194,45 +273,174 @@ fn a_question_with_no_flag_is_refused_with_its_flag() {
     let home = home();
     let address = format!("{base}/locked/opds");
     let add = |flags: &[&str]| {
-        let mut argv = vec![
-            "tw-catalog",
-            "add",
-            "Example",
-            address.as_str(),
-            "--user",
-            "reader",
-        ];
+        let mut argv = vec!["add", "Plain", address.as_str(), "--user", "reader"];
         argv.extend_from_slice(flags);
-        let home_arg = home.path().display().to_string();
-        let mut argv: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
-        argv.extend(["--home".to_owned(), home_arg]);
-        let cli = CatalogCli::try_parse_from(argv).unwrap();
-        execute_with(cli.command, |d| {
-            d.test_password = Some("correct horse".into())
-        })
+        catalog(home.path(), &argv)
     };
     // A server that asks for a sign-in over plain http: refused, with the
     // flag that answers; another flag does not answer it.
-    for flags in [&[][..], &["--home-network", "--allow-plain-link"][..]] {
+    for flags in [&[][..], &["--home-network", "--allow-plain-http-sync"][..]] {
         let err = add(flags).unwrap_err();
-        let line = crate::cmd::one_line(&err);
-        assert!(line.contains("Add --allow-plain-http"), "{line}");
+        let line = error_line(&err);
+        assert!(line.contains("Add --allow-plain-http "), "{line}");
     }
     let out = catalog(home.path(), &["list"]).unwrap();
     assert!(lines(&out).contains("No saved servers"), "{}", lines(&out));
     // The password never went out unanswered.
-    assert!(
-        log.lock().unwrap().iter().all(|s| !s.basic),
-        "{:?}",
-        log.lock().unwrap()
-    );
+    assert!(seen(&log).iter().all(|s| !s.basic), "{:?}", seen(&log));
     add(&["--allow-plain-http"]).unwrap();
     let out = catalog(home.path(), &["list"]).unwrap();
-    assert!(lines(&out).starts_with("Example"), "{}", lines(&out));
-    assert!(log.lock().unwrap().iter().any(|s| s.basic));
+    assert!(lines(&out).starts_with("Plain"), "{}", lines(&out));
+    assert!(
+        lines(&out).contains("Set to remember the password."),
+        "{}",
+        lines(&out)
+    );
+    assert!(seen(&log).iter().any(|s| s.basic));
     // The yes is recorded for this server: browsing asks no more.
-    let out = catalog(home.path(), &["browse", "Example"]).unwrap();
+    let out = catalog(home.path(), &["browse", "Plain"]).unwrap();
     assert!(lines(&out).contains("Moby-Dick"), "{}", lines(&out));
+}
+
+#[test]
+fn the_catalog_flag_leaves_the_sync_question_refused() {
+    let (base, log) = stand_in();
+    let home = home();
+    let address = format!("{base}/locked/opds");
+    let sync = format!("{base}/kosync");
+    let add = |flags: &[&str]| {
+        let mut argv = vec![
+            "add",
+            "Both",
+            address.as_str(),
+            "--sync",
+            sync.as_str(),
+            "--user",
+            "reader",
+            "--allow-plain-http",
+        ];
+        argv.extend_from_slice(flags);
+        catalog(home.path(), &argv)
+    };
+    let err = add(&[]).unwrap_err();
+    let line = error_line(&err);
+    assert!(line.contains("Add --allow-plain-http-sync"), "{line}");
+    // Nothing saved, and no key went to the sync address.
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).contains("No saved servers"), "{}", lines(&out));
+    assert!(seen(&log).iter().all(|s| !s.key), "{:?}", seen(&log));
+    add(&["--allow-plain-http-sync"]).unwrap();
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).starts_with("Both"), "{}", lines(&out));
+}
+
+#[test]
+fn a_refused_same_sign_in_sends_nothing_to_the_sync_host() {
+    let (catalog_base, _catalog_log) = stand_in();
+    let (sync_base, sync_log) = stand_in();
+    let home = home();
+    let address = format!("{catalog_base}/opds");
+    let sync = format!("{sync_base}/kosync");
+    let err = catalog(
+        home.path(),
+        &[
+            "add",
+            "Apart",
+            &address,
+            "--sync",
+            &sync,
+            "--user",
+            "reader",
+            "--allow-plain-http",
+            "--allow-plain-http-sync",
+        ],
+    )
+    .unwrap_err();
+    let line = error_line(&err);
+    assert!(
+        line.contains("Send the catalog password to sync too?"),
+        "{line}"
+    );
+    assert!(line.contains("Add --same-sign-in"), "{line}");
+    assert!(seen(&sync_log).is_empty(), "{:?}", seen(&sync_log));
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).contains("No saved servers"), "{}", lines(&out));
+}
+
+#[test]
+fn a_refused_keep_question_answers_nothing_and_sends_no_password() {
+    let (base, _log) = stand_in();
+    let (moved_base, moved_log) = stand_in();
+    let home = home();
+    let book = a_book(home.path());
+    add_sync(home.path(), "Moved", &format!("{base}/kosync"));
+    // The sync address moved by a hand edit: its print stays the old one.
+    let mut d = super::Driver::new(
+        Some(home.path().to_owned()),
+        super::Answers::default(),
+        super::PasswordFrom::Terminal,
+    );
+    let id = d.app.cli_find_server("Moved").unwrap();
+    let print_before = d.app.settings().catalogs.servers[&id].sync_origin.clone();
+    let moved = format!("{moved_base}/kosync");
+    d.app
+        .update_settings(|s| {
+            if let Some(server) = s.catalogs.servers.get_mut(&id) {
+                server.sync = moved.clone();
+            }
+        })
+        .unwrap();
+    d.finish();
+    drop(d);
+    // Pull with the password given before the run: the Keep question is
+    // refused, and nothing at all is answered or sent.
+    let err = position_cmd(home.path(), "Moved", &["pull", &book, "--password-stdin"]).unwrap_err();
+    let line = error_line(&err);
+    assert!(line.contains("Use the saved password for sync?"), "{line}");
+    assert!(
+        line.contains("Answer it in textweaver's catalogs"),
+        "{line}"
+    );
+    assert!(seen(&moved_log).is_empty(), "{:?}", seen(&moved_log));
+    let d = super::Driver::new(
+        Some(home.path().to_owned()),
+        super::Answers::default(),
+        super::PasswordFrom::Terminal,
+    );
+    let server = &d.app.settings().catalogs.servers[&id];
+    assert_eq!(server.sync_origin, print_before);
+    assert_eq!(server.sync, moved);
+}
+
+#[test]
+fn an_address_that_holds_a_key_is_never_an_argument() {
+    let home = home();
+    for args in [
+        &["add", "Keyed", "http://127.0.0.1:9/api/opds/abcd1234efgh"][..],
+        &[
+            "add",
+            "Keyed",
+            "--sync",
+            "http://127.0.0.1:9/kosync?apikey=abcd1234efgh5678",
+        ][..],
+    ] {
+        let err = catalog(home.path(), args).unwrap_err();
+        let line = error_line(&err);
+        assert!(line.contains("holds a key"), "{line}");
+        let flag = if args.contains(&"--sync") {
+            "--sync-stdin"
+        } else {
+            "--address-stdin"
+        };
+        assert!(line.contains(flag), "{line}");
+    }
+    let out = catalog(home.path(), &["list"]).unwrap();
+    assert!(lines(&out).contains("No saved servers"), "{}", lines(&out));
+    // The stdin options take the place of the argument, not beside it.
+    assert!(
+        CatalogCli::try_parse_from(["tw-catalog", "add", "A", "http://x", "--address-stdin"])
+            .is_err()
+    );
 }
 
 #[test]
@@ -240,17 +448,17 @@ fn add_list_browse_get_and_forget() {
     let (base, log) = stand_in();
     let home = home();
     let address = format!("{base}/opds");
-    catalog(home.path(), &["add", "Example", &address, "--home-network"]).unwrap();
+    catalog(home.path(), &["add", "Shelf", &address, "--home-network"]).unwrap();
     let out = catalog(home.path(), &["list", "--json"]).unwrap();
     let json = out.json.unwrap();
     let servers = json["servers"].as_array().unwrap();
     assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0]["name"], "Example");
+    assert_eq!(servers[0]["name"], "Shelf");
     assert_eq!(servers[0]["catalog_host"], "127.0.0.1");
     // No address in any form.
     assert!(!json.to_string().contains("/opds"), "{json}");
 
-    let out = catalog(home.path(), &["browse", "Example", "--json"]).unwrap();
+    let out = catalog(home.path(), &["browse", "Shelf", "--json"]).unwrap();
     let rows = out.json.unwrap();
     let kinds: Vec<_> = rows["rows"]
         .as_array()
@@ -261,34 +469,28 @@ fn add_list_browse_get_and_forget() {
     assert!(kinds.contains(&"level".to_owned()), "{kinds:?}");
     assert!(kinds.contains(&"book".to_owned()), "{kinds:?}");
     let level = kinds.iter().position(|k| k == "level").unwrap() + 1;
-    let out = catalog(home.path(), &["browse", "Example", &level.to_string()]).unwrap();
+    let out = catalog(home.path(), &["browse", "Shelf", &level.to_string()]).unwrap();
     assert!(lines(&out).contains("Walden"), "{}", lines(&out));
 
     let book = kinds.iter().position(|k| k == "book").unwrap() + 1;
-    let out = catalog(home.path(), &["get", "Example", &book.to_string()]).unwrap();
-    let file = std::path::PathBuf::from(out.lines[0].clone());
+    let out = catalog(home.path(), &["get", "Shelf", &book.to_string()]).unwrap();
+    let file = PathBuf::from(out.lines[0].clone());
     let root = textweaver_app::store::library::resolve_path(home.path());
     assert!(file.starts_with(&root), "{}", file.display());
     assert!(!out.lines[0].starts_with(r"\\"), "{}", out.lines[0]);
     assert!(file.is_file());
-    let downloads = log
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|s| s.path.starts_with("/books/"))
-        .count();
-    assert_eq!(downloads, 1);
+    let downloads = |log: &Log| {
+        seen(log)
+            .iter()
+            .filter(|s| s.path.starts_with("/books/"))
+            .count()
+    };
+    assert_eq!(downloads(&log), 1);
 
     // Asked again, the book is already here: no second request.
-    let out = catalog(home.path(), &["get", "Example", &book.to_string()]).unwrap();
-    assert_eq!(std::path::PathBuf::from(out.lines[0].clone()), file);
-    let downloads = log
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|s| s.path.starts_with("/books/"))
-        .count();
-    assert_eq!(downloads, 1);
+    let out = catalog(home.path(), &["get", "Shelf", &book.to_string()]).unwrap();
+    assert_eq!(PathBuf::from(out.lines[0].clone()), file);
+    assert_eq!(downloads(&log), 1);
 
     // A copy into a folder of the reader's own, never over a file.
     let shelf = home.path().join("shelf");
@@ -296,49 +498,89 @@ fn add_list_browse_get_and_forget() {
     let shelf_arg = shelf.display().to_string();
     let first = catalog(
         home.path(),
-        &["get", "Example", &book.to_string(), "--to", &shelf_arg],
+        &["get", "Shelf", &book.to_string(), "--to", &shelf_arg],
     )
     .unwrap();
     let second = catalog(
         home.path(),
-        &["get", "Example", &book.to_string(), "--to", &shelf_arg],
+        &["get", "Shelf", &book.to_string(), "--to", &shelf_arg],
     )
     .unwrap();
     assert_ne!(first.lines[0], second.lines[0]);
     assert_eq!(std::fs::read_dir(&shelf).unwrap().count(), 2);
 
-    // A search row and a missing row are refused in words.
-    let err = catalog(home.path(), &["browse", "Example", "9"]).unwrap_err();
-    assert!(crate::cmd::one_line(&err).contains("No row 9"));
+    // A missing row is refused in words.
+    let err = catalog(home.path(), &["browse", "Shelf", "9"]).unwrap_err();
+    assert!(error_line(&err).contains("No row 9"));
 
-    let out = catalog(home.path(), &["forget", "Example", "--yes"]).unwrap();
-    assert!(lines(&out).starts_with("Done: Example forgotten."));
+    let out = catalog(home.path(), &["forget", "Shelf", "--yes"]).unwrap();
+    assert!(lines(&out).starts_with("Done: Shelf forgotten."));
     let out = catalog(home.path(), &["list"]).unwrap();
     assert!(lines(&out).contains("No saved servers"));
     // No request ever carried a sign-in: none was set.
-    assert!(log.lock().unwrap().iter().all(|s| !s.basic && !s.key));
+    assert!(seen(&log).iter().all(|s| !s.basic && !s.key));
 }
 
 #[test]
-fn check_passes_and_an_unknown_server_fails_in_words() {
+fn check_tests_the_catalog_then_the_sync_sign_in() {
+    let (base, log) = stand_in();
+    let home = home();
+    let address = format!("{base}/opds");
+    catalog(home.path(), &["add", "Checked", &address, "--home-network"]).unwrap();
+    let out = catalog(home.path(), &["check", "Checked"]).unwrap();
+    assert_eq!(lines(&out), "Pass: catalog answers.");
+
+    // A sync-only server: its sign-in check, with the key.
+    add_sync(home.path(), "CheckSync", &format!("{base}/kosync"));
+    log.lock().unwrap().clear();
+    let out = catalog(
+        home.path(),
+        &["check", "CheckSync", "--allow-plain-http-sync"],
+    )
+    .unwrap();
+    assert_eq!(lines(&out), "Pass: sync signed in.");
+    assert!(
+        seen(&log)
+            .iter()
+            .any(|s| s.path == "/kosync/users/auth" && s.key),
+        "{:?}",
+        seen(&log)
+    );
+
+    let err = catalog(home.path(), &["check", "Nowhere"]).unwrap_err();
+    assert!(error_line(&err).contains("No saved server named Nowhere"));
+}
+
+#[test]
+fn check_new_turns_the_quiet_check_on_with_its_answer() {
     let (base, _log) = stand_in();
     let home = home();
     let address = format!("{base}/opds");
-    catalog(home.path(), &["add", "Example", &address, "--home-network"]).unwrap();
-    let out = catalog(home.path(), &["check", "Example"]).unwrap();
-    assert!(
-        lines(&out).starts_with("Pass: Example answers."),
-        "{}",
-        lines(&out)
-    );
-    let err = catalog(home.path(), &["check", "Nowhere"]).unwrap_err();
-    assert!(crate::cmd::one_line(&err).contains("No saved server named Nowhere"));
+    // Without the flag, the switch stays off and nothing is asked.
+    catalog(home.path(), &["add", "Quiet", &address]).unwrap();
+    let out = catalog(home.path(), &["list", "--json"]).unwrap();
+    assert_eq!(out.json.unwrap()["servers"][0]["check_new"], false);
+    catalog(home.path(), &["add", "Checking", &address, "--check-new"]).unwrap();
+    let out = catalog(home.path(), &["list", "--json"]).unwrap();
+    let json = out.json.unwrap();
+    let row = json["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["name"] == "Checking")
+        .cloned()
+        .unwrap();
+    assert_eq!(row["check_new"], true, "{json}");
 }
 
 #[test]
 fn a_password_is_never_an_argument() {
     assert!(
         CatalogCli::try_parse_from(["tw-catalog", "add", "A", "http://x", "--password", "p"])
+            .is_err()
+    );
+    assert!(
+        CatalogCli::try_parse_from(["tw-catalog", "add", "A", "http://x", "--keep-password"])
             .is_err()
     );
     // Forget with no terminal and no --yes stops before asking.
@@ -349,80 +591,135 @@ fn a_password_is_never_an_argument() {
         super::PasswordFrom::Terminal,
     );
     let err = super::forget(&mut d, "Nowhere", false, &super::Common::default()).unwrap_err();
-    assert!(crate::cmd::one_line(&err).contains("No saved server"));
+    assert!(error_line(&err).contains("No saved server"));
 }
 
-fn position_cmd(home: &Path, args: &[&str]) -> anyhow::Result<super::Output> {
-    let mut argv = vec!["tw-position".to_owned()];
-    argv.extend(args.iter().map(|s| (*s).to_owned()));
-    argv.extend(["--home".to_owned(), home.display().to_string()]);
-    let cli = PositionCli::try_parse_from(argv).unwrap();
-    position::execute(cli.command, |d| {
-        d.test_password = Some("correct horse".into());
-        if let Some(id) = d.app.cli_find_server("Sync") {
-            d.app
-                .update_settings(|s| s.catalogs.sync_other_books = id)
-                .unwrap();
-        }
-    })
+#[test]
+fn forget_names_everything_it_removes() {
+    let said = super::forget_lines("Shelf").join("\n");
+    for part in [
+        "Forgetting Shelf removes:",
+        "passwords and keys",
+        "saved place",
+        "found new",
+        "Places waiting",
+        "Downloads waiting",
+        "choice to sync",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
 }
 
 #[test]
 fn position_status_and_push_go_to_the_books_sync_server() {
     let (base, log) = stand_in();
     let home = home();
-    let book = home.path().join("book.md");
-    std::fs::write(&book, "# A book\n\nCall me Ishmael. Some years ago.\n").unwrap();
-    let book_arg = book.display().to_string();
+    let book = a_book(home.path());
 
-    // With no sync server, said in words; no request.
-    let out = position_cmd(home.path(), &["status", &book_arg]).unwrap();
-    assert!(lines(&out).contains("No sync server"), "{}", lines(&out));
-    assert!(log.lock().unwrap().is_empty());
+    // With no sync server: a failure in words; no request.
+    let err = position_cmd(home.path(), "PosSync", &["status", &book]).unwrap_err();
+    assert!(error_line(&err).contains("No sync server"), "{err}");
+    assert!(seen(&log).is_empty());
 
-    let sync = format!("{base}/kosync");
-    let cli = CatalogCli::try_parse_from([
-        "tw-catalog",
-        "add",
-        "Sync",
-        "",
-        "--sync",
-        &sync,
-        "--user",
-        "reader",
-        "--home-network",
-        "--allow-plain-http",
-        "--home",
-        &home.path().display().to_string(),
-    ])
-    .unwrap();
-    execute_with(cli.command, |d| {
-        d.test_password = Some("correct horse".into())
-    })
-    .unwrap();
+    add_sync(home.path(), "PosSync", &format!("{base}/kosync"));
     log.lock().unwrap().clear();
 
     // Status fetches and sends nothing.
     let out = position_cmd(
         home.path(),
-        &["status", &book_arg, "--home-network", "--allow-plain-http"],
-    )
-    .unwrap();
-    assert!(lines(&out).contains("No place on Sync"), "{}", lines(&out));
-    assert!(log.lock().unwrap().iter().all(|s| s.method == "GET"));
-
-    // Push sends the place, with the key and never the password.
-    let out = position_cmd(
-        home.path(),
-        &["push", &book_arg, "--home-network", "--allow-plain-http"],
+        "PosSync",
+        &["status", &book, "--allow-plain-http"],
     )
     .unwrap();
     assert!(
-        lines(&out).contains("Place sent to Sync"),
+        lines(&out).contains("No place on PosSync"),
         "{}",
         lines(&out)
     );
-    let seen = log.lock().unwrap().clone();
-    let put = seen.iter().find(|s| s.method == "PUT").expect("a PUT");
-    assert!(put.key && !put.basic, "{seen:?}");
+    assert!(seen(&log).iter().all(|s| s.method == "GET"));
+
+    // Push fetches first, then sends the place, with the key and never
+    // the password.
+    log.lock().unwrap().clear();
+    let out = position_cmd(
+        home.path(),
+        "PosSync",
+        &["push", &book, "--allow-plain-http"],
+    )
+    .unwrap();
+    assert!(
+        lines(&out).contains("Place sent to PosSync"),
+        "{}",
+        lines(&out)
+    );
+    let log_now = seen(&log);
+    let first = log_now.first().expect("a request");
+    assert_eq!(first.method, "GET", "{log_now:?}");
+    let put = log_now.iter().find(|s| s.method == "PUT").expect("a PUT");
+    assert!(put.key && !put.basic, "{log_now:?}");
+}
+
+#[test]
+fn push_never_goes_over_a_place_further_on_unasked() {
+    let (base, log) = stand_in();
+    let home = home();
+    let book = a_book(home.path());
+    add_sync(home.path(), "Far", &format!("{base}/far/kosync"));
+
+    // Status says where the server's place is, and what pull would do.
+    let out = position_cmd(home.path(), "Far", &["status", &book, "--allow-plain-http"]).unwrap();
+    let said = lines(&out);
+    assert!(said.contains("Far has 90 percent. From Reader."), "{said}");
+    assert!(said.contains("Pull would go there."), "{said}");
+
+    log.lock().unwrap().clear();
+    let err = position_cmd(home.path(), "Far", &["push", &book, "--allow-plain-http"]).unwrap_err();
+    let line = error_line(&err);
+    assert!(line.contains("place further on"), "{line}");
+    assert!(line.contains("--over-further"), "{line}");
+    assert!(
+        seen(&log).iter().all(|s| s.method == "GET"),
+        "{:?}",
+        seen(&log)
+    );
+
+    let out = position_cmd(
+        home.path(),
+        "Far",
+        &["push", &book, "--allow-plain-http", "--over-further"],
+    )
+    .unwrap();
+    assert!(lines(&out).contains("Place sent to Far"), "{}", lines(&out));
+    assert!(seen(&log).iter().any(|s| s.method == "PUT"));
+}
+
+#[test]
+fn position_fails_when_the_direction_does_not_allow_it() {
+    let (base, log) = stand_in();
+    let home = home();
+    let book = a_book(home.path());
+    add_sync(home.path(), "OnlySends", &format!("{base}/kosync"));
+    let mut d = super::Driver::new(
+        Some(home.path().to_owned()),
+        super::Answers::default(),
+        super::PasswordFrom::Terminal,
+    );
+    let id = d.app.cli_find_server("OnlySends").unwrap();
+    d.app
+        .update_settings(|s| {
+            if let Some(server) = s.catalogs.servers.get_mut(&id) {
+                server.sync_direction =
+                    textweaver_app::store::catalog_settings::SyncDirection::SendOnly;
+            }
+        })
+        .unwrap();
+    d.finish();
+    drop(d);
+    log.lock().unwrap().clear();
+    for op in ["status", "pull"] {
+        let err =
+            position_cmd(home.path(), "OnlySends", &[op, &book, "--allow-plain-http"]).unwrap_err();
+        assert!(error_line(&err).contains("only sends"), "{op}: {err}");
+    }
+    assert!(seen(&log).is_empty(), "{:?}", seen(&log));
 }

@@ -2,35 +2,45 @@
 //! Catalogs do them (the catalogs spec, Part K).
 //!
 //! - `tw catalog list` lists the saved servers: name, catalog host, sync
-//!   host. Never an address: a secret one holds a key.
-//! - `tw catalog add NAME ADDRESS [--user NAME] [--sync ADDRESS]` saves a
-//!   server through the app's own form, its test first. The password is
-//!   asked on the terminal without echo, or read with `--password-stdin`.
-//! - `tw catalog forget NAME` forgets a server and its passwords.
+//!   host, as the settings say. Never an address, and the password store
+//!   is not read: an address that holds a key shows no host.
+//! - `tw catalog add NAME [ADDRESS] [--user NAME] [--sync ADDRESS]` saves
+//!   a server through the app's own form, its test first. The password is
+//!   asked on the terminal without echo, or read with `--password-stdin`;
+//!   an address that holds a key is read with `--address-stdin` or
+//!   `--sync-stdin`, never taken as an argument.
+//! - `tw catalog forget NAME` forgets a server and all kept for it.
 //! - `tw catalog browse NAME [PATH]` lists one level, its rows numbered;
 //!   PATH is row numbers from the first page, such as `2/5`.
 //! - `tw catalog search NAME WORDS`, or `--all WORDS`, searches.
 //! - `tw catalog get NAME PATH [--as FORMAT] [--to FOLDER]` downloads one
 //!   book and prints its file.
 //! - `tw catalog new [NAME] [--get]` checks for new books now.
-//! - `tw catalog check NAME` tests the sign-in and the address.
+//! - `tw catalog check NAME` tests the catalog address, then the sync
+//!   sign-in, one line each.
 //!
 //! Each is a thin caller of the app (`textweaver_app::catalog_cli`): the
 //! saved servers' consents, the gate, the downloads' folders and names,
 //! and the quiet check's rules are the app's. A question the app would
 //! ask is answered yes only by the flag for it, and otherwise the command
-//! fails with the question and that flag ([`Consents`]).
+//! stops there, answering nothing, and fails with the question and that
+//! flag ([`Consents`], [`SyncConsents`]).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use serde_json::json;
 use textweaver_app::Command;
-use textweaver_app::catalog_cli::{CliAction, CliDownload, CliRow, CliStart};
+use textweaver_app::catalog_cli::{
+    CliAction, CliDownload, CliNewServer, CliRow, CliStart, CliSyncCheck,
+};
+use textweaver_app::catalog_http::Secret;
 use textweaver_app::keymap::ActionId;
 
-use crate::cmd::catalog_drive::{Answers, Consents, Driver, PasswordFrom};
-use crate::cmd::{Plain, outln};
+use crate::cmd::catalog_drive::{
+    Answers, Consents, Driver, PasswordFrom, SyncConsents, plain_line, read_stdin_line,
+};
+use crate::cmd::{NothingFound, Plain, outln};
 
 /// Arguments for `tw catalog`.
 #[derive(clap::Args, Debug)]
@@ -56,13 +66,16 @@ pub struct Common {
 #[derive(clap::Args, Debug, Clone, Default)]
 pub struct PasswordArg {
     /// Read the password from one line of standard input, for scripts.
-    /// Without it, the password is asked on the terminal, not shown.
+    /// Without it, the password is asked on the terminal, not shown. With
+    /// other --…-stdin options, standard input holds one value a line, in
+    /// this order: the catalog address, the sync address, the password.
     #[arg(long)]
     pub password_stdin: bool,
 }
 
 impl PasswordArg {
-    fn from(&self) -> PasswordFrom {
+    /// Where the password comes from.
+    pub(crate) fn from(&self) -> PasswordFrom {
         if self.password_stdin {
             PasswordFrom::Stdin
         } else {
@@ -80,41 +93,52 @@ pub enum CatalogCommand {
         #[command(flatten)]
         common: Common,
     },
-    /// Save a server: its catalog address tested, then saved.
+    /// Save a server: its addresses tested, then saved.
     Add {
         /// The server's name.
         name: String,
-        /// The catalog's address. Give an empty address for a sync server
-        /// with no catalog.
-        address: String,
+        /// The catalog's address; none for a sync server with no catalog.
+        /// An address that holds a key is refused here: give it with
+        /// --address-stdin.
+        address: Option<String>,
+        /// Read the catalog's address from one line of standard input,
+        /// first of the --…-stdin values: for an address that holds a key.
+        #[arg(long, conflicts_with = "address")]
+        address_stdin: bool,
         /// The user name to sign in with.
         #[arg(long, value_name = "NAME")]
         user: Option<String>,
-        /// The position sync address (KOSync).
+        /// The position sync address (KOSync). One that holds a key is
+        /// refused here: give it with --sync-stdin.
         #[arg(long, value_name = "ADDRESS")]
         sync: Option<String>,
+        /// Read the sync address from one line of standard input, after
+        /// the catalog address and before the password.
+        #[arg(long, conflicts_with = "sync")]
+        sync_stdin: bool,
         /// Yes to sending the catalog's password to a sync address on
-        /// another host. Recorded for this server.
+        /// another host. Recorded for that sync address.
         #[arg(long)]
         same_sign_in: bool,
-        /// Yes to keeping the saved password when the address changed.
-        #[arg(long)]
-        keep_password: bool,
-        /// Yes to checking this catalog quietly for new books. Recorded
-        /// for this server.
+        /// Turn on the quiet check for new books, and yes to its question:
+        /// textweaver may contact this catalog by itself. Recorded for
+        /// this server.
         #[arg(long)]
         check_new: bool,
         /// The password's source.
         #[command(flatten)]
         password: PasswordArg,
-        /// Answers to the app's questions.
+        /// Answers to the catalog address's questions.
         #[command(flatten)]
         consents: Consents,
+        /// Answers to the sync address's questions.
+        #[command(flatten)]
+        sync_consents: SyncConsents,
         /// JSON and the home folder.
         #[command(flatten)]
         common: Common,
     },
-    /// Forget a saved server and the passwords kept for it.
+    /// Forget a saved server and everything kept for it.
     Forget {
         /// The server's name.
         name: String,
@@ -211,27 +235,57 @@ pub enum CatalogCommand {
         #[command(flatten)]
         common: Common,
     },
-    /// Test a server's address and sign-in.
+    /// Test a server: its catalog address, then its sync sign-in.
     Check {
         /// The server's name.
         name: String,
         /// The password's source.
         #[command(flatten)]
         password: PasswordArg,
-        /// Answers to the app's questions.
+        /// Answers to the catalog address's questions.
         #[command(flatten)]
         consents: Consents,
+        /// Answers to the sync address's questions.
+        #[command(flatten)]
+        sync_consents: SyncConsents,
         /// JSON and the home folder.
         #[command(flatten)]
         common: Common,
     },
 }
 
+impl CatalogCommand {
+    /// The options every command takes.
+    fn common(&self) -> &Common {
+        match self {
+            CatalogCommand::List { common }
+            | CatalogCommand::Add { common, .. }
+            | CatalogCommand::Forget { common, .. }
+            | CatalogCommand::Browse { common, .. }
+            | CatalogCommand::Search { common, .. }
+            | CatalogCommand::Get { common, .. }
+            | CatalogCommand::New { common, .. }
+            | CatalogCommand::Check { common, .. } => common,
+        }
+    }
+}
+
 /// Runs `tw catalog`.
 pub fn run(args: Args) -> Result<()> {
-    let out = execute(args.command)?;
+    let json = args.command.common().json;
+    let out = execute(args.command).inspect_err(|e| failed_json(json, e))?;
     print(&out);
     Ok(())
+}
+
+/// With `--json`, a failure is JSON on standard output too, with its
+/// plain line still on standard error. A list already printed whole
+/// ([`NothingFound`]) is not printed again.
+pub(crate) fn failed_json(json: bool, err: &anyhow::Error) {
+    if json && err.downcast_ref::<NothingFound>().is_none() {
+        let v = json!({ "ok": false, "error": plain_line(err) });
+        outln!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+    }
 }
 
 /// What a command printed: plain lines, or JSON.
@@ -277,30 +331,58 @@ pub(crate) fn execute_with(
         C::Add {
             name,
             address,
+            address_stdin,
             user,
             sync,
+            sync_stdin,
             same_sign_in,
-            keep_password,
             check_new,
             password,
             consents,
+            sync_consents,
             common,
         } => {
             let answers = Answers {
                 consents,
+                sync: sync_consents,
                 same_sign_in,
-                keep_password,
                 check_new,
                 ..Answers::default()
             };
-            let mut d = driver(&common, answers, &password)?;
+            let mut d = Driver::new(common.home.clone(), answers, password.from());
+            // An address that holds a key is a secret: refused as an
+            // argument, before standard input is read or any request.
+            for (given, sync, flag) in [
+                (address.as_deref(), false, "--address-stdin"),
+                (sync.as_deref(), true, "--sync-stdin"),
+            ] {
+                if given.is_some_and(|a| d.app.cli_address_holds_key(a, sync)) {
+                    return Err(Plain(format!(
+                        "Not saved: this address holds a key or a password. Give it with {flag}."
+                    ))
+                    .into());
+                }
+            }
+            // Standard input: one value a line, in this order.
+            let address = match address_stdin {
+                true => Secret::new(read_stdin_line()?),
+                false => Secret::new(address.unwrap_or_default()),
+            };
+            let sync = match sync_stdin {
+                true => Secret::new(read_stdin_line()?),
+                false => Secret::new(sync.unwrap_or_default()),
+            };
+            if password.password_stdin {
+                d.give_password(Secret::new(read_stdin_line()?));
+            }
             prepare(&mut d);
             let r = add(
                 &mut d,
                 &name,
                 &address,
                 user.as_deref(),
-                sync.as_deref(),
+                &sync,
+                check_new,
                 &common,
             );
             d.finish();
@@ -406,10 +488,12 @@ pub(crate) fn execute_with(
             name,
             password,
             consents,
+            sync_consents,
             common,
         } => {
             let answers = Answers {
                 consents,
+                sync: sync_consents,
                 ..Answers::default()
             };
             let mut d = driver(&common, answers, &password)?;
@@ -426,8 +510,7 @@ pub(crate) fn execute_with(
 fn driver(common: &Common, answers: Answers, password: &PasswordArg) -> Result<Driver> {
     let mut d = Driver::new(common.home.clone(), answers, password.from());
     if password.password_stdin {
-        let p = crate::cmd::catalog_drive::read_password(PasswordFrom::Stdin)?;
-        d.give_password(p);
+        d.give_password(Secret::new(read_stdin_line()?));
     }
     Ok(d)
 }
@@ -452,8 +535,11 @@ fn list(d: &Driver, json: bool) -> Output {
                     "id": s.id,
                     "name": s.name,
                     "catalog_host": s.catalog_host,
+                    "catalog_key": s.catalog_key,
                     "sync_host": s.sync_host,
+                    "sync_key": s.sync_key,
                     "signs_in": s.signs_in,
+                    "remembers_password": s.remembers,
                     "check_new": s.check_new,
                 })
             })
@@ -468,15 +554,31 @@ fn list(d: &Driver, json: bool) -> Output {
         lines.push("No saved servers. Add one with tw catalog add.".into());
     }
     for s in &servers {
+        // The name first; a secret address's host is not read.
+        let address = |host: &Option<String>, key: bool, what: &str| match host {
+            Some(h) => Some(format!("{what} {h}")),
+            None if key => Some(format!("{what} address with a key")),
+            None => None,
+        };
+        let parts: Vec<String> = [
+            address(&s.catalog_host, s.catalog_key, "catalog"),
+            address(&s.sync_host, s.sync_key, "sync"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         let mut line = s.name.clone();
-        if let Some(h) = &s.catalog_host {
-            line.push_str(&format!(": catalog {h}"));
+        if !parts.is_empty() {
+            line.push_str(&format!(": {}", parts.join(", ")));
         }
-        if let Some(h) = &s.sync_host {
-            line.push_str(&format!(
-                "{}sync {h}",
-                if s.catalog_host.is_some() { ", " } else { ": " }
-            ));
+        line.push('.');
+        if s.signs_in {
+            // What the settings say, never whether a password is kept.
+            line.push_str(if s.remembers {
+                " Set to remember the password."
+            } else {
+                " Set to ask for the password each time."
+            });
         }
         lines.push(line);
     }
@@ -486,9 +588,10 @@ fn list(d: &Driver, json: bool) -> Output {
 fn add(
     d: &mut Driver,
     name: &str,
-    address: &str,
+    address: &Secret,
     user: Option<&str>,
-    sync: Option<&str>,
+    sync: &Secret,
+    check_new: bool,
     common: &Common,
 ) -> Result<Output> {
     let name = name.trim();
@@ -502,15 +605,17 @@ fn add(
     let password = if user.is_some_and(|u| !u.trim().is_empty()) {
         d.password_for_form()?
     } else {
-        String::new()
+        Secret::default()
     };
-    let effects = d.app.cli_add_server(
+    let effects = d.app.cli_add_server(CliNewServer {
         name,
-        address,
-        user.unwrap_or_default(),
-        &password,
-        sync.unwrap_or_default(),
-    );
+        catalog: address.expose(),
+        user: user.unwrap_or_default(),
+        password: &password,
+        sync: sync.expose(),
+        check_new,
+    });
+    drop(password);
     d.take(effects)?;
     d.settle()?;
     let Some(id) = d.app.cli_find_server(name) else {
@@ -530,11 +635,17 @@ fn forget(d: &mut Driver, name: &str, yes: bool, common: &Common) -> Result<Outp
     let shown = d.app.cli_servers().into_iter().find(|s| s.id == id);
     let shown = shown.map_or_else(|| name.to_owned(), |s| s.name);
     if !yes {
+        let terminal = crate::cmd::stdin_is_terminal();
+        if terminal {
+            for line in forget_lines(&shown) {
+                eprintln!("{line}");
+            }
+        }
         let mut input = std::io::stdin().lock();
         let ok = crate::cmd::confirm(
-            &format!("Forget {shown} and the passwords kept for it? y or n"),
+            &format!("Forget {shown}? y or n"),
             &mut input,
-            crate::cmd::stdin_is_terminal(),
+            terminal,
             "--yes",
         )?;
         if !ok {
@@ -550,6 +661,20 @@ fn forget(d: &mut Driver, name: &str, yes: bool, common: &Common) -> Result<Outp
     }
     let said = d.take_said();
     Ok(done(common, &id, &shown, "forgotten", said))
+}
+
+/// What forgetting server `name` removes from this computer, meaning
+/// first, one short line each (R9).
+fn forget_lines(name: &str) -> Vec<String> {
+    vec![
+        format!("Forgetting {name} removes:"),
+        "Its passwords and keys.".into(),
+        "Its saved place in its catalog.".into(),
+        "The books it found new.".into(),
+        "Places waiting to be sent to it.".into(),
+        "Downloads waiting from it.".into(),
+        "Books' choice to sync with it.".into(),
+    ]
 }
 
 /// A file's path as the reader knows it: without the `\\?\` that
@@ -814,6 +939,8 @@ fn new_books(d: &mut Driver, name: Option<&str>, get: bool, common: &Common) -> 
                         .and_then(|start| finish_get(d, start, before));
                     match file {
                         Ok(f) => files.push(shown_path(f).display().to_string()),
+                        // A refused question stops the whole run.
+                        Err(e) if d.halted() => return Err(e),
                         Err(e) => refused.push(format!("{}: {}", book.title, e)),
                     }
                 }
@@ -870,23 +997,99 @@ fn new_books(d: &mut Driver, name: Option<&str>, get: bool, common: &Common) -> 
     Ok(out)
 }
 
+/// One address's result in `tw catalog check`.
+struct Checked {
+    ok: bool,
+    line: String,
+}
+
+impl Checked {
+    fn json(&self) -> serde_json::Value {
+        json!({ "ok": self.ok, "said": self.line })
+    }
+}
+
+/// `tw catalog check`: the catalog address answers (its first page, with
+/// its sign-in when it asks), then the sync address signs in (the app's
+/// own sign-in check), one line each. A server with only one address is
+/// checked on that one.
 fn check(d: &mut Driver, name: &str, common: &Common) -> Result<Output> {
     let id = server(d, name)?;
-    open(d, &id)?;
-    let (title, items) = d.list.clone().unwrap_or_default();
-    if common.json {
-        return Ok(Output {
-            json: Some(json!({ "server": id, "ok": true, "title": title, "rows": items.len() })),
-            lines: Vec::new(),
+    let saved = d.app.cli_servers().into_iter().find(|s| s.id == id);
+    let has_catalog = saved
+        .as_ref()
+        .is_some_and(|s| s.catalog_host.is_some() || s.catalog_key);
+    let has_sync = saved
+        .as_ref()
+        .is_some_and(|s| s.sync_host.is_some() || s.sync_key);
+    let mut catalog = None;
+    if has_catalog {
+        catalog = Some(match open(d, &id) {
+            Ok(()) => Checked {
+                ok: true,
+                line: "Pass: catalog answers.".into(),
+            },
+            // A refused question stops the whole run.
+            Err(e) if d.halted() => return Err(e),
+            Err(e) => Checked {
+                ok: false,
+                line: format!("Fail: catalog: {}", plain_line(&e)),
+            },
         });
     }
-    Ok(Output {
-        json: None,
-        lines: vec![format!(
-            "Pass: {name} answers. {title}, {} rows.",
-            items.len()
-        )],
-    })
+    let mut sync = None;
+    if has_sync {
+        d.errors.clear();
+        let effects = d.app.cli_check_sync(&id);
+        d.take(effects)?;
+        d.settle()?;
+        sync = Some(match d.app.cli_sync_checked() {
+            Some(CliSyncCheck::SignedIn) => Checked {
+                ok: true,
+                line: "Pass: sync signed in.".into(),
+            },
+            Some(CliSyncCheck::Failed(why)) => Checked {
+                ok: false,
+                line: format!("Fail: sync: {why}"),
+            },
+            None => Checked {
+                ok: false,
+                line: format!(
+                    "Fail: sync: {}",
+                    d.errors
+                        .last()
+                        .cloned()
+                        .unwrap_or_else(|| "not checked.".into())
+                ),
+            },
+        });
+    }
+    let passed = [&catalog, &sync].into_iter().flatten().all(|c| c.ok);
+    let out = if common.json {
+        Output {
+            json: Some(json!({
+                "server": id,
+                "ok": passed,
+                "catalog": catalog.as_ref().map(Checked::json),
+                "sync": sync.as_ref().map(Checked::json),
+            })),
+            lines: Vec::new(),
+        }
+    } else {
+        Output {
+            json: None,
+            lines: [catalog, sync]
+                .into_iter()
+                .flatten()
+                .map(|c| c.line)
+                .collect(),
+        }
+    };
+    if !passed {
+        print(&out);
+        return Err(NothingFound.into());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

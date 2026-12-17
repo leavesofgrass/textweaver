@@ -2,13 +2,17 @@
 //! its sync server (KOSync), as "Sync my place now" does it in the app
 //! (the catalogs spec, Part K).
 //!
-//! - `status` says where the server's place is: nothing moves, nothing is
-//!   sent.
+//! - `status` says where the server's place is, then what pull would do:
+//!   nothing moves, nothing is sent.
 //! - `pull` goes to the server's place, unless the place here is newer,
 //!   and saves it as the book's place; nothing is sent.
-//! - `push` sends the place here; nothing is fetched.
+//! - `push` fetches first, as the apps do, then sends the place here. When
+//!   the server holds another device's place further on, it sends nothing
+//!   and fails, naming `--over-further`.
 //!
-//! The book's server, direction, sign-in and every consent are the app's
+//! Sync off for the book, no sync server, or a direction that does not
+//! allow the command fails: nothing was done. The book's server,
+//! direction, sign-in and every consent are the app's
 //! (`textweaver_app::catalog_cli`). Opening the book here makes no
 //! request of its own.
 
@@ -17,10 +21,29 @@ use std::path::PathBuf;
 use anyhow::Result;
 use serde_json::json;
 use textweaver_app::catalog_cli::PositionOp;
+use textweaver_app::catalog_http::Secret;
 
-use crate::cmd::catalog::{Common, Output, PasswordArg};
-use crate::cmd::catalog_drive::{Answers, Consents, Driver, PasswordFrom};
+use crate::cmd::catalog::{Common, Output, PasswordArg, failed_json};
+use crate::cmd::catalog_drive::{Answers, Driver, SyncConsents, read_stdin_line};
 use crate::cmd::{Plain, outln};
+
+/// The yes the reader gave for the book's sync address, the only address
+/// `tw position` uses.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct PositionConsents {
+    /// Yes to sending the sync key over plain http, with no encryption.
+    /// Recorded for the sync address.
+    #[arg(long)]
+    pub allow_plain_http: bool,
+    /// Yes to "Is this server on your own network?" for the sync address.
+    /// Recorded for that address.
+    #[arg(long)]
+    pub home_network: bool,
+    /// For push: send the place here even over another device's place
+    /// further on. This run only.
+    #[arg(long)]
+    pub over_further: bool,
+}
 
 /// Arguments for `tw position`.
 #[derive(clap::Args, Debug)]
@@ -40,7 +63,7 @@ pub struct Book {
     pub password: PasswordArg,
     /// Answers to the app's questions.
     #[command(flatten)]
-    pub consents: Consents,
+    pub consents: PositionConsents,
     /// JSON and the home folder.
     #[command(flatten)]
     pub common: Common,
@@ -59,7 +82,12 @@ pub enum PositionCommand {
 
 /// Runs `tw position`.
 pub fn run(args: Args) -> Result<()> {
-    let out = execute(args.command, |_| {})?;
+    let json = match &args.command {
+        PositionCommand::Status(b) | PositionCommand::Pull(b) | PositionCommand::Push(b) => {
+            b.common.json
+        }
+    };
+    let out = execute(args.command, |_| {}).inspect_err(|e| failed_json(json, e))?;
     match &out.json {
         Some(v) => outln!("{}", serde_json::to_string_pretty(v).unwrap_or_default()),
         None => {
@@ -81,19 +109,18 @@ pub(crate) fn execute(
         PositionCommand::Pull(b) => (PositionOp::Pull, b),
         PositionCommand::Push(b) => (PositionOp::Push, b),
     };
+    // Sync is the only address here: its questions take the plain flags.
     let answers = Answers {
-        consents: book.consents.clone(),
+        sync: SyncConsents {
+            allow_plain_http_sync: book.consents.allow_plain_http,
+            home_network_sync: book.consents.home_network,
+        },
+        sync_flags: ("--allow-plain-http", "--home-network"),
         ..Answers::default()
     };
-    let from = if book.password.password_stdin {
-        PasswordFrom::Stdin
-    } else {
-        PasswordFrom::Terminal
-    };
-    let mut d = Driver::new(book.common.home.clone(), answers, from);
+    let mut d = Driver::new(book.common.home.clone(), answers, book.password.from());
     if book.password.password_stdin {
-        let p = crate::cmd::catalog_drive::read_password(PasswordFrom::Stdin)?;
-        d.give_password(p);
+        d.give_password(Secret::new(read_stdin_line()?));
     }
     prepare(&mut d);
     let r = position(&mut d, op, &book);
@@ -110,9 +137,17 @@ fn position(d: &mut Driver, op: PositionOp, book: &Book) -> Result<Output> {
     d.errors.clear();
     d.take_said();
     let facts = d.app.cli_position_facts();
-    let effects = d.app.cli_position(op);
+    let effects = d.app.cli_position(op, book.consents.over_further);
     d.take(effects)?;
     d.settle()?;
+    if d.app.cli_position_held_further() {
+        let why = d.errors.last().cloned().unwrap_or_default();
+        return Err(Plain(format!(
+            "{} Add --over-further to send the place here anyway.",
+            why.trim()
+        ))
+        .into());
+    }
     d.fail_on_error()?;
     if op == PositionOp::Pull {
         d.app

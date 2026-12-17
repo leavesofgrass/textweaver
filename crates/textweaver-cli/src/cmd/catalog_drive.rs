@@ -6,8 +6,10 @@
 //! own (`textweaver_app::catalog_cli`): its saved servers, consents,
 //! gates, downloads and position sync. Where the app would ask "y or n",
 //! [`Driver::settle`] answers yes only when the flag for exactly that
-//! question was given, and otherwise answers no and fails with the
-//! question and the flag that answers it.
+//! question was given. Otherwise it answers nothing at all, not even no:
+//! the run stops there ([`App::cli_halt`]), every request under way is
+//! stopped, no prompt is answered and no password is sent, and the
+//! command fails with the question and the flag that answers it.
 
 use std::io::{BufRead as _, IsTerminal as _, Write as _};
 use std::path::PathBuf;
@@ -17,22 +19,28 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use textweaver_app::a11y::{Announcer, Priority};
 use textweaver_app::catalog_cli::CliQuestion;
+use textweaver_app::catalog_http::Secret;
 use textweaver_app::{App, Command, Confirm, Effect, PromptPurpose};
 
 use crate::cmd::Plain;
 
-/// How long one step may wait for the servers: then it stops in words.
+/// How long the servers may go without any progress (an answer, a
+/// download's bytes): then the run stops in words.
 const STEP_LIMIT: Duration = Duration::from_secs(180);
 
-/// The yes the reader gave on the command line, one flag a question.
+/// How long a stopped download is given to end, so its partial file goes.
+const ENDING_LIMIT: Duration = Duration::from_secs(10);
+
+/// The yes the reader gave on the command line for a catalog address,
+/// one flag a question.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub struct Consents {
-    /// Yes to signing in to, or sending a key to, this server over plain
-    /// http, with no encryption. Recorded for this server's address.
+    /// Yes to signing in to, or sending a key to, the catalog address over
+    /// plain http, with no encryption. Recorded for that address.
     #[arg(long)]
     pub allow_plain_http: bool,
-    /// Yes to "Is this server on your own network?" for this server's
-    /// address. Recorded for this server's address.
+    /// Yes to "Is this server on your own network?" for the catalog
+    /// address. Recorded for that address.
     #[arg(long)]
     pub home_network: bool,
     /// Yes to following a link of this catalog into your own network, for
@@ -45,14 +53,33 @@ pub struct Consents {
     pub allow_plain_link: bool,
 }
 
+/// The yes the reader gave for a server's sync address, asked about
+/// apart from its catalog address.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct SyncConsents {
+    /// Yes to sending the sync key over plain http, with no encryption,
+    /// to the sync address. Recorded for that address.
+    #[arg(long)]
+    pub allow_plain_http_sync: bool,
+    /// Yes to "Is this server on your own network?" for the sync address.
+    /// Recorded for that address.
+    #[arg(long)]
+    pub home_network_sync: bool,
+}
+
 /// Every flag that can answer a question, gathered.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct Answers {
+    /// The catalog address's questions.
     pub consents: Consents,
+    /// The sync address's questions.
+    pub sync: SyncConsents,
+    /// The flags that answer the sync address's questions: `tw catalog`
+    /// names them apart; `tw position`, where sync is the only address,
+    /// uses the plain names.
+    pub sync_flags: (&'static str, &'static str),
     /// `--same-sign-in` (tw catalog add).
     pub same_sign_in: bool,
-    /// `--keep-password` (tw catalog add).
-    pub keep_password: bool,
     /// `--check-new` (tw catalog add).
     pub check_new: bool,
     /// `--allow-large` (tw catalog get and new).
@@ -63,10 +90,27 @@ pub(crate) struct Answers {
     pub forget: bool,
 }
 
+impl Default for Answers {
+    fn default() -> Self {
+        Self {
+            consents: Consents::default(),
+            sync: SyncConsents::default(),
+            sync_flags: ("--allow-plain-http-sync", "--home-network-sync"),
+            same_sign_in: false,
+            check_new: false,
+            large: false,
+            unreadable: false,
+            forget: false,
+        }
+    }
+}
+
 impl Answers {
-    /// Yes, no, or a refusal naming the flag that would answer yes.
+    /// Yes, or a refusal naming the flag that would answer yes; `None`
+    /// when no flag can: the question is answered in the app.
     fn answer(&self, q: CliQuestion) -> Answer {
         let c = &self.consents;
+        let s = &self.sync;
         let given = |on: bool, flag: &'static str| {
             if on {
                 Answer::Yes
@@ -75,19 +119,25 @@ impl Answers {
             }
         };
         match q {
-            CliQuestion::PlainHttp => given(c.allow_plain_http, "--allow-plain-http"),
-            CliQuestion::Home => given(c.home_network, "--home-network"),
+            CliQuestion::PlainHttp { sync: false } => {
+                given(c.allow_plain_http, "--allow-plain-http")
+            }
+            CliQuestion::PlainHttp { sync: true } => {
+                given(s.allow_plain_http_sync, self.sync_flags.0)
+            }
+            CliQuestion::Home { sync: false } => given(c.home_network, "--home-network"),
+            CliQuestion::Home { sync: true } => given(s.home_network_sync, self.sync_flags.1),
             CliQuestion::PrivateLink => given(c.allow_home_link, "--allow-home-link"),
             CliQuestion::PlainLink => given(c.allow_plain_link, "--allow-plain-link"),
             CliQuestion::SameSignIn => given(self.same_sign_in, "--same-sign-in"),
-            CliQuestion::KeepPassword => given(self.keep_password, "--keep-password"),
+            CliQuestion::CheckNew => given(self.check_new, "--check-new"),
             CliQuestion::Large => given(self.large, "--allow-large"),
             CliQuestion::UnreadableFormat => given(self.unreadable, "--save-unreadable"),
             CliQuestion::Forget => given(self.forget, "--yes"),
-            // The quiet check is the reader's own choice: no is an answer.
-            CliQuestion::CheckNew if self.check_new => Answer::Yes,
-            CliQuestion::CheckNew => Answer::No,
-            CliQuestion::TryHttp
+            // A saved password sent to a moved address is a yes given in
+            // the app, where the new host is read out.
+            CliQuestion::KeepPassword
+            | CliQuestion::TryHttp
             | CliQuestion::SaveUntested
             | CliQuestion::GoToPlace
             | CliQuestion::Other => Answer::Refuse(None),
@@ -97,7 +147,6 @@ impl Answers {
 
 enum Answer {
     Yes,
-    No,
     Refuse(Option<&'static str>),
 }
 
@@ -116,7 +165,8 @@ impl Announcer for Said {
 /// Where the password comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PasswordFrom {
-    /// `--password-stdin`: one line of standard input.
+    /// `--password-stdin`: one line of standard input, read before any
+    /// request; never read again.
     Stdin,
     /// Asked on the terminal without echo, when the server asks.
     Terminal,
@@ -130,17 +180,16 @@ pub(crate) struct Driver {
     /// Where the password comes from.
     password_from: PasswordFrom,
     /// The password, once read: used for one prompt only.
-    password: Option<String>,
+    password: Option<Secret>,
     /// How many times the server asked for a password in this run.
     password_asks: u8,
     /// What a search prompt is answered with.
     pub search_words: Option<String>,
     /// The list shown last: its title and rows.
     pub list: Option<(String, Vec<String>)>,
-    /// The first question answered no, and the flag that answers yes.
-    refused: Option<(String, Option<&'static str>)>,
-    /// A prompt the command line cannot answer.
-    stuck: Option<String>,
+    /// Why the run stopped: a question refused, or a prompt the command
+    /// line cannot answer. From then on nothing is answered or sent.
+    halted: Option<String>,
     /// Errors said, in order.
     pub errors: Vec<String>,
     /// For the tests: what a password prompt is answered with.
@@ -173,8 +222,7 @@ impl Driver {
             password_asks: 0,
             search_words: None,
             list: None,
-            refused: None,
-            stuck: None,
+            halted: None,
             errors: Vec::new(),
             #[cfg(test)]
             test_password: None,
@@ -190,6 +238,11 @@ impl Driver {
             .unwrap_or_default()
     }
 
+    /// How many announcements are waiting: a change is progress.
+    fn said_count(&self) -> usize {
+        self.said.0.lock().map(|s| s.len()).unwrap_or_default()
+    }
+
     /// The last thing said assertively: a question or an error.
     fn last_assertive(&self) -> Option<String> {
         self.said.0.lock().ok().and_then(|s| {
@@ -200,20 +253,51 @@ impl Driver {
         })
     }
 
+    /// True once the run has stopped at a question or a prompt.
+    pub(crate) fn halted(&self) -> bool {
+        self.halted.is_some()
+    }
+
+    /// The error that stopped the run.
+    fn halted_error(&self) -> Option<anyhow::Error> {
+        self.halted.clone().map(|line| Plain(line).into())
+    }
+
+    /// Stops the run with `why`: nothing answered, every request stopped,
+    /// a stopped download given a moment to end so its partial file goes.
+    fn halt(&mut self, why: String) -> anyhow::Error {
+        if self.halted.is_none() {
+            self.halted = Some(why);
+            self.app.cli_halt();
+            let end = Instant::now() + ENDING_LIMIT;
+            while self.app.cli_halting() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(15));
+                let effects = self.app.cli_tick();
+                // Taken in only for its errors: a prompt is answered by
+                // nothing now.
+                let _ = self.take(effects);
+            }
+        }
+        self.halted_error()
+            .unwrap_or_else(|| Plain("Stopped.".into()).into())
+    }
+
     /// Takes in the effects of one step.
     pub(crate) fn take(&mut self, effects: Vec<Effect>) -> Result<()> {
         for effect in effects {
             match effect {
                 Effect::ShowList { title, items } => self.list = Some((title, items)),
-                Effect::Prompt { purpose, .. } => {
-                    let effects = self.prompt(purpose)?;
+                Effect::Prompt { label, purpose } => {
+                    let effects = self.prompt(&label, purpose)?;
                     self.take(effects)?;
                 }
                 _ => {}
             }
         }
         if self.app.status_is_error() {
-            let text = self.app.status_text().to_owned();
+            // The command line says "Error:" itself.
+            let text = self.app.status_text();
+            let text = text.strip_prefix("Error: ").unwrap_or(text).to_owned();
             if self.errors.last() != Some(&text) {
                 self.errors.push(text);
             }
@@ -221,35 +305,44 @@ impl Driver {
         Ok(())
     }
 
-    /// Dispatches `cmd` and takes in what it did.
+    /// Dispatches `cmd` and takes in what it did; nothing once the run
+    /// has stopped.
     pub(crate) fn dispatch(&mut self, cmd: Command) -> Result<()> {
+        if let Some(e) = self.halted_error() {
+            return Err(e);
+        }
         let effects = self.app.dispatch(cmd);
         self.take(effects)
     }
 
     /// Answers a prompt the app opened: the password, or the search's
-    /// words; any other prompt is closed and the run stops in words.
-    fn prompt(&mut self, purpose: PromptPurpose) -> Result<Vec<Effect>> {
+    /// words. Any other prompt, a second password prompt, or any prompt
+    /// after the run stopped, is answered by nothing: the run stops.
+    fn prompt(&mut self, label: &str, purpose: PromptPurpose) -> Result<Vec<Effect>> {
+        if let Some(e) = self.halted_error() {
+            return Err(e);
+        }
         match purpose {
             PromptPurpose::CatalogPassword => {
                 self.password_asks += 1;
                 if self.password_asks > 1 {
-                    self.stuck = Some(
-                        "The server asked for the password again: it was refused. Nothing more was sent."
+                    return Err(self.halt(
+                        "Not done: the server asked for the password again. It was refused, and nothing more was sent."
                             .into(),
-                    );
-                    return Ok(self.app.dispatch(Command::Cancel));
+                    ));
                 }
-                let password = self.password()?;
-                Ok(self.app.dispatch(Command::Answer(password)))
+                let password = match self.password(label) {
+                    Ok(p) => p,
+                    Err(e) => return Err(self.halt(plain_line(&e))),
+                };
+                Ok(self
+                    .app
+                    .dispatch(Command::Answer(password.expose().to_owned())))
             }
             PromptPurpose::CatalogSearch | PromptPurpose::CatalogSearchAll => {
                 match self.search_words.take() {
                     Some(words) => Ok(self.app.dispatch(Command::Answer(words))),
-                    None => {
-                        self.stuck = Some("No words to search for.".into());
-                        Ok(self.app.dispatch(Command::Cancel))
-                    }
+                    None => Err(self.halt("No words to search for.".into())),
                 }
             }
             _ => {
@@ -259,89 +352,97 @@ impl Driver {
                     .last_assertive()
                     .or_else(|| self.errors.last().cloned())
                     .unwrap_or_else(|| "The server's details were not accepted.".into());
-                self.stuck = Some(why);
-                Ok(self.app.dispatch(Command::Cancel))
+                Err(self.halt(why))
             }
         }
     }
 
-    /// The password: read once, from standard input or the terminal.
-    fn password(&mut self) -> Result<String> {
+    /// The password: the one given before the run, else asked on the
+    /// terminal with the app's own words for it (`label`).
+    fn password(&mut self, label: &str) -> Result<Secret> {
         #[cfg(test)]
         if let Some(p) = self.test_password.clone() {
-            return Ok(p);
+            return Ok(Secret::new(p));
         }
         if let Some(p) = self.password.take() {
             return Ok(p);
         }
-        read_password(self.password_from)
+        if self.password_from == PasswordFrom::Stdin {
+            return Err(Plain(
+                "No password left: the one from standard input was used already.".into(),
+            )
+            .into());
+        }
+        read_password(PasswordFrom::Terminal, label)
     }
 
     /// The password for the server form (`tw catalog add`), read now: the
     /// form takes it with the user name.
-    pub(crate) fn password_for_form(&mut self) -> Result<String> {
-        self.password()
+    pub(crate) fn password_for_form(&mut self) -> Result<Secret> {
+        self.password("")
     }
 
     /// Sets the password given before the run (`--password-stdin`).
-    pub(crate) fn give_password(&mut self, password: String) {
+    pub(crate) fn give_password(&mut self, password: Secret) {
         self.password = Some(password);
     }
 
     /// Runs the app until nothing is under way and no question is open:
-    /// each question answered by its flag, each prompt by what was given.
+    /// each question answered yes by its flag, or the run stopped there,
+    /// unanswered; each prompt answered by what was given.
     pub(crate) fn settle(&mut self) -> Result<()> {
-        let end = Instant::now() + STEP_LIMIT;
+        let mut last_progress = Instant::now();
+        let mut mark = (self.app.cli_progress(), self.said_count());
         loop {
-            if self.stuck.is_some() {
-                break;
+            if let Some(e) = self.halted_error() {
+                return Err(e);
             }
             if let Some(q) = self.app.cli_question() {
-                let text = self.last_assertive().unwrap_or_default();
-                let answer = self.answers.answer(q);
-                let confirm = match answer {
-                    Answer::Yes => Confirm::Yes,
-                    Answer::No | Answer::Refuse(_) => Confirm::No,
-                };
-                if let Answer::Refuse(flag) = answer
-                    && self.refused.is_none()
-                {
-                    self.refused = Some((text, flag));
+                match self.answers.answer(q) {
+                    Answer::Yes => {
+                        self.dispatch(Command::Confirm(Confirm::Yes))?;
+                        if self.app.cli_question() == Some(q) {
+                            // Still open: the app did not take the yes.
+                            let text = self.last_assertive().unwrap_or_default();
+                            return Err(self.halt(format!(
+                                "Not done: the app did not take the yes to \"{}\".",
+                                question_text(&text)
+                            )));
+                        }
+                    }
+                    Answer::Refuse(flag) => {
+                        let text = self.last_assertive().unwrap_or_default();
+                        return Err(self.halt(refusal(&text, flag)));
+                    }
                 }
-                self.dispatch(Command::Confirm(confirm))?;
-                if self.app.cli_question() == Some(q) {
-                    // Still open: an answer it did not take ends the run.
-                    self.dispatch(Command::Cancel)?;
-                }
+                last_progress = Instant::now();
                 continue;
             }
             if !self.app.cli_busy() {
                 break;
             }
-            if Instant::now() > end {
-                return Err(Plain(
-                    "Stopped: the server did not answer in time. Try again later.".into(),
-                )
-                .into());
+            let now_mark = (self.app.cli_progress(), self.said_count());
+            if now_mark != mark {
+                mark = now_mark;
+                last_progress = Instant::now();
+            }
+            if last_progress.elapsed() > STEP_LIMIT {
+                return Err(self.halt(
+                    "Stopped: the server sent nothing for three minutes. Try again later.".into(),
+                ));
             }
             std::thread::sleep(Duration::from_millis(15));
             let effects = self.app.cli_tick();
             self.take(effects)?;
-        }
-        // The first question answered no is the cause of what followed:
-        // it is said first.
-        let stuck = self.stuck.take();
-        if let Some((text, flag)) = self.refused.take() {
-            return Err(Plain(refusal(&text, flag)).into());
-        }
-        if let Some(why) = stuck {
-            return Err(Plain(why).into());
         }
         Ok(())
     }
 
     /// Fails with the last error said, if any.
     pub(crate) fn fail_on_error(&self) -> Result<()> {
+        if let Some(e) = self.halted_error() {
+            return Err(e);
+        }
         match self.errors.last() {
             Some(e) => Err(Plain(e.clone()).into()),
             None => Ok(()),
@@ -354,34 +455,61 @@ impl Driver {
     }
 }
 
-/// The line for a question answered no: the question, then how to say
-/// yes.
-fn refusal(question: &str, flag: Option<&str>) -> String {
-    let q = question
-        .trim()
-        .trim_end_matches("y or n")
-        .trim_end()
-        .trim_end_matches('?')
-        .trim();
-    let q = if q.is_empty() {
-        "The app asked a question"
-    } else {
+/// The question's words, without its "y or n", wherever it stands.
+fn question_text(question: &str) -> String {
+    let words: Vec<&str> = question.split_whitespace().collect();
+    let mut kept: Vec<&str> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    while i < words.len() {
+        let y_or_n = words[i] == "y"
+            && words.get(i + 1) == Some(&"or")
+            && words
+                .get(i + 2)
+                .is_some_and(|w| w.trim_end_matches(['.', ',']) == "n");
+        if y_or_n {
+            i += 3;
+            continue;
+        }
+        kept.push(words[i]);
+        i += 1;
+    }
+    let q = kept.join(" ");
+    if q.is_empty() {
+        return "The app asked a question?".into();
+    }
+    if q.ends_with(['?', '.']) {
         q
-    };
-    match flag {
-        Some(flag) => format!("Not done: asked \"{q}?\". Add {flag} to answer yes."),
-        None => format!("Not done: asked \"{q}?\". Answer it in textweaver's catalogs."),
+    } else {
+        format!("{q}?")
     }
 }
 
+/// The line for a question refused: the question, then how to say yes.
+fn refusal(question: &str, flag: Option<&str>) -> String {
+    let q = question_text(question);
+    match flag {
+        Some(flag) => format!("Not done: asked \"{q}\". Add {flag} to answer yes."),
+        None => format!("Not done: asked \"{q}\". Answer it in textweaver's catalogs."),
+    }
+}
+
+/// Reads one line of standard input, without its line end: one value of
+/// the `--…-stdin` options, which are read in a fixed order.
+pub(crate) fn read_stdin_line() -> Result<String> {
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line)?;
+    let end = line.trim_end_matches(['\r', '\n']).len();
+    line.truncate(end);
+    Ok(line)
+}
+
 /// Reads the password: one line of standard input with
-/// `--password-stdin`, else asked on the terminal without echo. With no
+/// `--password-stdin`, else asked on the terminal without echo, with the
+/// app's own words for it (`label`, which names the server). With no
 /// terminal, fails in words: a password is never waited for unseen.
-pub(crate) fn read_password(from: PasswordFrom) -> Result<String> {
+pub(crate) fn read_password(from: PasswordFrom, label: &str) -> Result<Secret> {
     if from == PasswordFrom::Stdin {
-        let mut line = String::new();
-        std::io::stdin().lock().read_line(&mut line)?;
-        return Ok(line.trim_end_matches(['\r', '\n']).to_owned());
+        return read_stdin_line().map(Secret::new);
     }
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
         return Err(Plain(
@@ -390,18 +518,28 @@ pub(crate) fn read_password(from: PasswordFrom) -> Result<String> {
         )
         .into());
     }
-    ask_hidden("Password, not shown as you type: ")
+    ask_hidden(&password_prompt(label))
+}
+
+/// "Password for Home shelf, not shown: ", meaning first.
+fn password_prompt(label: &str) -> String {
+    let label = label.trim().trim_end_matches(':').trim();
+    if label.is_empty() {
+        "Password, not shown: ".to_owned()
+    } else {
+        format!("{label}, not shown: ")
+    }
 }
 
 /// Asks on the terminal with the keys typed not shown or spoken:
 /// Backspace takes one back, Enter ends, Escape or Ctrl+C cancels.
-fn ask_hidden(prompt: &str) -> Result<String> {
+fn ask_hidden(prompt: &str) -> Result<Secret> {
     use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
     use ratatui::crossterm::terminal;
     eprint!("{prompt}");
     let _ = std::io::stderr().flush();
     terminal::enable_raw_mode()?;
-    let mut text = String::new();
+    let mut typed = String::new();
     let canceled = || anyhow::Error::new(Plain("Canceled: nothing was sent.".into()));
     let outcome = loop {
         let ev = match event::read() {
@@ -419,15 +557,28 @@ fn ask_hidden(prompt: &str) -> Result<String> {
                 break Err(canceled());
             }
             KeyCode::Backspace => {
-                text.pop();
+                typed.pop();
             }
-            KeyCode::Char(c) => text.push(c),
+            KeyCode::Char(c) => typed.push(c),
             _ => {}
         }
     };
     let _ = terminal::disable_raw_mode();
     eprintln!();
-    outcome.map(|()| text)
+    // The typed text moves into the secret, which clears it when dropped,
+    // canceled or not.
+    let secret = Secret::new(typed);
+    outcome.map(|()| secret)
+}
+
+/// An error's line as [`crate::cmd::one_line`] makes it, without its
+/// leading "Error: ".
+pub(crate) fn plain_line(err: &anyhow::Error) -> String {
+    let line = crate::cmd::one_line(err);
+    match line.strip_prefix("Error: ") {
+        Some(rest) => rest.to_owned(),
+        None => line,
+    }
 }
 
 #[cfg(test)]
@@ -444,29 +595,126 @@ mod tests {
             line,
             "Not done: asked \"Sign in to Example over plain http?\". Add --allow-plain-http to answer yes."
         );
+        // A question that goes on after its "y or n" keeps its words.
+        let line = refusal(
+            "Use the saved password for sync? y or n. The sync address of Shelf is now at example.org; No forgets it.",
+            None,
+        );
+        assert_eq!(
+            line,
+            "Not done: asked \"Use the saved password for sync? The sync address of Shelf is now at example.org; No forgets it.\". Answer it in textweaver's catalogs."
+        );
     }
 
     #[test]
-    fn each_flag_answers_only_its_own_question() {
-        let mut a = Answers::default();
-        a.consents.allow_plain_http = true;
-        assert!(matches!(a.answer(CliQuestion::PlainHttp), Answer::Yes));
+    fn the_password_prompt_names_the_server_first() {
+        assert_eq!(
+            password_prompt("Password for Home shelf:"),
+            "Password for Home shelf, not shown: "
+        );
+        assert_eq!(password_prompt(""), "Password, not shown: ");
+    }
+
+    /// Every kind of question the app asks.
+    const ALL: [CliQuestion; 16] = [
+        CliQuestion::PlainHttp { sync: false },
+        CliQuestion::PlainHttp { sync: true },
+        CliQuestion::Home { sync: false },
+        CliQuestion::Home { sync: true },
+        CliQuestion::PrivateLink,
+        CliQuestion::PlainLink,
+        CliQuestion::SameSignIn,
+        CliQuestion::KeepPassword,
+        CliQuestion::TryHttp,
+        CliQuestion::SaveUntested,
+        CliQuestion::CheckNew,
+        CliQuestion::Forget,
+        CliQuestion::Large,
+        CliQuestion::UnreadableFormat,
+        CliQuestion::GoToPlace,
+        CliQuestion::Other,
+    ];
+
+    /// The flag each question is answered yes by, if any.
+    fn flag_of(a: &Answers, q: CliQuestion) -> Option<&'static str> {
+        match a.answer(q) {
+            Answer::Refuse(flag) => flag,
+            Answer::Yes => panic!("{q:?} answered with no flag given"),
+        }
+    }
+
+    #[test]
+    fn with_no_flag_every_question_is_refused() {
+        let a = Answers::default();
+        for q in ALL {
+            assert!(matches!(a.answer(q), Answer::Refuse(_)), "{q:?}");
+        }
+        // The questions no flag answers: said to be answered in the app.
         for q in [
-            CliQuestion::Home,
-            CliQuestion::PrivateLink,
-            CliQuestion::PlainLink,
-            CliQuestion::SameSignIn,
             CliQuestion::KeepPassword,
-            CliQuestion::Large,
-            CliQuestion::UnreadableFormat,
-            CliQuestion::Forget,
             CliQuestion::TryHttp,
             CliQuestion::SaveUntested,
             CliQuestion::GoToPlace,
             CliQuestion::Other,
         ] {
-            assert!(matches!(a.answer(q), Answer::Refuse(_)), "{q:?}");
+            assert_eq!(flag_of(&a, q), None, "{q:?}");
         }
-        assert!(matches!(a.answer(CliQuestion::CheckNew), Answer::No));
+    }
+
+    #[test]
+    fn each_flag_answers_only_its_own_question() {
+        // Each flag turned on alone answers yes to its one question and
+        // to no other.
+        type Switch = fn(&mut Answers);
+        let switches: Vec<(CliQuestion, Switch)> = vec![
+            (CliQuestion::PlainHttp { sync: false }, |a| {
+                a.consents.allow_plain_http = true
+            }),
+            (CliQuestion::PlainHttp { sync: true }, |a| {
+                a.sync.allow_plain_http_sync = true
+            }),
+            (CliQuestion::Home { sync: false }, |a| {
+                a.consents.home_network = true
+            }),
+            (CliQuestion::Home { sync: true }, |a| {
+                a.sync.home_network_sync = true
+            }),
+            (CliQuestion::PrivateLink, |a| {
+                a.consents.allow_home_link = true
+            }),
+            (CliQuestion::PlainLink, |a| {
+                a.consents.allow_plain_link = true
+            }),
+            (CliQuestion::SameSignIn, |a| a.same_sign_in = true),
+            (CliQuestion::CheckNew, |a| a.check_new = true),
+            (CliQuestion::Forget, |a| a.forget = true),
+            (CliQuestion::Large, |a| a.large = true),
+            (CliQuestion::UnreadableFormat, |a| a.unreadable = true),
+        ];
+        for (own, switch) in &switches {
+            let mut a = Answers::default();
+            switch(&mut a);
+            for q in ALL {
+                let yes = matches!(a.answer(q), Answer::Yes);
+                assert_eq!(yes, q == *own, "{own:?} answering {q:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_sync_flags_are_named_apart_in_tw_catalog() {
+        let a = Answers::default();
+        assert_eq!(
+            flag_of(&a, CliQuestion::PlainHttp { sync: true }),
+            Some("--allow-plain-http-sync")
+        );
+        assert_eq!(
+            flag_of(&a, CliQuestion::Home { sync: true }),
+            Some("--home-network-sync")
+        );
+        assert_eq!(
+            flag_of(&a, CliQuestion::PlainHttp { sync: false }),
+            Some("--allow-plain-http")
+        );
     }
 }
