@@ -831,6 +831,8 @@ impl App {
         self.catalog_write_print(&id, Endpoint::Catalog);
         self.catalog_write_print(&id, Endpoint::Sync);
         self.catalog_bump(&id);
+        // Browsing drops the server open under what was there before.
+        let _ = self.catalog_server_changed(&id);
         self.catalog_servers
             .signed_in
             .retain(|(sid, _), _| *sid != id);

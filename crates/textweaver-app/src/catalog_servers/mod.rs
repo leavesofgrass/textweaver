@@ -415,6 +415,15 @@ impl App {
         self.catalog_bump(id);
     }
 
+    /// Tests only: binds server `id`'s two addresses as they are now, as
+    /// a save of its form does, so what its entry holds was given for
+    /// them.
+    #[cfg(test)]
+    pub(crate) fn catalog_bind_addresses(&mut self, id: &str) {
+        self.catalog_write_print(id, Endpoint::Catalog);
+        self.catalog_write_print(id, Endpoint::Sync);
+    }
+
     /// For an address that no longer matches the one saved
     /// ([`ConfigProblem::AddressChanged`]): asks "Keep the saved password
     /// for the new address? y or n" when a password is saved for it, then
@@ -779,6 +788,10 @@ impl App {
         if self.settings.catalogs.sync_other_books == id {
             let _ = self.update_settings(|s| s.catalogs.sync_other_books.clear());
         }
+        // Browsing: the open server with its pages and sign-in, and its
+        // saved place. A question or prompt has the screen: no list to
+        // show again.
+        let _ = self.catalog_server_forgotten(id);
     }
 
     // ----- Asking for a password -------------------------------------------
@@ -836,6 +849,12 @@ impl App {
             label,
             purpose: PromptPurpose::CatalogPassword,
         }]
+    }
+
+    /// Escape at the password prompt: nothing was typed, and what waited
+    /// on it does not run.
+    pub(crate) fn catalog_password_cancelled(&mut self) {
+        self.catalog_servers.asking = None;
     }
 
     /// The password typed: kept as the server says, then what was waiting
@@ -945,17 +964,39 @@ impl App {
         vec![Effect::ShowList { title, items }]
     }
 
-    /// A server's row: its name, and its catalog's host when it has one.
-    /// Never an address: a secret one holds a key.
-    fn catalog_server_row(&self, id: &str) -> String {
+    /// A server's row, in this module's lists and browsing's servers list
+    /// alike: its name, and its catalog's host when it has one; then
+    /// "Signed in as reader" only after a sign-in worked in this session
+    /// (R9), or "Position sync only" for a server with no catalog. Never
+    /// an address: a secret one holds a key.
+    pub(crate) fn catalog_server_row(&self, id: &str) -> String {
         let name = self.catalog_server_name(id);
-        match self.catalog_address(id, Endpoint::Catalog) {
+        let mut row = match self.catalog_address(id, Endpoint::Catalog) {
             Ok(a) => self.msg_args(
                 "catalog-server-row",
                 &args!["server" => name, "host" => a.host()],
             ),
             Err(_) => name,
+        };
+        let Some(server) = self.catalog_server(id) else {
+            return row;
+        };
+        let sync_only = !server.has_catalog() && server.has_sync();
+        let end = if sync_only {
+            Endpoint::Sync
+        } else {
+            Endpoint::Catalog
+        };
+        if let Some(user) = self.catalog_signed_in_as(id, end) {
+            row.push_str(". ");
+            row.push_str(&self.msg_args("catalog-signed-in", &args!["user" => user]));
         }
+        if sync_only {
+            row.push_str(". ");
+            row.push_str(&self.msg("name-catalog-sync-only"));
+            row.push('.');
+        }
+        row
     }
 
     /// A row of one of this module's lists was chosen.
@@ -1001,6 +1042,8 @@ impl App {
                     .signed_in
                     .retain(|(sid, _), _| sid != id);
                 self.catalog_bump(id);
+                // Browsing drops the open server and its sign-in.
+                let _ = self.catalog_server_changed(id);
                 if a.is_err() || b.is_err() {
                     let m = self.msg_args("catalog-password-not-removed", &args!["server" => name]);
                     self.error(&m);
@@ -1034,6 +1077,8 @@ impl App {
                     .signed_in
                     .retain(|(sid, _), _| sid != id);
                 self.catalog_bump(id);
+                // Browsing drops the open server and its sign-in.
+                let _ = self.catalog_server_changed(id);
                 let m_id = if held_back {
                     "catalog-signed-out-saved-unused"
                 } else if had_session || was_in {
