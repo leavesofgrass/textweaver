@@ -1539,8 +1539,7 @@ fn a_finished_download_never_opens_over_the_reader() {
         settle(&mut app);
         assert!(app.session.is_none(), "{doing}: the book opened");
         assert!(
-            app.status_text()
-                .contains("is downloaded. Read it from Downloads"),
+            app.status_text().starts_with("Ready. Enter to read."),
             "{doing}: {}",
             app.status_text()
         );
@@ -1549,10 +1548,10 @@ fn a_finished_download_never_opens_over_the_reader() {
         app.dispatch(Command::Action(ActionId::CatalogDownloads));
         assert_eq!(
             items(&app)[0],
-            "Ready. Moby-Dick. Enter to read.",
+            "Ready. Enter to read. Moby-Dick.",
             "{doing}"
         );
-        enter_on(&mut app, "Ready. Moby-Dick.");
+        enter_on(&mut app, "Ready. Enter to read. Moby-Dick.");
         let path = folder_of(&dir, "lib").join("melville-moby-dick.txt");
         let opened = app.session.as_ref().and_then(|s| s.doc.meta.path.clone());
         assert!(

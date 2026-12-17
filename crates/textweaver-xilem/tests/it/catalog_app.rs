@@ -201,7 +201,10 @@ fn a_finished_download_never_opens_over_the_reader() {
         ActionId::Settings,
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let book = dir.path().join("austen-emma.txt");
+        // The server's own downloads folder, a full path, and the book in it.
+        let folder = dir.path().join("books");
+        std::fs::create_dir_all(&folder).unwrap();
+        let book = folder.join("austen-emma.txt");
         std::fs::write(&book, "Emma Woodhouse, handsome, clever, and rich.\n").unwrap();
         let opts = Options {
             no_speech: true,
@@ -216,6 +219,7 @@ fn a_finished_download_never_opens_over_the_reader() {
                 textweaver_app::store::CatalogServer {
                     name: "Example Library".into(),
                     catalog: "https://books.example.org/opds".into(),
+                    folder: folder.to_string_lossy().into_owned(),
                     ..Default::default()
                 },
             );
@@ -230,8 +234,7 @@ fn a_finished_download_never_opens_over_the_reader() {
         let effects = catalog_download_finished(&mut app, "lib", "Emma", book.clone());
         assert!(effects.is_empty(), "{action:?}: the book opened");
         assert!(
-            app.status_text()
-                .contains("is downloaded. Read it from Downloads"),
+            app.status_text().starts_with("Ready. Enter to read."),
             "{action:?}: {}",
             app.status_text()
         );
@@ -242,7 +245,7 @@ fn a_finished_download_never_opens_over_the_reader() {
         let _ = app.dispatch(Command::Action(ActionId::CatalogDownloads));
         let rows = app.list_model().expect("Downloads").items.clone();
         assert!(
-            rows.iter().any(|r| r == "Ready. Emma. Enter to read."),
+            rows.iter().any(|r| r == "Ready. Enter to read. Emma."),
             "{action:?}: {rows:?}"
         );
     }

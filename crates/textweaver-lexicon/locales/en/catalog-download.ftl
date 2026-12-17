@@ -15,7 +15,7 @@ name-catalog-download-row-starting = Starting. { $title }.
 name-catalog-download-row-percent = { $percent } percent. { $title }.
 name-catalog-download-row-size = { $size } megabytes so far. { $title }.
 name-catalog-download-row-done = Done. { $title }. Enter reads it.
-name-catalog-download-row-ready = Ready. { $title }. Enter to read.
+name-catalog-download-row-ready = Ready. Enter to read. { $title }.
 name-catalog-download-row-choose-again = Choose again. { $title }. Its link is not kept between runs.
 name-catalog-download-row-saved = Saved. { $title }. textweaver cannot open it.
 name-catalog-download-row-failed = Failed. { $title }. { $reason } Enter tries again.
@@ -31,7 +31,7 @@ name-catalog-kind-text = plain text
 
 ## Downloading.
 catalog-download-started-format = Downloading { $title } as { $format }.
-catalog-download-ready = { $title } is downloaded. Read it from Downloads.
+catalog-download-ready = Ready. Enter to read. { $title }, in Downloads.
 catalog-download-later-done = Downloaded { $title }. It is in the reading queue.
 catalog-download-exists-later = Already downloaded: { $title }. Read it from the library.
 catalog-download-already-queued = Already in Downloads: { $title }.

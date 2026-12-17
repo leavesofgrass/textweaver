@@ -78,6 +78,8 @@ windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Cons
 
 [dev-dependencies]
 tempfile.workspace = true
+# Test-only helpers of the app (catalog downloads); never in a release.
+textweaver-app = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

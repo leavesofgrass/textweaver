@@ -151,6 +151,8 @@ muda.workspace = true
 accesskit_consumer.workspace = true
 masonry_testing.workspace = true
 tempfile.workspace = true
+# Test-only helpers of the app (catalog downloads); never in a release.
+textweaver-app = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

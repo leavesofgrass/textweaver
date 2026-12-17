@@ -2020,17 +2020,14 @@ impl App {
     }
 
     // ---- Test support for the two apps ----
+    //
+    // Compiled only with `test-support`, which only the two apps'
+    // dev-dependencies switch on ([`crate::testing`]): never in a release,
+    // the lean build or the `catalogs` feature.
 
-    /// A download of server `server` comes to need the reader, as a
-    /// background download's answer would make it: a link into the
-    /// reader's own network, or a password when `password`. For the
-    /// terminal reader's and the app's tests ([`crate::testing`]).
-    pub(crate) fn catalog_download_test_needs(
-        &mut self,
-        server: &str,
-        title: &str,
-        password: bool,
-    ) {
+    /// A made-up download of saved server `server`, waiting; its id.
+    #[cfg(feature = "test-support")]
+    fn catalog_download_test_item(&mut self, server: &str, title: &str) -> u64 {
         let mark = self.catalog_download_mark(server);
         let epoch = self.catalog_server_epoch(server);
         let d = &mut self.catalog_downloads;
@@ -2059,6 +2056,23 @@ impl App {
             partial_at: None,
             ready: false,
         });
+        id
+    }
+
+    /// A download of saved server `server` comes to need the reader, as a
+    /// background download's answer would make it: a link into the
+    /// reader's own network, or a password when `password`.
+    #[cfg(feature = "test-support")]
+    pub(crate) fn catalog_download_test_needs(
+        &mut self,
+        server: &str,
+        title: &str,
+        password: bool,
+    ) {
+        if self.catalog_server(server).is_none() {
+            return;
+        }
+        let id = self.catalog_download_test_item(server, title);
         let pending = if password {
             Pending::Password
         } else {
@@ -2067,21 +2081,38 @@ impl App {
         self.catalog_download_wait(id, pending);
     }
 
-    /// A "Download and read" of server `server` finishes in the
+    /// A "Download and read" of saved server `server` finishes in the
     /// background with the book at `path` (already written): what the
-    /// tick does when its thread says it is done.
+    /// tick does when its thread says it is done. Only for a book in the
+    /// server's own downloads folder, through the same folder check as
+    /// every download; anything else is refused and nothing is written.
+    #[cfg(feature = "test-support")]
     pub(crate) fn catalog_download_test_done(
         &mut self,
         server: &str,
         title: &str,
         path: PathBuf,
     ) -> Vec<Effect> {
-        self.catalog_download_test_needs(server, title, false);
-        let id = self.catalog_downloads.next;
+        let inside = self.catalog_server(server).is_some()
+            && path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(name::is_plain)
+            && path.is_file()
+            && match (path.parent(), self.catalog_download_folder(server)) {
+                (Some(here), Some(own)) => {
+                    std::fs::canonicalize(here).ok().is_some()
+                        && std::fs::canonicalize(here).ok() == std::fs::canonicalize(own).ok()
+                }
+                _ => false,
+            };
+        if !inside {
+            return Vec::new();
+        }
+        let id = self.catalog_download_test_item(server, title);
         if let Some(item) = self.item_mut(id) {
             item.read = true;
             item.book.later = false;
-            item.state = State::Waiting;
         }
         let size = std::fs::metadata(&path).map_or(0, |m| m.len());
         let mut effects = Vec::new();
@@ -2090,6 +2121,7 @@ impl App {
     }
 
     /// How many downloads wait for the reader.
+    #[cfg(feature = "test-support")]
     pub(crate) fn catalog_downloads_test_waiting(&self) -> usize {
         self.catalog_downloads
             .items

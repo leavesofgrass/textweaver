@@ -288,7 +288,8 @@ pub fn recording_service_with(
 /// A catalog download of saved server `server` comes to need the reader
 /// (a link into the reader's own network, or a password when `password`),
 /// as a background download's answer would make it. Nothing is fetched.
-#[cfg(feature = "catalogs")]
+/// Only with `test-support`, which only the apps' tests switch on.
+#[cfg(all(feature = "catalogs", feature = "test-support"))]
 pub fn catalog_download_needs_answer(
     app: &mut crate::App,
     server: &str,
@@ -300,8 +301,9 @@ pub fn catalog_download_needs_answer(
 
 /// A catalog "Download and read" of saved server `server` finishes in the
 /// background, its book already at `path`: it opens only where the reader
-/// waits for it. Nothing is fetched.
-#[cfg(feature = "catalogs")]
+/// waits for it. Nothing is fetched, and nothing happens unless `path` is
+/// in the server's own downloads folder. Only with `test-support`.
+#[cfg(all(feature = "catalogs", feature = "test-support"))]
 pub fn catalog_download_finished(
     app: &mut crate::App,
     server: &str,
@@ -311,8 +313,9 @@ pub fn catalog_download_finished(
     app.catalog_download_test_done(server, title, path)
 }
 
-/// How many catalog downloads wait for the reader's answer.
-#[cfg(feature = "catalogs")]
+/// How many catalog downloads wait for the reader's answer. Only with
+/// `test-support`.
+#[cfg(all(feature = "catalogs", feature = "test-support"))]
 pub fn catalog_downloads_waiting(app: &crate::App) -> usize {
     app.catalog_downloads_test_waiting()
 }

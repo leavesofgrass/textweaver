@@ -259,7 +259,8 @@ pub fn memory_credentials() {
 
 /// With [`memory_credentials`]: the memory store refuses (`on`), or
 /// accepts again, every write and removal for `account`, as a locked
-/// system store would. Reading still works.
+/// system store would. Reading still works. Only with `test-support`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn refuse_credential_account(account: &str, on: bool) {
     crate::credentials::refuse_in_memory(account, on);
 }
@@ -267,7 +268,8 @@ pub fn refuse_credential_account(account: &str, on: bool) {
 /// With [`memory_credentials`]: the memory store answers no secret for
 /// `account` (`on`), or reads it again, as a locked system store answers
 /// none. With [`refuse_credential_account`] as well, the account can be
-/// neither read nor changed.
+/// neither read nor changed. Only with `test-support`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn hide_credential_account(account: &str, on: bool) {
     crate::credentials::hide_in_memory(account, on);
 }

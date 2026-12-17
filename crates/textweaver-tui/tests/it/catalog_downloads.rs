@@ -41,7 +41,15 @@ fn typed(tui: &mut Tui, s: &str) {
 }
 
 fn tui() -> Tui {
-    let mut app = App::new(AppConfig::for_tests());
+    tui_in(None)
+}
+
+/// The reader, with its data folder under `home` when given.
+fn tui_in(home: Option<&std::path::Path>) -> Tui {
+    let mut app = App::new(AppConfig {
+        paths: home.map(textweaver_app::store::Paths::under),
+        ..AppConfig::for_tests()
+    });
     let _ = app.update_settings(|s| {
         s.catalogs.servers.insert(
             "lib".into(),
@@ -171,9 +179,23 @@ fn a_download_that_needs_the_reader_never_takes_the_keyboard() {
 fn a_finished_download_never_opens_over_the_reader() {
     for doing in [Doing::Editing, Doing::Reading, Doing::Settings] {
         let dir = tempfile::tempdir().unwrap();
-        let book = dir.path().join("austen-emma.txt");
+        let mut t = tui_in(Some(dir.path()));
+        // The book in the server's own downloads folder (the default).
+        let folder = textweaver_app::store::Paths::under(dir.path())
+            .data_dir
+            .join("catalog-books")
+            .join("lib");
+        std::fs::create_dir_all(&folder).unwrap();
+        let book = folder.join("austen-emma.txt");
         std::fs::write(&book, "Emma Woodhouse, handsome, clever, and rich.\n").unwrap();
-        let mut t = tui();
+        // A book anywhere else is refused by the helper: nothing happens.
+        let stray = dir.path().join("austen-emma.txt");
+        std::fs::write(&stray, "Emma.\n").unwrap();
+        assert!(catalog_download_finished(t.app_mut(), "lib", "Emma", stray).is_empty());
+        assert!(
+            !dir.path().join(".textweaver").exists(),
+            "no record written outside the downloads folder"
+        );
         match doing {
             Doing::Editing => {
                 let _ = t
@@ -193,9 +215,7 @@ fn a_finished_download_never_opens_over_the_reader() {
         t.tick();
         assert!(effects.is_empty(), "{doing:?}: the book opened");
         assert!(
-            t.app()
-                .status_text()
-                .contains("is downloaded. Read it from Downloads"),
+            t.app().status_text().starts_with("Ready. Enter to read."),
             "{doing:?}: {}",
             t.app().status_text()
         );
@@ -218,7 +238,7 @@ fn a_finished_download_never_opens_over_the_reader() {
             .dispatch(Command::Action(ActionId::CatalogDownloads));
         let rows = t.list().expect("Downloads").items.clone();
         assert!(
-            rows.iter().any(|r| r == "Ready. Emma. Enter to read."),
+            rows.iter().any(|r| r == "Ready. Enter to read. Emma."),
             "{doing:?}: {rows:?}"
         );
     }

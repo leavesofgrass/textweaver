@@ -957,6 +957,11 @@ pub fn catalog_folder_problem(folder: &str) -> Option<FolderProblem> {
     if windows_form != cfg!(windows) {
         return Some(FolderProblem::NotFull);
     }
+    // Off Windows a backslash is no separator: it would become part of a
+    // folder's name, which another system reads as two.
+    if !windows_form && f.contains('\\') {
+        return Some(FolderProblem::Name);
+    }
     // A colon after the drive's own: an alternate data stream on Windows.
     if rest.contains(':') {
         return Some(FolderProblem::Name);
@@ -1726,6 +1731,7 @@ folder = "books/../../../Desktop"
             "/books/a\"b",
             "/books/a<b>",
             "/books/a|b",
+            "/srv/a\\b",
             "D:\\books\u{F03A}x",
             "/books\u{F03A}x",
             "/books/a\u{200B}b",
@@ -1791,6 +1797,14 @@ folder = "books/../../../Desktop"
                 catalog_folder_problem("/books/nul"),
                 Some(FolderProblem::Name)
             );
+            // A backslash is no separator here: never part of a name.
+            for bad in ["/srv/a\\b", "/srv/books\\", "\\srv\\books"] {
+                assert_eq!(
+                    catalog_folder_problem(bad),
+                    Some(FolderProblem::Name),
+                    "{bad:?}"
+                );
+            }
             // A drive or a share is not a full path on Linux and macOS.
             for bad in ["D:\\Books", "\\\\server\\share\\books"] {
                 assert!(!catalog_folder_ok(bad), "{bad:?}");

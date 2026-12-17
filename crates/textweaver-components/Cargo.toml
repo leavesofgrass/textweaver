@@ -20,6 +20,9 @@ download = ["dep:ureq", "credentials"]
 # components source, and live sources' passwords. Without it nothing is
 # kept, and a source that needs a password says so in words.
 credentials = ["dep:keyring"]
+# Test helpers that make the memory credential store refuse or hide an
+# account. Only dev-dependencies switch it on; no release build has it.
+test-support = []
 
 [dependencies]
 thiserror.workspace = true
