@@ -150,12 +150,12 @@ impl App {
         draft: Draft,
         question: &str,
     ) -> Vec<Effect> {
-        self.catalog_servers.question = Some(Question::Save(SaveQuestion {
+        self.catalog_servers.question = Some(Question::Save(Box::new(SaveQuestion {
             kind,
             id,
             form,
             draft,
-        }));
+        })));
         self.ask(question);
         vec![Effect::Redraw]
     }

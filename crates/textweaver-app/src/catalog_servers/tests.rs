@@ -172,7 +172,7 @@ impl Rig {
     }
 
     /// Tabs to the field whose label starts with `label`.
-    fn to_field(&mut self, label: &str) {
+    fn go_to_field(&mut self, label: &str) {
         for _ in 0..40 {
             if self.field().0.starts_with(label) {
                 return;
@@ -183,7 +183,7 @@ impl Rig {
     }
 
     fn fill(&mut self, label: &str, text: &str) {
-        self.to_field(label);
+        self.go_to_field(label);
         self.set(text);
     }
 
@@ -253,13 +253,13 @@ fn the_form_has_its_fields_in_order_and_tab_keeps_what_was_typed() {
     assert!(labels[8].starts_with("More settings"), "{labels:?}");
     assert_eq!(labels[9], "Name, 1 of 9", "Tab wraps");
     // Same sign-in off: the sync user name and password appear.
-    rig.to_field("Sync uses the same sign-in");
+    rig.go_to_field("Sync uses the same sign-in");
     rig.key(PromptKey::Down);
     assert_eq!(rig.field().1, "off");
     rig.tab();
     assert_eq!(rig.field().0, "Sync user name, 9 of 11");
     // More settings on: the advanced part.
-    rig.to_field("More settings");
+    rig.go_to_field("More settings");
     rig.key(PromptKey::Up);
     assert_eq!(rig.field().1, "on");
     rig.tab();
@@ -272,7 +272,7 @@ fn the_form_has_its_fields_in_order_and_tab_keeps_what_was_typed() {
     rig.fill("Name", "Ada's books");
     rig.tab();
     rig.tab();
-    rig.to_field("Name");
+    rig.go_to_field("Name");
     assert_eq!(rig.field().1, "Ada's books");
     rig.key(PromptKey::Escape);
     assert!(rig.any("Canceled. No server was saved."));
@@ -287,7 +287,7 @@ fn a_password_is_masked_never_said_and_kept_only_in_the_store() {
     rig.fill("Name", "Shelf one");
     rig.fill("Catalog address", &server.address("/opds"));
     rig.fill("User name", "ada");
-    rig.to_field("Password");
+    rig.go_to_field("Password");
     for c in "pw-cat-one".chars() {
         rig.key(PromptKey::Char(c));
     }
@@ -299,7 +299,7 @@ fn a_password_is_masked_never_said_and_kept_only_in_the_store() {
     assert!(!state.contains("pw-cat-one"), "{state}");
     rig.key(PromptKey::BackTab);
     rig.tab();
-    rig.to_field("Password");
+    rig.go_to_field("Password");
     assert!(rig.any("Password: 10 characters, hidden"), "{}", rig.all());
     rig.save();
     // Plain HTTP: asked once, before any password is sent.
@@ -493,7 +493,7 @@ fn a_secret_address_goes_to_the_store_and_never_into_a_file() {
     assert_eq!(config.key.unwrap().expose(), "k3y-0f-the-reader-55");
     // Edited with the field left empty, the address stays.
     rig.action(ActionId::CatalogEdit);
-    rig.to_field("Catalog address");
+    rig.go_to_field("Catalog address");
     assert_eq!(rig.field().1, "");
     assert!(rig.any("Catalog address: kept secret"), "{}", rig.all());
     rig.save();
@@ -591,10 +591,10 @@ fn the_starter_list_fills_the_form_and_saves_nothing() {
     assert!(rows.iter().any(|r| r.starts_with("Kavita")));
     rig.app.dispatch(Command::Choose(0));
     assert!(rig.any("Add Project Gutenberg."), "{}", rig.all());
-    rig.to_field("Catalog address");
+    rig.go_to_field("Catalog address");
     assert_eq!(rig.field().1, "https://www.gutenberg.org/ebooks.opds/");
     // Asking for use by people only: no quiet check.
-    rig.to_field("Check quietly");
+    rig.go_to_field("Check quietly");
     rig.key(PromptKey::Up);
     rig.key(PromptKey::Enter);
     assert!(rig.any("Project Gutenberg"), "{}", rig.all());
@@ -613,7 +613,7 @@ fn the_starter_list_fills_the_form_and_saves_nothing() {
         "{:?}",
         rig.field()
     );
-    assert!(rig.any("Type the host in the catalog address"));
+    assert!(rig.any("Put the host in place of HOST"));
     rig.key(PromptKey::Enter);
     assert!(rig.any("Host not typed yet."), "{}", rig.all());
 }
@@ -700,6 +700,10 @@ fn the_api_for_the_lanes_that_connect() {
     assert!(rig.app.catalog_server_epoch("lane") > epoch);
     assert!(rig.servers()[0].1.plain_http_allowed);
     assert!(!rig.servers()[0].1.home, "never one switch for both");
+    rig.app
+        .catalog_save_answer("lane", Endpoint::Sync, super::Answer::Home);
+    assert!(rig.servers()[0].1.sync_home);
+    assert!(!rig.servers()[0].1.home, "each end answers for itself");
     // A password asked for, with "Remember" off, is held for the session.
     fn then(app: &mut App, id: &str, end: Endpoint) -> Vec<crate::command::Effect> {
         let m = format!("then {id} {end:?}");

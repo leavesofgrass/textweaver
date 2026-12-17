@@ -481,7 +481,7 @@ impl PromptPurpose {
             // The app labels each field from the message catalog.
             PromptPurpose::CatalogServer => "Catalog server",
             // The app names the server from the message catalog.
-            PromptPurpose::CatalogPassword => "Password for the catalog server",
+            PromptPurpose::CatalogPassword => "Catalog server password",
             PromptPurpose::SaveCatalogServerFile => "Save the server as file",
             PromptPurpose::OpenCatalogServerFile => "Catalog server file to add",
         }

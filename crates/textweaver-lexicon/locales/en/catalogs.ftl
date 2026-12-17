@@ -79,7 +79,7 @@ catalog-export-failed = Server file not saved. Check the folder and try again.
 catalog-not-signed-in = Not signed in to { $server }: no password is held for this session.
 catalog-server-row = { $server }, { $host }
 prompt-catalog-server = Catalog server
-prompt-catalog-password-any = Password for the catalog server, Enter cancels
+prompt-catalog-password-any = Catalog server password, Enter cancels
 prompt-save-catalog-server-file = Save the server as file
 prompt-open-catalog-server-file = Catalog server file to add
 chooser-catalog-server-files = Catalog server files
@@ -101,7 +101,7 @@ catalog-known-calibre-web = Calibre-Web: type its host; port 8083, path /opds.
 catalog-known-kavita = Kavita: type its host and your OPDS key, from its user settings.
 catalog-known-komga = Komga: type its host; port 25600, path /opds/v1.2/catalog.
 catalog-known-files = Book files on a web server: type its address.
-catalog-known-fill = Type the host in the catalog address, in place of HOST.
+catalog-known-fill = Put the host in place of HOST. It is in the catalog address.
 
 ## The server form: its introduction, fields and choices. Each field is
 ## said as its label, then its value.
@@ -160,7 +160,7 @@ catalog-address-key-unsafe = Key not at the end of the address. A catalog's key 
 ## Testing the server as the form is saved.
 catalog-testing = Testing { $server }. Escape stops.
 catalog-home-ask = Is this server on your own network? y or n. { $host } is a private address.
-catalog-try-http-ask = No encrypted answer from { $host }. Try without encryption? y or n
+catalog-try-http-ask = Try { $host } without encryption? y or n. It gave no encrypted answer.
 catalog-test-not-catalog = Not a catalog: { $server } sent something else. Check the address.
 catalog-test-password-needed = Password needed by { $server }. Type the user name and password.
 catalog-test-weaker-sign-in = Weaker sign-in refused: { $server } used Digest before and now asks for Basic. If the server changed, turn off Digest remembered in More settings.

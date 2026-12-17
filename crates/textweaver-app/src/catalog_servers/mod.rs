@@ -139,7 +139,7 @@ pub(crate) enum Question {
     Forget(String),
     /// A question asked while saving the form (crate::catalog_servers::
     /// check): the save waits for it.
-    Save(check::SaveQuestion),
+    Save(Box<check::SaveQuestion>),
 }
 
 /// The state of saved servers in this session.
@@ -314,12 +314,7 @@ impl App {
     /// The gate server `id`'s two clients share: one request at a time to
     /// the server, and its gap between two.
     pub(crate) fn catalog_gate(&mut self, id: &str) -> Arc<Gate> {
-        Arc::clone(
-            self.catalog_servers
-                .gates
-                .entry(id.to_owned())
-                .or_insert_with(Gate::new),
-        )
+        Arc::clone(self.catalog_servers.gates.entry(id.to_owned()).or_default())
     }
 
     /// A number that changes whenever server `id`'s settings or secrets
@@ -714,7 +709,7 @@ impl App {
                 }
                 Confirm::Repeat => self.catalog_picked(PickFor::Forget, &id),
             },
-            Question::Save(q) => self.confirm_catalog_save(q, answer),
+            Question::Save(q) => self.confirm_catalog_save(*q, answer),
         }
     }
 
