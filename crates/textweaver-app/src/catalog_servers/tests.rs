@@ -641,6 +641,8 @@ fn an_address_change_asks_about_the_saved_password() {
             },
         );
     });
+    // Saved on this computer: its address is its own.
+    rig.app.catalog_write_print("moved", Endpoint::Catalog);
     let account = credential_accounts("moved")[0].clone();
     credentials::store_catalog_secret(&account, &credentials::Password::new("pw-moved").unwrap())
         .unwrap();
@@ -830,8 +832,19 @@ impl Rig {
         server.check_new = true;
         server.catalog_origin = "v1-claimed".into();
         let text = toml::to_string(&s).unwrap();
+        // As the import dialog does: the file is current before it is read.
         self.app.save_settings().unwrap();
+        let _ = self.app.wait_for_writes();
         let store = SettingsStore::new(Paths::under(self._tmp.path()));
+        assert!(
+            store
+                .load_detailed()
+                .settings
+                .catalogs
+                .servers
+                .contains_key(id),
+            "this computer's entry is on disk"
+        );
         let plan = store.plan_import(&text, mode).unwrap();
         self.app.apply_import(plan);
     }
@@ -1296,4 +1309,207 @@ fn the_epoch_changes_on_every_change_of_a_server() {
     moved(&mut rig, "an address that no longer matches");
     rig.app.catalog_password_refused(id, Endpoint::Catalog);
     moved(&mut rig, "a refused password");
+}
+
+/// Types `text` at the password prompt for server `id`'s catalog.
+fn type_password(rig: &mut Rig, id: &str, text: &str) {
+    let effects = rig.app.catalog_ask_password(id, Endpoint::Catalog, None);
+    rig.app.adopt(&effects, true);
+    assert_eq!(rig.app.prompt_purpose, PromptPurpose::CatalogPassword);
+    for c in text.chars() {
+        rig.key(PromptKey::Char(c));
+    }
+    rig.key(PromptKey::Enter);
+}
+
+fn sync_password(rig: &Rig, id: &str) -> Option<String> {
+    rig.app
+        .catalog_password(id, Endpoint::Sync)
+        .map(|p| p.expose().to_owned())
+}
+
+#[test]
+fn a_moved_sync_address_asks_before_the_catalog_password_goes_to_it() {
+    let first = StandIn::start(open_catalog);
+    let second = StandIn::start(open_catalog);
+    // Held for this session only (Remember off), and remembered.
+    for (id, remember) in [("same-session", false), ("same-stored", true)] {
+        let mut rig = Rig::new();
+        rig.saved(id, &first.address("/opds"), "pw-stale-unused");
+        let sync = first.address("/sync");
+        let _ = rig.app.update_settings(|s| {
+            let server = s.catalogs.servers.get_mut(id).unwrap();
+            server.sync = sync;
+            server.remember_password = remember;
+            assert!(server.sync_same_login, "{id}: same sign-in");
+        });
+        rig.app.catalog_write_print(id, Endpoint::Sync);
+        let pw = format!("pw-{id}");
+        if remember {
+            let p = credentials::Password::new(&pw).unwrap();
+            credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+        } else {
+            let _ = credentials::forget_catalog_secret(&credential_accounts(id)[0]);
+            type_password(&mut rig, id, &pw);
+            assert_eq!(rig.stored(id), None, "{id}: session only");
+        }
+        assert_eq!(sync_password(&rig, id).as_deref(), Some(pw.as_str()));
+        // The sync address moves (an import, a sync, a hand edit).
+        let moved = second.address("/sync");
+        let _ = rig.app.update_settings(|s| {
+            s.catalogs.servers.get_mut(id).unwrap().sync = moved;
+        });
+        rig.app.catalog_check_origins();
+        assert_eq!(sync_password(&rig, id), None, "{id}: held back");
+        assert!(!rig.app.settings.catalogs.servers[id].sync_same_login);
+        assert_eq!(rig.password(id).as_deref(), Some(pw.as_str()), "{id}");
+        let effects = rig
+            .app
+            .catalog_accept_address(id, Endpoint::Sync, Some(then_said));
+        rig.app.adopt(&effects, true);
+        let ask =
+            format!("Use the saved password for sync? y or n. The sync address of {id} changed.");
+        assert!(rig.any(&ask), "{id}: {}", rig.all());
+        if remember {
+            rig.confirm(Confirm::Yes);
+            assert!(rig.app.settings.catalogs.servers[id].sync_same_login);
+            assert_eq!(sync_password(&rig, id).as_deref(), Some(pw.as_str()));
+        } else {
+            rig.confirm(Confirm::No);
+            assert!(rig.any("Sync asks for its own password"), "{}", rig.all());
+            assert!(!rig.app.settings.catalogs.servers[id].sync_same_login);
+            assert_eq!(sync_password(&rig, id), None, "{id}: never sent there");
+            assert_eq!(rig.password(id).as_deref(), Some(pw.as_str()), "kept");
+        }
+        assert!(rig.any(&format!("then {id} Sync")), "{}", rig.all());
+        assert!(rig.app.catalog_origin_ok(id, Endpoint::Sync));
+    }
+}
+
+#[test]
+fn same_sign_in_is_this_computers_choice_bound_to_the_sync_address() {
+    let server = StandIn::start(open_catalog);
+    let catalog = server.address("/opds");
+    let sync = server.address("/sync");
+    let print = |a: &str| super::typed::origin_print(a).unwrap();
+    let mut settings = textweaver_store::Settings::default();
+    // Turned on by hand where this computer had it off.
+    settings.catalogs.servers.insert(
+        "same-on".into(),
+        CatalogServer {
+            name: "same-on".into(),
+            catalog: catalog.clone(),
+            username: "ada".into(),
+            sync: sync.clone(),
+            sync_same_login: true,
+            sync_username: "kobo".into(),
+            sync_home: true,
+            catalog_origin: print(&catalog),
+            sync_origin: print(&sync),
+            ..CatalogServer::default()
+        },
+    );
+    // Turned off by hand: nothing to hold back.
+    settings.catalogs.servers.insert(
+        "same-off".into(),
+        CatalogServer {
+            name: "same-off".into(),
+            catalog: catalog.clone(),
+            username: "ada".into(),
+            sync: sync.clone(),
+            sync_same_login: false,
+            sync_home: true,
+            catalog_origin: print(&catalog),
+            sync_origin: print(&sync) + super::SAME_LOGIN_MARK,
+            ..CatalogServer::default()
+        },
+    );
+    let p = credentials::Password::new("pw-same-on").unwrap();
+    credentials::store_catalog_secret(&credential_accounts("same-on")[0], &p).unwrap();
+    let mut rig = Rig::with_settings(settings);
+    let on = &rig.app.settings.catalogs.servers["same-on"];
+    assert!(!on.sync_same_login && !on.sync_home, "held");
+    assert_eq!(sync_password(&rig, "same-on"), None);
+    let off = &rig.app.settings.catalogs.servers["same-off"];
+    assert!(off.sync_home, "kept");
+    assert!(rig.app.catalog_origin_ok("same-off", Endpoint::Sync));
+    let effects = rig
+        .app
+        .catalog_accept_address("same-on", Endpoint::Sync, Some(then_said));
+    rig.app.adopt(&effects, true);
+    assert!(
+        rig.any("Use the saved password for sync? y or n"),
+        "{}",
+        rig.all()
+    );
+    rig.confirm(Confirm::No);
+    assert!(!rig.app.settings.catalogs.servers["same-on"].sync_same_login);
+    assert_eq!(sync_password(&rig, "same-on"), None);
+    assert_eq!(rig.stored("same-on").as_deref(), Some("pw-same-on"));
+}
+
+#[test]
+fn a_table_with_no_address_of_this_computers_own_never_inherits_a_secret() {
+    let server = StandIn::start(signed_catalog);
+    let table = |id: &str| CatalogServer {
+        name: id.into(),
+        catalog: server.address("/opds"),
+        username: "ada".into(),
+        ..CatalogServer::default()
+    };
+    // Before a password is asked for.
+    let id = "foreign-ask";
+    let p = credentials::Password::new("pw-foreign-ask").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut settings = textweaver_store::Settings::default();
+    settings.catalogs.servers.insert(id.into(), table(id));
+    let mut rig = Rig::with_settings(settings);
+    assert_eq!(rig.password(id), None, "held back");
+    let effects = rig
+        .app
+        .catalog_ask_password(id, Endpoint::Catalog, Some(then_said));
+    rig.app.adopt(&effects, true);
+    assert!(!rig.any("Keep the saved password"), "{}", rig.all());
+    assert_eq!(rig.app.prompt_purpose, PromptPurpose::CatalogPassword);
+    assert_eq!(rig.stored(id), None, "cleared");
+    // Opened in the form and saved.
+    let id = "foreign-form";
+    let p = credentials::Password::new("pw-foreign-form").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    let mut settings = textweaver_store::Settings::default();
+    settings.catalogs.servers.insert(id.into(), table(id));
+    let mut rig = Rig::with_settings(settings);
+    rig.action(ActionId::CatalogEdit);
+    rig.save();
+    assert!(!rig.any("Keep the saved password"), "{}", rig.all());
+    assert_eq!(rig.stored(id), None, "cleared");
+    assert!(
+        !server
+            .heads()
+            .iter()
+            .any(|h| h.to_ascii_lowercase().contains("authorization:")),
+        "the stale password was never sent"
+    );
+}
+
+#[test]
+fn the_forms_test_honors_sign_out_and_a_refused_password() {
+    let server = StandIn::start(signed_catalog);
+    for (id, how) in [("form-signed-out", "sign out"), ("form-refused", "refused")] {
+        let mut rig = Rig::new();
+        rig.saved(id, &server.address("/opds"), "pw-held-back");
+        if how == "sign out" {
+            rig.action(ActionId::CatalogSignOut);
+        } else {
+            rig.app.catalog_password_refused(id, Endpoint::Catalog);
+        }
+        let before = server.heads().len();
+        rig.action(ActionId::CatalogEdit);
+        rig.save();
+        let sent = server.heads()[before..]
+            .iter()
+            .any(|h| h.to_ascii_lowercase().contains("authorization:"));
+        assert!(!sent, "{how}: the held-back password was sent");
+        assert_eq!(rig.stored(id).as_deref(), Some("pw-held-back"), "{how}");
+    }
 }

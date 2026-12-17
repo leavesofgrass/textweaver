@@ -177,9 +177,11 @@ pub fn read_catalog_server_file(
         sync_match: file.sync_match,
         ..CatalogServer::default()
     };
-    // A separate sync user name means the sync login is its own.
-    server.sync_same_login = server.sync_username.trim().is_empty();
     server.clear_consents();
+    // A separate sync user name means the sync login is its own. The
+    // server opens in the form, where the reader sees this and saves it;
+    // no password of this computer is under its new id.
+    server.sync_same_login = server.sync_username.trim().is_empty();
     Ok((server, notes))
 }
 

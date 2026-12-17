@@ -484,11 +484,14 @@ fn export_then_import_changes_nothing() {
     // position sync device id, which never leaves.
     let mut moved = s.clone();
     moved.catalogs.device_id.clear();
-    let moved_text = {
-        let (_d3, c) = store();
-        saved(&c, &moved, &k);
-        read(&c, "settings.toml")
-    };
+    // Nor what a file may not set for a server (R3): each server arrives
+    // as one this computer did not have.
+    for server in moved.catalogs.servers.values_mut() {
+        server.take_consents_from(None);
+    }
+    let (_d3, c) = store();
+    saved(&c, &moved, &k);
+    let moved_text = read(&c, "settings.toml");
     for changed_only in [false, true] {
         for format in [ExportFormat::Json, ExportFormat::Toml] {
             let opts = ExportOptions {
@@ -516,14 +519,18 @@ fn export_then_import_changes_nothing() {
                 assert_eq!(b.load_detailed().settings, moved, "{opts:?} {mode:?}");
                 assert_eq!(b.load_keymap().unwrap(), k);
                 assert_eq!(read(&b, "settings.toml"), moved_text, "{opts:?} {mode:?}");
-                // And its export is the same document.
+                // And its export is the document that computer's settings
+                // give: the same as this one but for what never leaves.
                 let strip = |t: &str| {
                     t.lines()
                         .filter(|l| !l.contains("exported"))
                         .collect::<Vec<_>>()
                         .join("\n")
                 };
-                assert_eq!(strip(&b.export(opts).unwrap()), strip(&text));
+                assert_eq!(
+                    strip(&b.export(opts).unwrap()),
+                    strip(&c.export(opts).unwrap())
+                );
             }
         }
     }
