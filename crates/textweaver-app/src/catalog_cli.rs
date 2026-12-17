@@ -8,7 +8,9 @@
 //! directions all apply as they do in the app. What the app would ask
 //! (y or n) stays a question: [`App::cli_question`] names its kind, and
 //! the command line answers it only with the flag the reader gave for
-//! exactly that question, else answers no and says why.
+//! exactly that question. Else it answers nothing at all: [`App::cli_halt`]
+//! drops the question unanswered and stops every request, and the command
+//! says why.
 //!
 //! A run of the command line makes no request the reader did not ask for:
 //! [`App::cli_headless`] stops the quiet check's round and position sync's
@@ -21,19 +23,29 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use textweaver_catalog::EntryKind;
+use textweaver_catalog::model::ROW_NAME_MAX;
+use textweaver_catalog::{EntryKind, ROW_TITLE_MAX, clean_text, isolate};
 
 use crate::app::App;
+use crate::catalog_http::Secret;
 use crate::catalog_servers::{Endpoint, human_use_only};
 use crate::command::Effect;
 
 /// The kind of a yes-or-no question the app has open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliQuestion {
-    /// Sign in, or send a key, without encryption.
-    PlainHttp,
-    /// Is this server on your own network?
-    Home,
+    /// Sign in, or send a key, without encryption: to the sync address
+    /// when `sync`, else to the catalog's.
+    PlainHttp {
+        /// The question is about the sync address.
+        sync: bool,
+    },
+    /// Is this server on your own network? Of the sync address when
+    /// `sync`, else of the catalog's.
+    Home {
+        /// The question is about the sync address.
+        sync: bool,
+    },
     /// Follow a link into your own network?
     PrivateLink,
     /// An `http` link from an `https` catalog.
@@ -183,8 +195,16 @@ pub struct CliServer {
     pub catalog_host: Option<String>,
     /// The sync address's host, when it has one.
     pub sync_host: Option<String>,
+    /// The catalog address holds a key: kept in the password store, so
+    /// its host is not read for a list.
+    pub catalog_key: bool,
+    /// The sync address holds a key, likewise.
+    pub sync_key: bool,
     /// It signs in with a user name.
     pub signs_in: bool,
+    /// The settings say to remember its password; else it is asked each
+    /// time. Says nothing of whether one is kept.
+    pub remembers: bool,
     /// Its quiet check for new books is on.
     pub check_new: bool,
 }
@@ -213,8 +233,35 @@ pub enum PositionOp {
     Status,
     /// Fetches the other devices' place and goes there; sends nothing.
     Pull,
-    /// Sends the place here; fetches nothing.
+    /// Fetches the other devices' place first, then sends the place here,
+    /// unless the server holds a place further on.
     Push,
+}
+
+/// The fields of `tw catalog add`.
+#[derive(Clone, Copy, Debug)]
+pub struct CliNewServer<'a> {
+    /// Its name.
+    pub name: &'a str,
+    /// The catalog address; empty for none.
+    pub catalog: &'a str,
+    /// The user name; empty for none.
+    pub user: &'a str,
+    /// The password, used for this save only; empty for none.
+    pub password: &'a Secret,
+    /// The sync address; empty for none.
+    pub sync: &'a str,
+    /// Turn the quiet check for new books on.
+    pub check_new: bool,
+}
+
+/// How `tw catalog check` found a server's sync sign-in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliSyncCheck {
+    /// The server took the user name and key.
+    SignedIn,
+    /// It did not: this reason, in words.
+    Failed(String),
 }
 
 /// The facts of a book's position sync, read without a request.
@@ -251,9 +298,17 @@ impl App {
             .map(|(id, _)| id.clone())
     }
 
-    /// The saved servers, in settings order.
+    /// The saved servers, in settings order, as the settings say: the
+    /// password store is never read, so an address that holds a key shows
+    /// no host.
     pub fn cli_servers(&self) -> Vec<CliServer> {
-        let host = |id: &str, end: Endpoint| self.catalog_address(id, end).ok().map(|a| a.host());
+        // A plain address is parsed from the settings; a secret one would
+        // be read from the store, so it is not.
+        let host = |id: &str, end: Endpoint, secret: bool| {
+            (!secret)
+                .then(|| self.catalog_address(id, end).ok().map(|a| a.host()))
+                .flatten()
+        };
         self.settings
             .catalogs
             .servers
@@ -263,13 +318,53 @@ impl App {
                 name: self.catalog_server_name(id),
                 catalog_host: s
                     .has_catalog()
-                    .then(|| host(id, Endpoint::Catalog))
+                    .then(|| host(id, Endpoint::Catalog, s.address_is_secret))
                     .flatten(),
-                sync_host: s.has_sync().then(|| host(id, Endpoint::Sync)).flatten(),
+                sync_host: s
+                    .has_sync()
+                    .then(|| host(id, Endpoint::Sync, s.sync_address_is_secret))
+                    .flatten(),
+                catalog_key: s.has_catalog() && s.address_is_secret,
+                sync_key: s.has_sync() && s.sync_address_is_secret,
                 signs_in: !s.username.trim().is_empty(),
+                remembers: s.remember_password,
                 check_new: s.check_new,
             })
             .collect()
+    }
+
+    /// True when `text`, typed as a catalog address (or a sync address
+    /// when `sync`), holds a key or a password, by the same test the
+    /// server form uses: such an address is a secret, never a command line
+    /// argument.
+    pub fn cli_address_holds_key(&self, text: &str, sync: bool) -> bool {
+        self.catalog_servers_cli_holds_key(text, sync)
+    }
+
+    /// Stops the run at a refused question, answering nothing: every
+    /// question and form is dropped unanswered, every request under way is
+    /// stopped as the app's Stop does (a download's partial file goes once
+    /// its thread ends), and nothing waiting starts. Nothing is recorded
+    /// for the question.
+    pub fn cli_halt(&mut self) {
+        self.position_sync_cli_halt();
+        self.catalog_browse_cli_halt();
+        self.catalog_servers_cli_halt();
+        self.catalog_check_cli_halt();
+        self.catalog_download_cli_halt();
+    }
+
+    /// True while a download stopped by [`App::cli_halt`] is still ending:
+    /// its partial file goes when it has.
+    pub fn cli_halting(&self) -> bool {
+        self.catalog_download_cli_ending()
+    }
+
+    /// A number that grows while the catalogs' requests make progress (a
+    /// download's bytes): the command line's time limit counts from its
+    /// last change.
+    pub fn cli_progress(&self) -> u64 {
+        self.catalog_download_cli_progress()
     }
 
     /// The question open now, by kind.
@@ -307,6 +402,7 @@ impl App {
             let mut effects = app.poll_writes();
             effects.extend(app.catalog_tick(now));
             effects.extend(app.position_sync_tick(now));
+            effects.extend(app.position_sync_cli_tick());
             effects.extend(app.catalog_check_tick(now));
             effects.extend(app.catalog_downloads_tick(now));
             effects.extend(app.catalog_servers_tick());
@@ -336,16 +432,10 @@ impl App {
 
     /// `tw catalog add`: the server form for a new server, filled in with
     /// these fields and saved as Enter in the form saves it, its test
-    /// first. `password` is used only for this save.
-    pub fn cli_add_server(
-        &mut self,
-        name: &str,
-        catalog: &str,
-        user: &str,
-        password: &str,
-        sync: &str,
-    ) -> Vec<Effect> {
-        self.entry(|app| app.catalog_servers_cli_add(name, catalog, user, password, sync))
+    /// first. `password` is used only for this save. `check_new` turns the
+    /// quiet check on, and the form asks about it as it does in the app.
+    pub fn cli_add_server(&mut self, fields: CliNewServer<'_>) -> Vec<Effect> {
+        self.entry(|app| app.catalog_servers_cli_add(&fields))
     }
 
     /// `tw catalog forget`: asks to forget server `id`, as the app does.
@@ -418,13 +508,21 @@ impl App {
             .catalog_address(id, Endpoint::Catalog)
             .is_ok_and(|a| human_use_only(&a.host()));
         let server_name = self.catalog_server_name(id);
+        // Cleaned, cut and wrapped for their writing direction, as a row
+        // of the catalog list is (R7).
+        let shown = |t: &str, max: usize| isolate(&clean_text(t, max));
         entries
             .iter()
             .map(|e| CliBook {
                 server: id.to_owned(),
                 server_name: server_name.clone(),
-                title: textweaver_catalog::clean_text(&e.title, 120),
-                authors: e.authors.iter().take(3).cloned().collect(),
+                title: shown(&e.title, ROW_TITLE_MAX),
+                authors: e
+                    .authors
+                    .iter()
+                    .take(3)
+                    .map(|a| shown(a, ROW_NAME_MAX))
+                    .collect(),
                 human_use_only: human,
                 is_book: e.kind() == EntryKind::Book,
             })
@@ -458,8 +556,30 @@ impl App {
         self.position_sync_cli_facts()
     }
 
-    /// Runs `op` for the open book. What it came to is said in words.
-    pub fn cli_position(&mut self, op: PositionOp) -> Vec<Effect> {
-        self.entry(|app| app.position_sync_cli(op))
+    /// Runs `op` for the open book. What it came to is said in words; a
+    /// refusal (sync off, no server, a direction that does not allow it)
+    /// is said as an error. `over_further` lets a push go over a place
+    /// further on that the server holds, for this run only.
+    pub fn cli_position(&mut self, op: PositionOp, over_further: bool) -> Vec<Effect> {
+        self.entry(|app| app.position_sync_cli_start(op, over_further))
+    }
+
+    /// True when the last push was held back because the server holds a
+    /// place further on.
+    pub fn cli_position_held_further(&self) -> bool {
+        self.position_sync_cli_held()
+    }
+
+    /// `tw catalog check`: position sync's sign-in check (`users/auth`)
+    /// for server `id`, through the same connection, consents and gate as
+    /// a sync. Its answer comes in [`App::cli_sync_checked`].
+    pub fn cli_check_sync(&mut self, id: &str) -> Vec<Effect> {
+        self.entry(|app| app.position_sync_cli_check(id))
+    }
+
+    /// How the sync sign-in check ended; `None` while it runs, or when it
+    /// stopped before a request (what was said says why).
+    pub fn cli_sync_checked(&self) -> Option<CliSyncCheck> {
+        self.position_sync_cli_checked()
     }
 }

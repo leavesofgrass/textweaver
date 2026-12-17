@@ -16,12 +16,58 @@ impl App {
                 Ask::SaveOnly(_) => CliQuestion::UnreadableFormat,
                 Ask::Pending(_, Pending::PlainLink) => CliQuestion::PlainLink,
                 Ask::Pending(_, Pending::PrivateLink(_)) => CliQuestion::PrivateLink,
-                Ask::Pending(_, Pending::Home(_)) => CliQuestion::Home,
-                Ask::Pending(_, Pending::PlainHttp) => CliQuestion::PlainHttp,
+                Ask::Pending(_, Pending::Home(_)) => CliQuestion::Home { sync: false },
+                Ask::Pending(_, Pending::PlainHttp) => CliQuestion::PlainHttp { sync: false },
                 Ask::Pending(_, Pending::Password) | Ask::Cancel(_) | Ask::Quit => {
                     CliQuestion::Other
                 }
             })
+    }
+
+    /// A refused question, or the command line's time limit: the question
+    /// dropped unanswered, every download under way stopped as Stop in
+    /// Downloads stops it (its partial file goes once its thread ends),
+    /// and every one waiting stopped before it starts.
+    pub(crate) fn catalog_download_cli_halt(&mut self) {
+        self.catalog_downloads.question = None;
+        let mut stopping = Vec::new();
+        let mut changed = false;
+        for item in &mut self.catalog_downloads.items {
+            match item.state {
+                State::Running(_) => {
+                    let state = std::mem::replace(&mut item.state, State::Stopped);
+                    stopping.push((state, item.book.clone(), item.partial_at.clone()));
+                }
+                State::Waiting => item.state = State::Stopped,
+                _ => continue,
+            }
+            changed = true;
+        }
+        if !changed {
+            return;
+        }
+        for (state, book, at) in stopping {
+            let at = at.or_else(|| self.catalog_download_folder(&book.server));
+            self.catalog_download_let_go(state, &book, at, true);
+        }
+        self.catalog_downloads_save();
+    }
+
+    /// True while a stopped download's thread is still ending.
+    pub(crate) fn catalog_download_cli_ending(&self) -> bool {
+        !self.catalog_downloads.ending.is_empty()
+    }
+
+    /// The bytes the downloads under way have kept so far.
+    pub(crate) fn catalog_download_cli_progress(&self) -> u64 {
+        self.catalog_downloads
+            .items
+            .iter()
+            .map(|i| match &i.state {
+                State::Running(run) => run.kept,
+                _ => 0,
+            })
+            .sum()
     }
 
     /// True while a download runs or waits for its turn.

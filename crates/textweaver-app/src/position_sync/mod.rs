@@ -232,6 +232,8 @@ pub(crate) struct PositionSync {
     /// The command line's `tw position` under way: what it does instead
     /// of offering, sending or asking again.
     pub(crate) cli: Option<crate::catalog_cli::PositionOp>,
+    /// The command line's run: its push flag and its sign-in check.
+    cli_run: cli::CliRun,
     /// Tests only: the server each book was downloaded from.
     #[cfg(test)]
     pub(crate) origins: BTreeMap<String, String>,
@@ -274,8 +276,8 @@ fn sent_key(here: &place::Here) -> String {
 /// After a password typed, or an address accepted, for "Sync my place
 /// now": it runs again.
 fn now_after_answer(app: &mut App, _id: &str, _end: Endpoint) -> Vec<Effect> {
-    if let Some(op) = app.position_sync.cli {
-        return app.position_sync_cli(op);
+    if app.position_sync.cli.is_some() {
+        return app.position_sync_cli_again();
     }
     app.position_sync_now()
 }
@@ -1246,8 +1248,8 @@ impl App {
             return vec![Effect::Redraw];
         }
         self.catalog_save_answer(&id, Endpoint::Sync, answer);
-        if let Some(op) = self.position_sync.cli {
-            return self.position_sync_cli(op);
+        if self.position_sync.cli.is_some() {
+            return self.position_sync_cli_again();
         }
         if manual {
             return self.position_sync_now();
@@ -1341,7 +1343,13 @@ impl App {
                     self.ps_resend_kept(&job.server, &job.book);
                     return vec![Effect::Redraw];
                 }
-                if self.position_sync.cli.is_none() && self.ps_may_send(&job.book, &job.server) {
+                // The command line's status and pull send nothing; its
+                // push sends.
+                let sends = self
+                    .position_sync
+                    .cli
+                    .is_none_or(|op| op == crate::catalog_cli::PositionOp::Push);
+                if sends && self.ps_may_send(&job.book, &job.server) {
                     return self.ps_send_here(&job.server, &job.book, true);
                 }
                 let m = self.msg_args("position-sync-none", &args!["server" => name]);
@@ -1438,6 +1446,9 @@ impl App {
         if self.ps_book().map(|(b, _)| b) != Some(job.book.clone()) {
             return vec![Effect::Redraw];
         }
+        if self.position_sync.cli.is_some() {
+            return self.position_sync_cli_place(job, p);
+        }
         if !self.ps_may_receive(&job.book, &job.server) {
             return self.ps_after_stay(job);
         }
@@ -1466,7 +1477,7 @@ impl App {
                 let m = self.msg_args("position-sync-not-found", &args!["device" => device]);
                 self.tell(&m);
             }
-            if job.manual && self.position_sync.cli.is_none() {
+            if job.manual {
                 // The reader asked: this place is sent, quietly.
                 return self.ps_send_here(&job.server, &job.book, false);
             }
@@ -1512,9 +1523,6 @@ impl App {
             time: p.time,
             manual: job.manual,
         };
-        if self.position_sync.cli.is_some() {
-            return self.position_sync_cli_offer(&offer);
-        }
         if go {
             if job.manual && !matches!(self.playback, Playback::Reading) {
                 return self.ps_go(&offer);
@@ -1531,9 +1539,6 @@ impl App {
     fn ps_after_stay(&mut self, job: &Job) -> Vec<Effect> {
         if !job.manual {
             return vec![Effect::Redraw];
-        }
-        if self.position_sync.cli.is_some() {
-            return self.position_sync_cli_stay(job);
         }
         if self.ps_may_send(&job.book, &job.server) {
             return self.ps_send_here(&job.server, &job.book, true);

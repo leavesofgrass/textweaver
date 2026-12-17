@@ -9,6 +9,15 @@ impl App {
         self.catalog_check.round_queued = true;
     }
 
+    /// A refused question: the check under way stopped, and the servers
+    /// still waiting never asked.
+    pub(crate) fn catalog_check_cli_halt(&mut self) {
+        self.catalog_check.queue.clear();
+        if let Some(job) = self.catalog_check.job.take() {
+            job.cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// True while a check runs or waits for its turn.
     pub(crate) fn catalog_check_cli_busy(&self) -> bool {
         self.catalog_check.job.is_some() || !self.catalog_check.queue.is_empty()

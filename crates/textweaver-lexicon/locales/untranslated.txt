@@ -550,6 +550,7 @@ position-sync-book-none
 position-sync-book-set
 position-sync-changed-not-moved
 position-sync-changed-not-saved
+position-sync-check-failed
 position-sync-failed
 position-sync-keep-catalog-ask
 position-sync-keep-moved-ask
@@ -571,6 +572,10 @@ position-sync-offer-dropped
 position-sync-own-password
 position-sync-pending
 position-sync-plain-http-ask
+position-sync-pull-stays
+position-sync-pull-would-go
+position-sync-pull-would-stay
+position-sync-push-further
 position-sync-receive-only
 position-sync-refused
 position-sync-refused-catalog-kept
@@ -583,7 +588,6 @@ position-sync-signed-in
 position-sync-status-chapter
 position-sync-status-page
 position-sync-status-percent
-position-sync-stays
 position-sync-unreachable
 position-sync-up-to-date
 position-sync-user-bad

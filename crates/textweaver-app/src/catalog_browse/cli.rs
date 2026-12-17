@@ -7,11 +7,23 @@ impl App {
     /// The open question of browsing, by kind.
     pub(crate) fn catalog_browse_cli_question(&self) -> Option<CliQuestion> {
         self.catalog_browse.question.as_ref().map(|q| match q {
-            Question::Home(..) => CliQuestion::Home,
+            Question::Home(..) => CliQuestion::Home { sync: false },
             Question::PrivateLink(..) => CliQuestion::PrivateLink,
-            Question::PlainHttp(..) => CliQuestion::PlainHttp,
+            Question::PlainHttp(..) => CliQuestion::PlainHttp { sync: false },
             Question::PlainLink(..) => CliQuestion::PlainLink,
         })
+    }
+
+    /// A refused question: dropped unanswered, the request under way
+    /// stopped, and Search all's servers not yet asked never asked.
+    pub(crate) fn catalog_browse_cli_halt(&mut self) {
+        self.catalog_browse.question = None;
+        if let Some(job) = self.catalog_browse.job.take() {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        if let Some(s) = self.catalog_browse.search_all.as_mut() {
+            s.queue.clear();
+        }
     }
 
     /// Opens server `id` as Enter on its row does, at its first page:

@@ -116,8 +116,12 @@ impl SaveQuestion {
         match self.kind {
             SaveAsk::KeepPassword(_) => Q::KeepPassword,
             SaveAsk::SameLogin => Q::SameSignIn,
-            SaveAsk::PlainHttp(_) => Q::PlainHttp,
-            SaveAsk::Home(_) => Q::Home,
+            SaveAsk::PlainHttp(end) => Q::PlainHttp {
+                sync: end == Endpoint::Sync,
+            },
+            SaveAsk::Home(end) => Q::Home {
+                sync: end == Endpoint::Sync,
+            },
             SaveAsk::TryHttp(_) => Q::TryHttp,
             SaveAsk::Untested(_) => Q::SaveUntested,
             SaveAsk::CheckNew => Q::CheckNew,
