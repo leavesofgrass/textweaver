@@ -329,9 +329,7 @@ impl App {
     /// id, from its download record. None for a book with no record, a
     /// sample, or a record whose server is forgotten.
     pub(crate) fn position_sync_book_origin(&self, book: &str) -> Option<String> {
-        self.ps_record(book)
-            .filter(|b| !b.sample)
-            .map(|b| b.server)
+        self.ps_record(book).filter(|b| !b.sample).map(|b| b.server)
     }
 
     /// Book `book`'s own sync choice, from its download record: none for

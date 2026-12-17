@@ -1507,6 +1507,12 @@ fn a_newer_copy_of_a_downloaded_book_is_said_and_nothing_more_is_fetched() {
     files.sort();
     assert_eq!(
         files,
-        [".textweaver", "book-1.epub", "book-2.epub", "book-3.epub", "book-9.epub"]
+        [
+            ".textweaver",
+            "book-1.epub",
+            "book-2.epub",
+            "book-3.epub",
+            "book-9.epub"
+        ]
     );
 }

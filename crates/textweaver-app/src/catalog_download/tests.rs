@@ -1608,7 +1608,14 @@ fn a_newer_copy_is_shown_by_entry_id_and_downloads_beside_the_old() {
     // Two entries with the same title; only the first was downloaded.
     let entries = format!(
         "{}{}",
-        entry(1, "Moby-Dick", "Herman Melville", "/get/1", "text/plain", None),
+        entry(
+            1,
+            "Moby-Dick",
+            "Herman Melville",
+            "/get/1",
+            "text/plain",
+            None
+        ),
         entry(2, "Moby-Dick", "Ada Example", "/get/2", "text/plain", None)
     );
     let s = StandIn::start(move |req| match req.path.as_str() {
@@ -1641,7 +1648,10 @@ fn a_newer_copy_is_shown_by_entry_id_and_downloads_beside_the_old() {
         app.dispatch(Command::Action(ActionId::Catalogs));
         enter_on(&mut app, "Example Library");
         let rows = rows_for(&app, "Moby-Dick");
-        assert!(rows[0].starts_with("Downloaded. Moby-Dick"), "{kept:?} {rows:?}");
+        assert!(
+            rows[0].starts_with("Downloaded. Moby-Dick"),
+            "{kept:?} {rows:?}"
+        );
         enter_on(&mut app, "Downloaded. Moby-Dick");
         assert!(
             !items(&app).iter().any(|t| t == "Download the newer copy"),

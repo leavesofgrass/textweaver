@@ -188,11 +188,7 @@ struct Rig {
 }
 
 /// An app over the folders in `tmp`, with server `id` as `server`.
-fn app_in(
-    tmp: &std::path::Path,
-    id: &str,
-    server: &CatalogServer,
-) -> (App, Shared<LogAnnouncer>) {
+fn app_in(tmp: &std::path::Path, id: &str, server: &CatalogServer) -> (App, Shared<LogAnnouncer>) {
     let said = Shared::new(LogAnnouncer::default());
     let mut app = App::new(AppConfig {
         announcer: Box::new(said.clone()),
@@ -1142,7 +1138,10 @@ fn a_book_not_from_a_catalog_keeps_no_choice_and_says_so() {
         r.texts()
     );
     let book = r.book();
-    assert!(!r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
+    assert!(
+        !r.app
+            .position_sync_set_book_choice(&book, Some(Choice::Off))
+    );
     assert_eq!(r.app.position_sync_book_choice(&book), None);
 }
 
@@ -1219,7 +1218,10 @@ fn apply(r: &mut Rig, id: &str, change: Change, elsewhere: &StandIn) {
         }
         Change::BookOff => {
             let book = r.book();
-            assert!(r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
+            assert!(
+                r.app
+                    .position_sync_set_book_choice(&book, Some(Choice::Off))
+            );
         }
         Change::SignOut => {
             let _ = r.app.catalog_sign_out();
@@ -1369,7 +1371,10 @@ fn no_sync_for_this_book_drops_its_kept_places() {
     r.pause_send(Instant::now() + Duration::from_secs(60));
     assert_eq!(r.unsent(), 1);
     let book = r.book();
-    assert!(r.app.position_sync_set_book_choice(&book, Some(Choice::Off)));
+    assert!(
+        r.app
+            .position_sync_set_book_choice(&book, Some(Choice::Off))
+    );
     assert_eq!(r.unsent(), 0);
 }
 
