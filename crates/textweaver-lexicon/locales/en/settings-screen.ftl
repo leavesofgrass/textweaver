@@ -263,7 +263,6 @@ section-speaking-text = Speaking text
 section-documents = Documents
 section-math = Math
 section-morse = Morse code
-section-morse-comfort = Morse code: keying comfort
 section-morse-keys = Morse code: keys
 section-morse-typing = Morse code: typing
 section-morse-practice = Morse code: learning

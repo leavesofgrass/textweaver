@@ -210,6 +210,9 @@ pub const SECTIONS: &[Section] = &[
             "braille.viewer_cell_outlines",
         ],
     },
+    // The sound of Morse code and the keyer's timing (beta 7, wave 4): the
+    // listening speed and tone, the keyer and how it times dits and dahs,
+    // then the sidetone. Fifteen rows, the most a section holds.
     Section {
         id: "morse",
         title: "Morse code",
@@ -220,8 +223,10 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.volume",
             "speech.cw.keyer",
             "speech.cw.keying_wpm",
-            "speech.cw.keying_speed_from_hand",
-            "speech.cw.swap_paddles",
+            "speech.cw.keyer_memory",
+            "speech.cw.keyer_weight",
+            "speech.cw.keyer_dah",
+            "speech.cw.repeat_pause_ms",
             "speech.cw.sidetone",
             "speech.cw.sidetone_hz",
             "speech.cw.sidetone_low_delay",
@@ -229,27 +234,10 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.sidetone_edge_ms",
         ],
     },
-    // How the keyer, the decoder and the key feel (beta 7, wave 4): the
-    // order of the spec's Part D, after the speed and keyer above.
-    Section {
-        id: "morse-comfort",
-        title: "Morse code: keying comfort",
-        paths: &[
-            "speech.cw.keyer_dah",
-            "speech.cw.repeat_pause_ms",
-            "speech.cw.keyer_memory",
-            "speech.cw.keyer_weight",
-            "speech.cw.contact_filter_ms",
-            "speech.cw.letter_gap",
-            "speech.cw.auto_space",
-            "speech.cw.word_gap",
-            "speech.cw.decoder_patience",
-            "speech.cw.profile_per_input",
-            "speech.cw.profiles",
-        ],
-    },
     // Every way to key, in one run of rows, after the row "Keying now"
-    // ([`KEYING_NOW`], added by `paths_now`, since it is not a setting).
+    // ([`KEYING_NOW`], added by `paths_now`, since it is not a setting);
+    // then what belongs to the key: its paddles, its contacts and the
+    // settings kept for each key.
     Section {
         id: KEYS_SECTION,
         title: "Morse code: keys",
@@ -264,8 +252,15 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.dah_note",
             "speech.cw.straight_note",
             "speech.cw.midi_channel",
+            "speech.cw.swap_paddles",
+            "speech.cw.contact_filter_ms",
+            "speech.cw.profile_per_input",
+            "speech.cw.profiles",
         ],
     },
+    // What keyed Morse code types, then how the decoder reads the hand:
+    // the gaps, its patience, and the paddle speed it takes from a
+    // straight key.
     Section {
         id: "morse-typing",
         title: "Morse code: typing",
@@ -280,6 +275,11 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.code_palette",
             "speech.cw.code_shift_figures",
             "speech.cw.code_shift_signs",
+            "speech.cw.letter_gap",
+            "speech.cw.auto_space",
+            "speech.cw.word_gap",
+            "speech.cw.decoder_patience",
+            "speech.cw.keying_speed_from_hand",
         ],
     },
     Section {

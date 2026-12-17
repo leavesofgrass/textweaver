@@ -211,7 +211,6 @@ prompt-catalog-search
 prompt-catalog-search-all
 prompt-catalog-sync-password
 section-catalogs
-section-morse-comfort
 section-morse-tree
 setting-catalogs-check-hours
 setting-catalogs-check-hours-help

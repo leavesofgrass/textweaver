@@ -384,7 +384,9 @@ fn settings_sections_match_their_tree_snapshots() {
     let app = app(dir.path());
     let p = Palette::galaxy();
     let form = SettingsForm::for_window(&app);
-    let wanted = ["reading", "display", "braille"];
+    // Morse code (beta 7, wave 4): its sidetone level is a number row at
+    // its named first step, read as words ("same as CW tone level").
+    let wanted = ["reading", "display", "braille", "morse"];
     let mut done = 0;
     for (i, key) in form.sections.iter().enumerate() {
         if !wanted.contains(key) {
