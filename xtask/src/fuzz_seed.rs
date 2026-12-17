@@ -153,6 +153,47 @@ const TARGETS: &[(&str, &[Seeds])] = &[
         "captions",
         &[seeds("fixtures/captions", &["srt", "vtt"], false)],
     ),
+    // Beta 7: reading position sync. A sync server's answers to a fetch
+    // and a send, and position strings from other devices.
+    (
+        "kosync_fetch",
+        &[seeds("fixtures/b7/kosync", &["json"], false)],
+    ),
+    (
+        "kosync_send",
+        &[seeds("fixtures/b7/kosync", &["json"], false)],
+    ),
+    (
+        "position",
+        &[seeds("fixtures/b7/position", &["txt"], false)],
+    ),
+    // Beta 7: book catalogs (OPDS 1 as XML, OPDS 2 as JSON), from the
+    // catalog crate's own test pages, and the cleaner their text goes
+    // through, from the same pages.
+    (
+        "catalog_opds1",
+        &[seeds(
+            "crates/textweaver-catalog/tests/data",
+            &["xml"],
+            false,
+        )],
+    ),
+    (
+        "catalog_opds2",
+        &[seeds(
+            "crates/textweaver-catalog/tests/data",
+            &["json"],
+            false,
+        )],
+    ),
+    (
+        "catalog_clean",
+        &[seeds(
+            "crates/textweaver-catalog/tests/data",
+            &["xml", "json"],
+            false,
+        )],
+    ),
 ];
 
 /// The repository root.

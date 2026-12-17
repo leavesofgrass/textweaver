@@ -3,15 +3,20 @@
 //!
 //! The protocol, as section A of the research report gives it (binding,
 //! R6): no path prefix and no version in the address, the sign-in in two
-//! headers ([`HEADER_USER`], [`HEADER_KEY`]) with the protocol's Accept
-//! type ([`ACCEPT`]), three routes ([`Route`]), success as 200 only, and
+//! headers ([`HEADER_USER`](crate::kosync::HEADER_USER),
+//! [`HEADER_KEY`](crate::kosync::HEADER_KEY)) with the protocol's Accept
+//! type ([`ACCEPT`](crate::kosync::ACCEPT)), three routes
+//! ([`Route`](crate::kosync::Route)), success as 200 only, and
 //! 2 and 5 seconds for a place, 5 and 10 for the sign-in check
-//! ([`Route::timeouts`]).
+//! ([`Route::timeouts`](crate::kosync::Route::timeouts)).
 //!
 //! The client (`textweaver-app`) sends the requests these forms describe
-//! and hands back the status and the body; [`read_fetch`], [`read_send`]
-//! and [`read_check`] turn them into the fixed outcomes R6 lists. Nothing
-//! here keeps or shows a server's address, and a [`UserKey`] has no
+//! and hands back the status and the body;
+//! [`read_fetch`](crate::kosync::read_fetch),
+//! [`read_send`](crate::kosync::read_send) and
+//! [`read_check`](crate::kosync::read_check) turn them into the fixed
+//! outcomes R6 lists. Nothing here keeps or shows a server's address, and
+//! a [`UserKey`](crate::kosync::UserKey) has no
 //! readable debug form.
 //!
 //! The key is the whole credential: the lowercase hex MD5 of the

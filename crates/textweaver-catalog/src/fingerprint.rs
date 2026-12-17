@@ -2,15 +2,17 @@
 //!
 //! Two ways, as KOReader has them:
 //!
-//! - [`partial_md5`] (the default, `content`): one MD5 over up to twelve
-//!   samples of 1,024 bytes, read at [`OFFSETS`], stopping at the end of
+//! - [`partial_md5`](crate::fingerprint::partial_md5) (the default,
+//!   `content`): one MD5 over up to twelve samples of 1,024 bytes, read
+//!   at [`OFFSETS`](crate::fingerprint::OFFSETS), stopping at the end of
 //!   the source, a short last sample included. Only the very same file
 //!   gives the same fingerprint; a book converted again, or downloaded
 //!   elsewhere, is another book to the server.
-//! - [`file_name_md5`] (`file_name`): the MD5 of the file's name with its
-//!   extension and no folder.
+//! - [`file_name_md5`](crate::fingerprint::file_name_md5) (`file_name`):
+//!   the MD5 of the file's name with its extension and no folder.
 //!
-//! Both give 32 lowercase hex characters, a [`Fingerprint`]. MD5 here is
+//! Both give 32 lowercase hex characters, a
+//! [`Fingerprint`](crate::fingerprint::Fingerprint). MD5 here is
 //! the protocol's requirement, not a security choice.
 //!
 //! The first offset is 0, not 256: KOReader's loop runs from -1, and
