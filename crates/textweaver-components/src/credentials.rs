@@ -202,14 +202,36 @@ pub enum SignIn {
     Stored,
 }
 
-/// Tests only (`fake::memory_credentials`): `Some` replaces the system
-/// credential store with this memory, by account, and `gh` is never run,
-/// so no test reads or writes a real secret.
-static MEMORY: Mutex<Option<BTreeMap<String, String>>> = Mutex::new(None);
+/// True in a test build: this crate's own tests, or a build with the
+/// `memory-credentials` feature, which the dev-dependencies of every crate
+/// whose tests can reach credentials switch on. Then a store in memory is
+/// the only one from the first instruction, the system store is compiled
+/// out and `gh` is never run, so no test reads, writes or removes a real
+/// secret, whatever order its tests run in.
+const MEMORY_ONLY: bool = cfg!(any(test, feature = "memory-credentials"));
 
-/// Switches this process to a memory store and no `gh` (tests). The first
-/// call makes it empty; later calls keep what other tests in the same
-/// process stored, so tests running at once do not wipe each other.
+/// True when this build can reach the system's credential store: a build
+/// of the program with the `credentials` feature, never a test build.
+pub const fn system_store_in_build() -> bool {
+    cfg!(all(
+        feature = "credentials",
+        not(any(test, feature = "memory-credentials"))
+    ))
+}
+
+/// The memory store: `Some` from the start in a test build
+/// ([`MEMORY_ONLY`]), by account; `None` in the program, which uses the
+/// system store.
+static MEMORY: Mutex<Option<BTreeMap<String, String>>> = Mutex::new(if MEMORY_ONLY {
+    Some(BTreeMap::new())
+} else {
+    None
+});
+
+/// Kept for the tests that call it (`fake::memory_credentials`): a test
+/// build already uses the memory store only, so this changes nothing
+/// there. Outside a test build it switches this process to the memory
+/// store; later calls keep what was stored.
 pub(crate) fn use_memory() {
     if let Ok(mut m) = MEMORY.lock()
         && m.is_none()
@@ -315,7 +337,7 @@ pub fn find_token() -> Option<(Token, SignIn)> {
 /// answer; a `gh` that is missing, signed out, or slow (10 seconds) gives
 /// none.
 pub fn gh_token() -> Option<Token> {
-    if memory(|_| ()).is_some() {
+    if MEMORY_ONLY || memory(|_| ()).is_some() {
         return None;
     }
     let gh = textweaver_core::process::find_program("gh")?;
@@ -348,8 +370,12 @@ pub fn forget_token() -> Result<bool, String> {
 }
 
 /// The system credential store, through `keyring` (feature
-/// `credentials`).
-#[cfg(feature = "credentials")]
+/// `credentials`), in a build of the program only: never compiled into a
+/// test build ([`system_store_in_build`]).
+#[cfg(all(
+    feature = "credentials",
+    not(any(test, feature = "memory-credentials"))
+))]
 mod store {
     /// The credential store entry's service: the program, nothing
     /// personal.
@@ -396,8 +422,13 @@ mod store {
     }
 }
 
-/// A build without the credential store keeps nothing.
-#[cfg(not(feature = "credentials"))]
+/// A build without the system credential store keeps nothing there: a
+/// build without the `credentials` feature, and every test build, whose
+/// only store is the memory.
+#[cfg(not(all(
+    feature = "credentials",
+    not(any(test, feature = "memory-credentials"))
+)))]
 mod store {
     pub(super) fn get(_account: &str) -> Option<String> {
         None
@@ -415,6 +446,16 @@ mod store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_build_has_only_the_memory_store_from_the_start() {
+        assert!(!system_store_in_build(), "the system store is compiled out");
+        const { assert!(MEMORY_ONLY) };
+        // No call switched anything on: the memory is there already.
+        assert!(memory(|_| ()).is_some());
+        assert!(has_store());
+        assert_eq!(gh_token(), None, "tests never run gh");
+    }
 
     #[test]
     fn a_token_is_checked_and_never_printed() {

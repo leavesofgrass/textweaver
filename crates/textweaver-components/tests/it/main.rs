@@ -5,3 +5,4 @@
 mod common;
 mod download;
 mod install;
+mod memory_credentials;

@@ -43,6 +43,8 @@ sha2 = { workspace = true, optional = true }
 sha1 = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Tests use a credential store in memory only, never the system's.
+textweaver-components = { workspace = true, features = ["memory-credentials"] }
 proptest.workspace = true
 tempfile.workspace = true
 

@@ -77,6 +77,8 @@ arboard = { workspace = true, optional = true, features = ["wayland-data-control
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
 
 [dev-dependencies]
+# Tests use a credential store in memory only, never the system's.
+textweaver-components = { workspace = true, features = ["memory-credentials"] }
 tempfile.workspace = true
 
 [lints]
