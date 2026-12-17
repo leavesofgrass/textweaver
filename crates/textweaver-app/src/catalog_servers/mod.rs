@@ -427,7 +427,10 @@ impl App {
                     s.signed_in.remove(&(id.clone(), end));
                     // A password prompt open for it would keep what is
                     // typed for the old address.
-                    if s.asking.as_ref().is_some_and(|a| a.id == id && a.end == end) {
+                    if s.asking
+                        .as_ref()
+                        .is_some_and(|a| a.id == id && a.end == end)
+                    {
                         s.asking = None;
                     }
                     self.catalog_bump(&id);

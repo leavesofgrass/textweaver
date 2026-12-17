@@ -837,7 +837,12 @@ impl Rig {
         let _ = self.app.wait_for_writes();
         let store = SettingsStore::new(Paths::under(self._tmp.path()));
         assert!(
-            store.load_detailed().settings.catalogs.servers.contains_key(id),
+            store
+                .load_detailed()
+                .settings
+                .catalogs
+                .servers
+                .contains_key(id),
             "this computer's entry is on disk"
         );
         let plan = store.plan_import(&text, mode).unwrap();
@@ -1362,7 +1367,8 @@ fn a_moved_sync_address_asks_before_the_catalog_password_goes_to_it() {
             .app
             .catalog_accept_address(id, Endpoint::Sync, Some(then_said));
         rig.app.adopt(&effects, true);
-        let ask = format!("Use the saved password for sync? y or n. The sync address of {id} changed.");
+        let ask =
+            format!("Use the saved password for sync? y or n. The sync address of {id} changed.");
         assert!(rig.any(&ask), "{id}: {}", rig.all());
         if remember {
             rig.confirm(Confirm::Yes);
