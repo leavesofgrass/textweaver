@@ -1357,9 +1357,20 @@ fn a_links_query_is_kept_in_memory_only() {
     let now = std::fs::read_to_string(&queue).unwrap();
     assert!(!now.contains("SECRET-OLD"), "{now}");
     assert_eq!(states(&again), ["held"]);
+    assert!(
+        again
+            .status_text()
+            .starts_with("1 download from last time must be chosen again"),
+        "{}",
+        again.status_text()
+    );
     let gets = s.gets().len();
     again.dispatch(Command::Action(ActionId::CatalogDownloads));
-    enter_on(&mut again, "Not started. Emma.");
+    assert_eq!(
+        items(&again),
+        ["Choose again. Emma. Its link is not kept between runs."]
+    );
+    enter_on(&mut again, "Choose again. Emma.");
     settle(&mut again);
     assert_eq!(s.gets().len(), gets, "nothing fetched without its query");
 }
@@ -1374,14 +1385,21 @@ fn partial_files_are_removed_by_their_own_pattern_only() {
     let folder = folder_of(&dir, "lib");
     let partial = folder.join(super::OWN_DIR).join(super::PARTIAL_DIR);
     std::fs::create_dir_all(&partial).unwrap();
-    let stray = partial.join(format!("{}.part", "a".repeat(64)));
+    let stray = partial.join(format!("lib-{}.part", "a".repeat(64)));
     let other = partial.join("keep-me.txt");
-    std::fs::write(&stray, b"old").unwrap();
-    std::fs::write(&other, b"not ours").unwrap();
-    // At start: the stray partial goes, the other file stays.
+    // Another server's partial file in the same folder, and the old
+    // pattern without a server: never this server's to remove.
+    let theirs = partial.join(format!("lib-two-{}.part", "b".repeat(64)));
+    let unowned = partial.join(format!("{}.part", "c".repeat(64)));
+    for f in [&stray, &other, &theirs, &unowned] {
+        std::fs::write(f, b"old").unwrap();
+    }
+    // At start: the stray partial goes, the others stay.
     app.tick(Instant::now());
     assert!(!stray.exists());
     assert!(other.exists());
+    assert!(theirs.exists());
+    assert!(unowned.exists());
     // Stopped by the reader: its partial file goes.
     download_later(&mut app, "Example Library", "Emma");
     until(&mut app, |a| {
@@ -1401,8 +1419,191 @@ fn partial_files_are_removed_by_their_own_pattern_only() {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|e| e == "part"))
         .collect();
-    assert!(parts.is_empty(), "{parts:?}");
-    assert!(other.exists());
+    assert_eq!(parts.len(), 2, "only the two not ours: {parts:?}");
+    assert!(other.exists() && theirs.exists() && unowned.exists());
+}
+
+/// Two saved servers sharing one folder: each one's start-up tidy keeps
+/// the other's held partial file, so its download resumes.
+#[test]
+fn two_servers_in_one_folder_keep_each_others_partial_files() {
+    let s = shelf();
+    let (mut app, dir) = app_with(&[
+        ("lib", server("Example Library", &s.url("/opds"))),
+        ("two", server("Second Shelf", &s.url("/opds"))),
+    ]);
+    let shared = dir.path().join("shared");
+    for id in ["lib", "two"] {
+        app.settings.catalogs.servers.get_mut(id).unwrap().folder =
+            shared.to_string_lossy().into_owned();
+    }
+    let partial = shared.join(super::OWN_DIR).join(super::PARTIAL_DIR);
+    std::fs::create_dir_all(&partial).unwrap();
+    // A download of "two" held from last time, with its partial file.
+    let book = super::Saved {
+        server: "two".into(),
+        server_name: "Second Shelf".into(),
+        entry: "urn:example:book1".into(),
+        title: "Emma".into(),
+        link: s.url("/get/1"),
+        media: "text/plain".into(),
+        later: true,
+        ..super::Saved::default()
+    };
+    let held = partial.join(super::partial_name(&book));
+    std::fs::write(&held, b"kept").unwrap();
+    let queue = app
+        .paths
+        .as_ref()
+        .unwrap()
+        .state_dir()
+        .join(super::QUEUE_FILE);
+    std::fs::create_dir_all(queue.parent().unwrap()).unwrap();
+    let file = super::QueueFile {
+        version: 1,
+        waiting: vec![book],
+        library_folder: None,
+    };
+    std::fs::write(&queue, serde_json::to_string(&file).unwrap()).unwrap();
+    app.tick(Instant::now());
+    assert_eq!(states(&app), ["held"]);
+    assert!(held.exists(), "lib's tidy kept two's held partial file");
+}
+
+/// A saved list that cannot be read, or is newer, is kept beside under a
+/// dated name and said once; it is never written over.
+#[test]
+fn an_unreadable_saved_list_is_moved_aside_never_lost() {
+    for text in ["not json at all", r#"{"version":9,"waiting":[]}"#] {
+        let s = shelf();
+        let (mut app, _dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+        let queue = app
+            .paths
+            .as_ref()
+            .unwrap()
+            .state_dir()
+            .join(super::QUEUE_FILE);
+        std::fs::create_dir_all(queue.parent().unwrap()).unwrap();
+        std::fs::write(&queue, text).unwrap();
+        app.tick(Instant::now());
+        assert!(
+            app.status_text().starts_with(
+                "Saved download list not readable. Kept as catalog-downloads-unreadable-"
+            ),
+            "{}",
+            app.status_text()
+        );
+        let kept: Vec<_> = std::fs::read_dir(queue.parent().unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("catalog-downloads-unreadable-")
+            })
+            .collect();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read_to_string(kept[0].path()).unwrap(), text);
+    }
+}
+
+/// A finished "Download and read" opens the book only where the reader
+/// waits for it; anywhere else its row says "Ready" and Enter opens it.
+#[test]
+fn a_finished_download_never_opens_over_the_reader() {
+    for doing in ["settings", "reading", "closed"] {
+        let s = one_book("Moby-Dick", "text/plain", None, |req| {
+            let mut r = file(req, "text/plain", &text_body(60_000), None);
+            r.pace = Duration::from_millis(20);
+            r
+        });
+        let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+        open_book(&mut app, "Example Library", "Moby-Dick");
+        enter_on(&mut app, "Download and read");
+        match doing {
+            "settings" => {
+                let _ = app.open_settings_screen();
+            }
+            "reading" => {
+                app.list = None;
+                app.list_model = None;
+                app.playback = crate::playback::Playback::Reading;
+            }
+            _ => {
+                // The catalog closed: back in the document.
+                key(&mut app, ListKey::Escape);
+                app.list = None;
+                app.list_model = None;
+            }
+        }
+        settle(&mut app);
+        assert!(app.session.is_none(), "{doing}: the book opened");
+        assert!(
+            app.status_text()
+                .contains("is downloaded. Read it from Downloads"),
+            "{doing}: {}",
+            app.status_text()
+        );
+        app.playback = crate::playback::Playback::Idle;
+        app.settings_screen = None;
+        app.dispatch(Command::Action(ActionId::CatalogDownloads));
+        assert_eq!(
+            items(&app)[0],
+            "Ready. Moby-Dick. Enter to read.",
+            "{doing}"
+        );
+        enter_on(&mut app, "Ready. Moby-Dick.");
+        let path = folder_of(&dir, "lib").join("melville-moby-dick.txt");
+        let opened = app.session.as_ref().and_then(|s| s.doc.meta.path.clone());
+        assert!(
+            opened.is_some_and(|p| std::fs::canonicalize(p).ok() == std::fs::canonicalize(&path).ok()),
+            "{doing}"
+        );
+    }
+}
+
+/// A sync choice in a record that names no saved server reads as none.
+#[test]
+fn a_records_sync_choice_is_checked_when_read() {
+    let s = one_book("Moby-Dick", "text/plain", None, |req| {
+        file(req, "text/plain", &text_body(3000), None)
+    });
+    let (mut app, dir) = app_with(&[("lib", server("Example Library", &s.url("/opds")))]);
+    open_book(&mut app, "Example Library", "Moby-Dick");
+    enter_on(&mut app, "Download for later");
+    settle(&mut app);
+    let folder = folder_of(&dir, "lib");
+    let path = folder.join("melville-moby-dick.txt");
+    for (written, read) in [("gone-server", ""), ("off", "off"), ("lib", "lib")] {
+        record::update(&folder, |r| {
+            r.books.get_mut("melville-moby-dick.txt").unwrap().sync = written.into();
+        })
+        .unwrap();
+        assert_eq!(
+            app.catalog_book_record(&path).unwrap().sync,
+            read,
+            "{written}"
+        );
+    }
+}
+
+/// The downloads folder setting refuses a drive or share alone, in words.
+#[test]
+fn a_whole_drive_is_never_the_downloads_folder() {
+    let (mut app, _dir) = app_with(&[]);
+    let root = if cfg!(windows) { "D:\\" } else { "/" };
+    let e = app
+        .set_setting("catalogs.folder", serde_json::json!(root))
+        .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("choose a folder inside the drive or share"),
+        "{e}"
+    );
+    let e = app
+        .set_setting("catalogs.folder", serde_json::json!("books"))
+        .unwrap_err();
+    assert!(e.to_string().contains("must be a full path"), "{e}");
 }
 
 /// Progress is said at most once in ten seconds, and never over

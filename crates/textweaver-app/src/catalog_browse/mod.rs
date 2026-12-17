@@ -532,6 +532,17 @@ impl App {
         self.catalog_download_local(server, entry)
     }
 
+    /// Whether the catalog list shows book `entry` of server `server` now:
+    /// its actions, formats or details (crate::catalog_download).
+    pub(crate) fn catalog_showing_book(&self, server: &str, entry: &str) -> bool {
+        let b = &self.catalog_browse;
+        self.list == Some(ListKind::Catalog)
+            && matches!(b.view, View::Actions | View::Formats | View::Details)
+            && b.chosen
+                .as_ref()
+                .is_some_and(|c| c.server == server && c.entry.id == entry)
+    }
+
     /// A book's download, chosen from its actions: `link` is the index
     /// of one of [`Entry::downloads`] (or of [`Entry::samples`] when
     /// `sample`), `None` for the best format; `read` opens it when done

@@ -298,6 +298,19 @@ pub fn catalog_download_needs_answer(
     app.catalog_download_test_needs(server, title, password);
 }
 
+/// A catalog "Download and read" of saved server `server` finishes in the
+/// background, its book already at `path`: it opens only where the reader
+/// waits for it. Nothing is fetched.
+#[cfg(feature = "catalogs")]
+pub fn catalog_download_finished(
+    app: &mut crate::App,
+    server: &str,
+    title: &str,
+    path: std::path::PathBuf,
+) -> Vec<crate::Effect> {
+    app.catalog_download_test_done(server, title, path)
+}
+
 /// How many catalog downloads wait for the reader's answer.
 #[cfg(feature = "catalogs")]
 pub fn catalog_downloads_waiting(app: &crate::App) -> usize {

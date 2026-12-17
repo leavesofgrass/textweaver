@@ -14,7 +14,9 @@
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CatalogServer, DocKey};
-use textweaver_app::testing::{catalog_download_needs_answer, catalog_downloads_waiting};
+use textweaver_app::testing::{
+    catalog_download_finished, catalog_download_needs_answer, catalog_downloads_waiting,
+};
 use textweaver_app::text::Document;
 use textweaver_app::theme::ColorSupport;
 use textweaver_app::{App, AppConfig, Command};
@@ -159,5 +161,65 @@ fn a_download_that_needs_the_reader_never_takes_the_keyboard() {
                 );
             }
         }
+    }
+}
+
+/// A finished "Download and read" never opens the book over what the
+/// reader is doing: editing, reading aloud, the settings. Its row says
+/// "Ready" and one line says so; Enter on the row opens it.
+#[test]
+fn a_finished_download_never_opens_over_the_reader() {
+    for doing in [Doing::Editing, Doing::Reading, Doing::Settings] {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("austen-emma.txt");
+        std::fs::write(&book, "Emma Woodhouse, handsome, clever, and rich.\n").unwrap();
+        let mut t = tui();
+        match doing {
+            Doing::Editing => {
+                let _ = t
+                    .app_mut()
+                    .dispatch(Command::Action(ActionId::ToggleEditMode));
+            }
+            Doing::Reading => {
+                let _ = t
+                    .app_mut()
+                    .dispatch(Command::Action(ActionId::ReadFromCursor));
+            }
+            _ => {
+                t.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT));
+            }
+        }
+        let effects = catalog_download_finished(t.app_mut(), "lib", "Emma", book.clone());
+        t.tick();
+        assert!(effects.is_empty(), "{doing:?}: the book opened");
+        assert!(
+            t.app()
+                .status_text()
+                .contains("is downloaded. Read it from Downloads"),
+            "{doing:?}: {}",
+            t.app().status_text()
+        );
+        match doing {
+            Doing::Editing => assert!(t.app().is_editing()),
+            Doing::Settings => {
+                assert_eq!(t.list().expect("settings").title, "Settings")
+            }
+            _ => {}
+        }
+        // Enter on its row in Downloads opens it.
+        key(&mut t, KeyCode::Esc);
+        if t.app().is_editing() {
+            let _ = t
+                .app_mut()
+                .dispatch(Command::Action(ActionId::ToggleEditMode));
+        }
+        let _ = t
+            .app_mut()
+            .dispatch(Command::Action(ActionId::CatalogDownloads));
+        let rows = t.list().expect("Downloads").items.clone();
+        assert!(
+            rows.iter().any(|r| r == "Ready. Emma. Enter to read."),
+            "{doing:?}: {rows:?}"
+        );
     }
 }

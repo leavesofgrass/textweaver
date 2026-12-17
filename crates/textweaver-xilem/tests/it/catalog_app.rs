@@ -17,7 +17,9 @@ use masonry::widgets::TextArea;
 use masonry_testing::{TestHarness, TestHarnessParams};
 use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::testing::{catalog_download_needs_answer, catalog_downloads_waiting};
+use textweaver_app::testing::{
+    catalog_download_finished, catalog_download_needs_answer, catalog_downloads_waiting,
+};
 use textweaver_app::{Command, PromptKey};
 use textweaver_xilem::gui;
 use textweaver_xilem::setup::{self, Options};
@@ -185,5 +187,63 @@ fn a_download_that_needs_the_reader_never_takes_the_keyboard() {
                 assert!(app.confirmation_pending(), "{doing}");
             }
         }
+    }
+}
+
+/// A finished "Download and read" never opens the book in the window over
+/// what the reader is doing (editing, reading aloud, the settings): its
+/// row says "Ready", and Enter on it opens it.
+#[test]
+fn a_finished_download_never_opens_over_the_reader() {
+    for action in [
+        ActionId::ToggleEditMode,
+        ActionId::ReadFromCursor,
+        ActionId::Settings,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("austen-emma.txt");
+        std::fs::write(&book, "Emma Woodhouse, handsome, clever, and rich.\n").unwrap();
+        let opts = Options {
+            no_speech: true,
+            home: Some(dir.path().to_path_buf()),
+            ..Options::default()
+        };
+        let said = Shared::new(LogAnnouncer::default());
+        let (mut app, _) = setup::build_app(&opts, Box::new(said.clone()));
+        app.update_settings(|s| {
+            s.catalogs.servers.insert(
+                "lib".into(),
+                textweaver_app::store::CatalogServer {
+                    name: "Example Library".into(),
+                    catalog: "https://books.example.org/opds".into(),
+                    ..Default::default()
+                },
+            );
+        })
+        .unwrap();
+        let _ = app.open_document(
+            textweaver_app::text::Document::from_plain_text("A note being written."),
+            textweaver_app::store::DocKey::untitled(1),
+            "Note".into(),
+        );
+        let _ = app.dispatch(Command::Action(action));
+        let effects = catalog_download_finished(&mut app, "lib", "Emma", book.clone());
+        assert!(effects.is_empty(), "{action:?}: the book opened");
+        assert!(
+            app.status_text()
+                .contains("is downloaded. Read it from Downloads"),
+            "{action:?}: {}",
+            app.status_text()
+        );
+        if action == ActionId::ToggleEditMode {
+            assert!(app.is_editing());
+            let _ = app.dispatch(Command::Action(ActionId::ToggleEditMode));
+        }
+        let _ = app.dispatch(Command::Action(ActionId::CatalogDownloads));
+        let rows = app.list_model().expect("Downloads").items.clone();
+        assert!(
+            rows.iter().any(|r| r == "Ready. Emma. Enter to read."),
+            "{action:?}: {rows:?}"
+        );
     }
 }

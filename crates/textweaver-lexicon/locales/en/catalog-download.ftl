@@ -15,6 +15,8 @@ name-catalog-download-row-starting = Starting. { $title }.
 name-catalog-download-row-percent = { $percent } percent. { $title }.
 name-catalog-download-row-size = { $size } megabytes so far. { $title }.
 name-catalog-download-row-done = Done. { $title }. Enter reads it.
+name-catalog-download-row-ready = Ready. { $title }. Enter to read.
+name-catalog-download-row-choose-again = Choose again. { $title }. Its link is not kept between runs.
 name-catalog-download-row-saved = Saved. { $title }. textweaver cannot open it.
 name-catalog-download-row-failed = Failed. { $title }. { $reason } Enter tries again.
 name-catalog-download-row-stopped = Stopped. { $title }. Enter tries again.
@@ -42,6 +44,12 @@ catalog-download-waiting-answer = Waiting for your answer: { $title }. Open Down
 catalog-download-private-link-ask = Link into your own network: { $title }? y or n. { $host } is a private address.
 catalog-download-link-not-kept = Choose { $title } again in its catalog: its whole link is not kept between runs.
 catalog-record-set-aside = Download record not readable: { $server }. Kept as { $name }; a new one is started.
+catalog-downloads-set-aside = Saved download list not readable. Kept as { $name }; a new one is started.
+catalog-downloads-choose-again =
+    { $count ->
+        [one] 1 download from last time must be chosen again in its catalog.
+       *[other] { $count } downloads from last time must be chosen again in their catalogs.
+    }
 catalog-downloads-cleared =
     { $count ->
         [one] Cleared 1 finished download.
@@ -51,4 +59,6 @@ catalog-downloads-nothing-to-clear = Nothing finished to clear.
 catalog-download-removed = Removed from Downloads: { $title }. A file already saved stays.
 catalog-download-still-running = Still downloading { $title }.
 catalog-folder-not-full-path = Not changed: the downloads folder must be a full path from a drive or share, or empty.
+catalog-folder-root = Not changed: choose a folder inside the drive or share, not the drive itself.
+catalog-folder-bad-name = Not changed: the downloads folder has a name or character Windows cannot keep, or is too long.
 catalog-download-folder-moved = Downloads now go to { $folder }; the old folder stays in the library.

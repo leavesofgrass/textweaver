@@ -250,6 +250,13 @@ struct Item {
     state: State,
     /// The document open when it was chosen.
     opened_then: Option<PathBuf>,
+    /// The server folder its partial file was written in, from the
+    /// settings when it started (held in memory, never read from a file):
+    /// removed from there, even when the folder changed since.
+    partial_at: Option<PathBuf>,
+    /// "Download and read" finished while the reader was elsewhere: it
+    /// waits for Enter on its row, which says "Ready".
+    ready: bool,
 }
 
 /// A yes-or-no question of this module. Every one is opened by the
@@ -311,6 +318,9 @@ pub(crate) struct Downloads {
     records: Mutex<HashMap<PathBuf, Cached>>,
     /// Closing was answered: no question again.
     quitting: bool,
+    /// The saved list could not be read nor moved aside: it is not
+    /// written over this run.
+    queue_kept: bool,
     /// A test's full disk.
     #[cfg(test)]
     pub(crate) room: Option<u64>,
@@ -358,16 +368,44 @@ fn best(entry: &Entry, prefs: &[String]) -> Option<usize> {
         .or((!downloads.is_empty()).then_some(0))
 }
 
-/// The partial file's name of a download: a hash of its server, entry,
-/// link and kind, 64 hex characters and `.part`. The only names
-/// textweaver ever removes from a partial folder
+/// The partial file's name of a download: its server's id, a hyphen, a
+/// hash of its server, entry, link and kind (64 hex characters), and
+/// `.part`. One download, one server, one name: the only names textweaver
+/// ever removes from a partial folder, and only for that server
 /// ([`fetch::is_partial_name`]).
 fn partial_name(book: &Saved) -> String {
     let hash = name::long_hash(&format!(
-        "textweaver partial 1\n{}\n{}\n{}\n{}",
+        "textweaver partial 2\n{}\n{}\n{}\n{}",
         book.server, book.entry, book.link, book.sample
     ));
-    format!("{hash}.part")
+    format!("{}-{hash}.part", book.server)
+}
+
+/// Moves an unreadable saved list `file` aside, beside it, under
+/// `catalog-downloads-unreadable-<date>-<time>.json` (with `-2` and on
+/// when taken); its new name. Only a plain file is moved.
+fn set_aside_queue(file: &Path) -> std::io::Result<String> {
+    if !std::fs::symlink_metadata(file)?.is_file() {
+        return Err(std::io::Error::other("not a file"));
+    }
+    let dir = file
+        .parent()
+        .ok_or_else(|| std::io::Error::other("no folder"))?;
+    let stamp = textweaver_store::time::file_stamp(textweaver_store::now_ts());
+    for n in 1..=99u32 {
+        let name = if n == 1 {
+            format!("catalog-downloads-unreadable-{stamp}.json")
+        } else {
+            format!("catalog-downloads-unreadable-{stamp}-{n}.json")
+        };
+        let target = dir.join(&name);
+        if std::fs::symlink_metadata(&target).is_ok() {
+            continue;
+        }
+        std::fs::rename(file, &target)?;
+        return Ok(name);
+    }
+    Err(std::io::Error::other("no free name"))
 }
 
 /// A validator as kept: printable ASCII, at most [`VALIDATOR_MAX`].
@@ -418,12 +456,25 @@ impl App {
         if !name::is_plain(file) {
             return None;
         }
-        let book = record::load(folder).books.get(file).cloned()?;
+        let mut book = record::load(folder).books.get(file).cloned()?;
         self.catalog_server(&book.server)?;
         let own = self.catalog_download_folder(&book.server)?;
         let here = std::fs::canonicalize(folder).ok()?;
-        (here == std::fs::canonicalize(own).ok()?)
-            .then(|| (folder.to_owned(), file.to_owned(), book))
+        if here != std::fs::canonicalize(own).ok()? {
+            return None;
+        }
+        // A sync choice is only none, `off` or a saved server: anything
+        // else (a forgotten server, a hand edit) reads as no choice.
+        if !self.catalog_sync_choice_ok(&book.sync) {
+            book.sync.clear();
+        }
+        Some((folder.to_owned(), file.to_owned(), book))
+    }
+
+    /// Whether `sync` may be a book's own sync choice: empty, `off`, or
+    /// the id of a saved server.
+    fn catalog_sync_choice_ok(&self, sync: &str) -> bool {
+        sync.is_empty() || sync == "off" || self.catalog_server(sync).is_some()
     }
 
     /// The record of the book at `path`, if textweaver downloaded it into
@@ -442,7 +493,7 @@ impl App {
     #[allow(dead_code)]
     pub(crate) fn catalog_set_book_sync(&mut self, path: &Path, sync: &str) -> bool {
         let sync = sync.trim();
-        if !(sync.is_empty() || sync == "off" || self.catalog_server(sync).is_some()) {
+        if !self.catalog_sync_choice_ok(sync) {
             return false;
         }
         let Some((folder, file, _)) = self.catalog_trusted_book(path) else {
@@ -675,7 +726,19 @@ impl App {
                 && i.book.sample == sample
                 && i.book.mark == mark
         });
-        let validator = before.and_then(|n| self.catalog_downloads.items.remove(n).book.validator);
+        let validator = before.and_then(|n| {
+            let prev = self.catalog_downloads.items.remove(n);
+            // Its partial file was written in a folder no longer the
+            // server's: it goes, and the download begins afresh.
+            let here = self.catalog_download_folder(server);
+            match prev.partial_at {
+                Some(at) if Some(&at) != here.as_ref() => {
+                    fetch::remove_partial(&at, server, &partial_name(&prev.book));
+                    None
+                }
+                _ => prev.book.validator,
+            }
+        });
         let item = Item {
             id: 0,
             book: Saved {
@@ -700,6 +763,8 @@ impl App {
             epoch: Some(self.catalog_server_epoch(server)),
             state: State::Waiting,
             opened_then,
+            partial_at: None,
+            ready: false,
         };
         // A choice of formats is named (E2).
         let named = link.is_none() && !sample && entry.downloads().len() > 1;
@@ -884,6 +949,9 @@ impl App {
             return;
         };
         let d = &self.catalog_downloads;
+        if d.queue_kept {
+            return;
+        }
         let q = QueueFile {
             version: 1,
             waiting: d
@@ -918,19 +986,35 @@ impl App {
         let Some(file) = self.catalog_downloads_file() else {
             return;
         };
-        let fits =
-            std::fs::metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= record::MAX_BYTES);
-        let read = fits
+        // A list that is there but cannot be read (too large, not parsed,
+        // a newer version) is never written over: it is kept beside under
+        // a plain dated name, a new one is started, and one line says so.
+        let there = std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file());
+        let fits = std::fs::metadata(&file).is_ok_and(|m| m.len() <= record::MAX_BYTES);
+        let read = (there && fits)
             .then(|| {
                 std::fs::read_to_string(&file)
                     .ok()
                     .and_then(|t| serde_json::from_str::<QueueFile>(&t).ok())
             })
-            .flatten();
-        if fits && read.is_none() {
+            .flatten()
+            .filter(|q| q.version <= 1);
+        if there && read.is_none() {
             log::warn!("catalog downloads: the saved list is not readable");
+            match set_aside_queue(&file) {
+                Ok(name) => {
+                    let m = self.msg_args("catalog-downloads-set-aside", &args!["name" => name]);
+                    self.note(&m);
+                }
+                Err(_) => {
+                    // Not moved: nothing is written over it this run.
+                    self.catalog_downloads.loaded = true;
+                    self.catalog_downloads.queue_kept = true;
+                    return;
+                }
+            }
         }
-        let q = read.filter(|q| q.version <= 1).unwrap_or_default();
+        let q = read.unwrap_or_default();
         self.catalog_downloads.library_folder = q.library_folder;
         let mut n = 0usize;
         let mut rewrite = false;
@@ -966,6 +1050,8 @@ impl App {
                 epoch: None,
                 state: State::Held,
                 opened_then: None,
+                partial_at: None,
+                ready: false,
             });
             n += 1;
         }
@@ -973,15 +1059,26 @@ impl App {
             self.catalog_downloads_save();
         }
         self.catalog_downloads_tidy();
-        if n > 0 {
-            let m = self.msg_args("catalog-downloads-waiting", &args!["count" => n]);
+        let again = self
+            .catalog_downloads
+            .items
+            .iter()
+            .filter(|i| i.book.cut)
+            .count();
+        if n > again {
+            let m = self.msg_args("catalog-downloads-waiting", &args!["count" => n - again]);
+            self.note(&m);
+        }
+        if again > 0 {
+            let m = self.msg_args("catalog-downloads-choose-again", &args!["count" => again]);
             self.note(&m);
         }
     }
 
-    /// At start: in each saved server's folder, removes textweaver's own
-    /// partial files ([`fetch::is_partial_name`]) the saved queue does not
-    /// name, and writes a record that still holds a query again clean.
+    /// At start: in each saved server's folder, removes that server's own
+    /// partial files ([`fetch::is_partial_name`]) no saved download names,
+    /// never another server's; and writes each readable record that still
+    /// holds a query again clean.
     fn catalog_downloads_tidy(&mut self) {
         let ids: Vec<String> = self.settings.catalogs.servers.keys().cloned().collect();
         for id in ids {
@@ -992,14 +1089,35 @@ impl App {
                 .catalog_downloads
                 .items
                 .iter()
-                .filter(|i| i.book.server == id)
                 .map(|i| partial_name(&i.book))
                 .collect();
-            for n in fetch::partial_names(&folder) {
+            for n in fetch::partial_names(&folder, &id) {
                 if !named.contains(&n) {
-                    fetch::remove_partial(&folder, &n);
+                    fetch::remove_partial(&folder, &id, &n);
                 }
             }
+        }
+        // Every record that can be read and still holds a link's query is
+        // written again without it: in each saved server's folder, each
+        // folder of the downloads folder (a forgotten server's), and each
+        // folder of the downloads folder used before. An unreadable one is
+        // left as it is.
+        let mut folders = self.catalog_download_folders();
+        if let Some(old) = self.catalog_downloads.library_folder.clone()
+            && old
+                .to_str()
+                .is_some_and(textweaver_store::catalog_settings::catalog_folder_ok)
+            && let Ok(dir) = std::fs::read_dir(&old)
+        {
+            for e in dir.flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    folders.push(e.path());
+                }
+            }
+        }
+        folders.sort();
+        folders.dedup();
+        for folder in folders {
             if matches!(
                 record::read(&folder),
                 record::Loaded::Read { clean: false, .. }
@@ -1017,14 +1135,20 @@ impl App {
             return;
         };
         let item = self.catalog_downloads.items.remove(pos);
-        self.catalog_download_let_go(item.state, &item.book, true);
+        let at = self.catalog_download_partial_at(&item);
+        self.catalog_download_let_go(item.state, &item.book, at, true);
     }
 
     /// What is left of a download's state when its row moves on: a
     /// running thread is stopped and counted until it ends; the partial
     /// file goes when `discard`, at once or when the thread has ended.
-    fn catalog_download_let_go(&mut self, state: State, book: &Saved, discard: bool) {
-        let folder = self.catalog_download_folder(&book.server);
+    fn catalog_download_let_go(
+        &mut self,
+        state: State,
+        book: &Saved,
+        folder: Option<PathBuf>,
+        discard: bool,
+    ) {
         let partial = partial_name(book);
         match state {
             State::Running(run) => {
@@ -1039,11 +1163,19 @@ impl App {
             }
             _ if discard => {
                 if let Some(folder) = folder {
-                    fetch::remove_partial(&folder, &partial);
+                    fetch::remove_partial(&folder, &book.server, &partial);
                 }
             }
             _ => {}
         }
+    }
+
+    /// Where download `item`'s partial file is: the folder it started in,
+    /// else its server's folder now.
+    fn catalog_download_partial_at(&self, item: &Item) -> Option<PathBuf> {
+        item.partial_at
+            .clone()
+            .or_else(|| self.catalog_download_folder(&item.book.server))
     }
 
     /// Download `id`'s partial file goes, when no thread of it is at work.
@@ -1054,8 +1186,8 @@ impl App {
         if matches!(item.state, State::Running(_)) {
             return;
         }
-        if let Some(folder) = self.catalog_download_folder(&item.book.server) {
-            fetch::remove_partial(&folder, &partial_name(&item.book));
+        if let Some(folder) = self.catalog_download_partial_at(item) {
+            fetch::remove_partial(&folder, &item.book.server, &partial_name(&item.book));
         }
     }
 
@@ -1171,6 +1303,7 @@ impl App {
             self.catalog_download_fail(id, m);
             return;
         };
+        let partial_at = folder.clone();
         let partial = folder
             .join(OWN_DIR)
             .join(PARTIAL_DIR)
@@ -1215,6 +1348,7 @@ impl App {
             return;
         }
         if let Some(item) = self.item_mut(id) {
+            item.partial_at = Some(partial_at);
             item.state = State::Running(Run {
                 rx,
                 cancel,
@@ -1277,7 +1411,7 @@ impl App {
                 if e.discard
                     && let Some(folder) = e.folder
                 {
-                    fetch::remove_partial(&folder, &e.partial);
+                    fetch::remove_partial(&folder, &e.server, &e.partial);
                 }
                 ended = true;
             } else {
@@ -1299,7 +1433,9 @@ impl App {
             if let Some(item) = self.item_mut(id) {
                 let state = std::mem::replace(&mut item.state, State::Stale);
                 let book = item.book.clone();
-                self.catalog_download_let_go(state, &book, false);
+                let at = item.partial_at.clone();
+                let at = at.or_else(|| self.catalog_download_folder(&book.server));
+                self.catalog_download_let_go(state, &book, at, false);
             }
             return true;
         }
@@ -1514,15 +1650,34 @@ impl App {
             self.tell(&m);
             return;
         }
-        // Opened at once, unless the reader opened something else, or is
-        // answering or typing something.
+        // Opened at once only where the reader is waiting for it: in the
+        // Downloads list or on the book's own catalog row, with nothing
+        // else open, nothing read aloud or dictated, and the same document
+        // as when it was chosen. Anywhere else a background event changes
+        // no focus: the row says "Ready", one line says so, and it opens
+        // on the reader's Enter.
         let same = self.catalog_download_current() == opened_then;
-        let busy = self.confirmation_pending() || self.mode.is_prompt() || self.edit.is_some();
-        if same && !busy {
+        let entry = self
+            .item(id)
+            .map(|i| i.book.entry.clone())
+            .unwrap_or_default();
+        let waiting_here = self.list_model.is_some()
+            && (self.list == Some(ListKind::CatalogDownloads)
+                || self.catalog_showing_book(&server, &entry));
+        let busy = self.confirmation_pending()
+            || self.mode.is_prompt()
+            || self.edit.is_some()
+            || self.settings_screen.is_some()
+            || self.playback == Playback::Reading
+            || self.dictation_status().is_active();
+        if same && waiting_here && !busy {
             effects.extend(self.dispatch_inner(Command::Open(path)));
         } else {
+            if let Some(item) = self.item_mut(id) {
+                item.ready = true;
+            }
             let m = self.msg_args("catalog-download-ready", &args!["title" => title]);
-            self.tell(&m);
+            self.note(&m);
         }
     }
 
@@ -1772,7 +1927,9 @@ impl App {
                     {
                         let state = std::mem::replace(&mut item.state, State::Stopped);
                         let book = item.book.clone();
-                        self.catalog_download_let_go(state, &book, true);
+                        let at = item.partial_at.clone();
+                        let at = at.or_else(|| self.catalog_download_folder(&book.server));
+                        self.catalog_download_let_go(state, &book, at, true);
                     }
                     self.catalog_downloads_save();
                     self.catalog_downloads_pump();
@@ -1899,6 +2056,8 @@ impl App {
             epoch: Some(epoch),
             state: State::Waiting,
             opened_then: None,
+            partial_at: None,
+            ready: false,
         });
         let pending = if password {
             Pending::Password
@@ -1906,6 +2065,28 @@ impl App {
             Pending::PrivateLink("192.0.2.7".into())
         };
         self.catalog_download_wait(id, pending);
+    }
+
+    /// A "Download and read" of server `server` finishes in the
+    /// background with the book at `path` (already written): what the
+    /// tick does when its thread says it is done.
+    pub(crate) fn catalog_download_test_done(
+        &mut self,
+        server: &str,
+        title: &str,
+        path: PathBuf,
+    ) -> Vec<Effect> {
+        self.catalog_download_test_needs(server, title, false);
+        let id = self.catalog_downloads.next;
+        if let Some(item) = self.item_mut(id) {
+            item.read = true;
+            item.book.later = false;
+            item.state = State::Waiting;
+        }
+        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
+        let mut effects = Vec::new();
+        self.catalog_download_done(id, path, size, &mut effects);
+        effects
     }
 
     /// How many downloads wait for the reader.
@@ -1946,6 +2127,10 @@ impl App {
                 &args!["title" => title],
             ),
             State::Asking(_) => c.fmt("name-catalog-download-row-asking", &args!["title" => title]),
+            State::Held if item.book.cut && item.full.is_none() => c.fmt(
+                "name-catalog-download-row-choose-again",
+                &args!["title" => title],
+            ),
             State::Held => c.fmt("name-catalog-download-row-held", &args!["title" => title]),
             State::Running(run) => match run.total.filter(|&t| t > 0) {
                 Some(total) => c.fmt(
@@ -1961,6 +2146,9 @@ impl App {
                     &args!["title" => title],
                 ),
             },
+            State::Done(_) if item.ready => {
+                c.fmt("name-catalog-download-row-ready", &args!["title" => title])
+            }
             State::Done(_) => c.fmt("name-catalog-download-row-done", &args!["title" => title]),
             State::Saved(_) => c.fmt("name-catalog-download-row-saved", &args!["title" => title]),
             State::Failed(reason) => c.fmt(
@@ -2065,6 +2253,9 @@ impl App {
         match &item.state {
             State::Done(path) => {
                 let path = path.clone();
+                if let Some(item) = self.item_mut(id) {
+                    item.ready = false;
+                }
                 if path.is_file() {
                     return self.dispatch_inner(Command::Open(path));
                 }
