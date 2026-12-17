@@ -38,6 +38,7 @@
 //! server by server, then how many were checked and how many skipped and
 //! why. It never asks for a password.
 
+mod cli;
 mod record;
 #[cfg(test)]
 mod tests;

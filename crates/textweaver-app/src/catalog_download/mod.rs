@@ -59,6 +59,8 @@
 //! fragment; the whole link is held in memory only, and a book whose link
 //! needed a query is chosen again in its catalog after a restart.
 
+#[cfg(feature = "catalogs")]
+mod cli;
 mod fetch;
 mod name;
 mod record;

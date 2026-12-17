@@ -58,6 +58,7 @@ catalog-comic-pages
 catalog-digest-unsupported
 catalog-download-already-queued
 catalog-download-cancel-ask
+catalog-download-copy-failed
 catalog-download-done
 catalog-download-exists
 catalog-download-exists-later
@@ -69,9 +70,12 @@ catalog-download-link-not-kept
 catalog-download-mismatch-ask
 catalog-download-newer
 catalog-download-no-folder
+catalog-download-no-such-format
 catalog-download-none
+catalog-download-none-chosen
 catalog-download-not-a-book
 catalog-download-password-needed
+catalog-download-people-only
 catalog-download-private-link-ask
 catalog-download-progress
 catalog-download-queued
@@ -573,8 +577,13 @@ position-sync-refused-catalog-kept
 position-sync-rejected
 position-sync-same-login-ask
 position-sync-secret-unreadable
+position-sync-send-only
 position-sync-sent
 position-sync-signed-in
+position-sync-status-chapter
+position-sync-status-page
+position-sync-status-percent
+position-sync-stays
 position-sync-unreachable
 position-sync-up-to-date
 position-sync-user-bad

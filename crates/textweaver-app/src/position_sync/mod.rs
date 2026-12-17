@@ -32,6 +32,7 @@
 //! name and a host only. Messages from automatic requests are polite, so
 //! they never speak over reading aloud.
 
+mod cli;
 mod place;
 mod request;
 mod store;
@@ -225,6 +226,12 @@ pub(crate) struct PositionSync {
     clock: Option<Instant>,
     /// The file's contents, read once.
     kept: Option<store::Kept>,
+    /// The command line: nothing automatic, on opening, leaving or
+    /// quitting (crate::catalog_cli).
+    pub(crate) quiet: bool,
+    /// The command line's `tw position` under way: what it does instead
+    /// of offering, sending or asking again.
+    pub(crate) cli: Option<crate::catalog_cli::PositionOp>,
     /// Tests only: the server each book was downloaded from.
     #[cfg(test)]
     pub(crate) origins: BTreeMap<String, String>,
@@ -267,6 +274,9 @@ fn sent_key(here: &place::Here) -> String {
 /// After a password typed, or an address accepted, for "Sync my place
 /// now": it runs again.
 fn now_after_answer(app: &mut App, _id: &str, _end: Endpoint) -> Vec<Effect> {
+    if let Some(op) = app.position_sync.cli {
+        return app.position_sync_cli(op);
+    }
     app.position_sync_now()
 }
 
@@ -710,6 +720,9 @@ impl App {
     /// background (H7). Opening never waits for it. With a server that
     /// only sends, nothing is fetched, and a place kept for the book goes.
     pub(crate) fn position_sync_opened(&mut self) {
+        if self.position_sync.quiet {
+            return;
+        }
         let Some((book, path)) = self.ps_book() else {
             return;
         };
@@ -732,6 +745,9 @@ impl App {
     /// The open book is being closed: its place is sent, and a fetch for
     /// it still under way is stopped.
     pub(crate) fn position_sync_leave(&mut self) {
+        if self.position_sync.quiet {
+            return;
+        }
         let now = self.ps_clock();
         if let Some((book, _)) = self.ps_book() {
             for job in &self.position_sync.jobs {
@@ -755,6 +771,9 @@ impl App {
     /// the gap is kept for the next run, and requests under way are given
     /// a few seconds to end, so a place that could not go is kept.
     pub(crate) fn position_sync_shutdown(&mut self) {
+        if self.position_sync.quiet {
+            return;
+        }
         self.position_sync_leave();
         let due = std::mem::take(&mut self.position_sync.due);
         for (book, d) in due {
@@ -1227,6 +1246,9 @@ impl App {
             return vec![Effect::Redraw];
         }
         self.catalog_save_answer(&id, Endpoint::Sync, answer);
+        if let Some(op) = self.position_sync.cli {
+            return self.position_sync_cli(op);
+        }
         if manual {
             return self.position_sync_now();
         }
@@ -1308,7 +1330,10 @@ impl App {
         let name = self.catalog_server_name(&job.server);
         match fetched {
             Fetched::Place(p) => {
-                self.ps_weigh_kept(job, &p);
+                // The command line's status and pull send nothing.
+                if self.position_sync.cli.is_none() {
+                    self.ps_weigh_kept(job, &p);
+                }
                 self.ps_offer(job, &p)
             }
             Fetched::NothingStored => {
@@ -1316,7 +1341,7 @@ impl App {
                     self.ps_resend_kept(&job.server, &job.book);
                     return vec![Effect::Redraw];
                 }
-                if self.ps_may_send(&job.book, &job.server) {
+                if self.position_sync.cli.is_none() && self.ps_may_send(&job.book, &job.server) {
                     return self.ps_send_here(&job.server, &job.book, true);
                 }
                 let m = self.msg_args("position-sync-none", &args!["server" => name]);
@@ -1441,7 +1466,7 @@ impl App {
                 let m = self.msg_args("position-sync-not-found", &args!["device" => device]);
                 self.tell(&m);
             }
-            if job.manual {
+            if job.manual && self.position_sync.cli.is_none() {
                 // The reader asked: this place is sent, quietly.
                 return self.ps_send_here(&job.server, &job.book, false);
             }
@@ -1487,6 +1512,9 @@ impl App {
             time: p.time,
             manual: job.manual,
         };
+        if self.position_sync.cli.is_some() {
+            return self.position_sync_cli_offer(&offer);
+        }
         if go {
             if job.manual && !matches!(self.playback, Playback::Reading) {
                 return self.ps_go(&offer);
@@ -1503,6 +1531,9 @@ impl App {
     fn ps_after_stay(&mut self, job: &Job) -> Vec<Effect> {
         if !job.manual {
             return vec![Effect::Redraw];
+        }
+        if self.position_sync.cli.is_some() {
+            return self.position_sync_cli_stay(job);
         }
         if self.ps_may_send(&job.book, &job.server) {
             return self.ps_send_here(&job.server, &job.book, true);

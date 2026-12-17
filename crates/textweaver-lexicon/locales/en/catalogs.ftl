@@ -360,3 +360,14 @@ position-sync-user-bad =Sync user name not sendable: { $server }. Remove any col
 name-position-sync-row-off = No sync for this book
 name-position-sync-row-default = As other books
 name-position-sync-other-device = another device
+
+## The command line: tw catalog and tw position.
+catalog-download-none-chosen = No book chosen to download.
+catalog-download-no-such-format = No { $format } file offered for { $title }.
+catalog-download-people-only = Not downloaded: { $server } asks for use by people only. Choose each book yourself.
+catalog-download-copy-failed =Book not copied there. The download is kept in its own folder.
+position-sync-send-only = Receiving is off for { $server }: it only sends.
+position-sync-stays = Place here stays, by the settings for { $server }.
+position-sync-status-chapter = { $server } holds chapter { $chapter }, from { $device }.
+position-sync-status-page = { $server } holds page { $page }, from { $device }.
+position-sync-status-percent = { $server } holds { $percent } percent, from { $device }.
