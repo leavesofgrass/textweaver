@@ -96,6 +96,9 @@ settings-entries =
     }
 settings-type-on-or-off = Escriba activado o desactivado.
 settings-type-a-number = Escriba un número de { $min } a { $max }.
+
+# A number with a named first step: an empty entry chooses the name.
+settings-type-a-number-or-empty = Escriba un número de { $min } a { $max }. Déjelo vacío para { $name }.
 settings-outside = { $n } está fuera de { $min } a { $max }.
 # $names are the choices, joined with commas.
 settings-choose-one-of = Elija una de estas opciones: { $names }.
@@ -223,11 +226,24 @@ settings-unit-minutes =
         [one] minuto
        *[other] minutos
     }
+
+settings-unit-hours =
+    { $n ->
+        [one] hora
+       *[other] horas
+    }
 # Units of Morse timing: a dit is one unit.
 settings-unit-units =
     { $n ->
         [one] unidad
        *[other] unidades
+    }
+
+# A length in Morse dits, such as a dah of 3.5 dits.
+settings-unit-dits =
+    { $n ->
+        [one] punto
+       *[other] puntos
     }
 
 ## Settings sections.
@@ -253,6 +269,8 @@ section-morse = Código Morse
 section-morse-keys = Código Morse: teclas
 section-morse-typing = Código Morse: escritura
 section-morse-practice = Código Morse: aprendizaje
+
+section-morse-tree = Código Morse: árbol
 section-spacing = Espaciado, fuente y regla
 section-word-aids = Ayudas para palabras
 section-rsvp = Palabra a palabra (RSVP)

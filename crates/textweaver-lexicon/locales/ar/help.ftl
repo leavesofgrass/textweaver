@@ -137,6 +137,43 @@ keyname-insert = Insert
 keyname-home = Home
 keyname-end = End
 
+# Keys the Morse key setup names when a key is pressed (beta 7).
+keyname-volume-up = رفع الصوت
+
+keyname-volume-down = خفض الصوت
+
+keyname-volume-mute = كتم الصوت
+
+keyname-play-pause = تشغيل أو إيقاف مؤقت
+
+keyname-next-track = المقطع التالي
+
+keyname-previous-track = المقطع السابق
+
+keyname-media-stop = إيقاف الوسائط
+
+keyname-print-screen = Print Screen
+
+keyname-pause = Pause
+
+keyname-caps-lock = Caps Lock
+
+keyname-num-lock = Num Lock
+
+keyname-scroll-lock = Scroll Lock
+
+keyname-menu = مفتاح القائمة
+
+keyname-windows-or-command = Windows أو Command
+
+# $key is a key's name: "Keypad 5".
+keyname-keypad = لوحة الأرقام { $key }
+
+# $key is Control, Shift, Alt or Windows or Command.
+keyname-left = { $key } الأيسر
+
+keyname-right = { $key } الأيمن
+
 ## Help's ways to the docs, About's facts, and first-run choices asked
 ## again. $address is a web address; $path a folder; facts start with
 ## their name so each Braille line leads with it.

@@ -298,8 +298,48 @@ action-braille-grade-toggle = Passer du braille intégral au braille abrégé et
 action-save-changes-to-word = Enregistrer les modifications acceptées et refusées et les commentaires dans le fichier Word, après avoir gardé une copie de l'original
 action-cw-keying = Activer ou désactiver la manipulation CW : le morse d'une clé ou d'un manipulateur est écrit là où le clavier écrirait
 action-cw-mouse-keying = Activer ou désactiver la manipulation du morse avec les boutons de la souris
+
+action-cw-keying-slower = Ralentir d’un mot par minute les points et les traits du manipulateur, et annoncer la vitesse de manipulation
+
+action-cw-keying-faster = Accélérer d’un mot par minute les points et les traits du manipulateur, et annoncer la vitesse de manipulation
 action-cw-setup-key = Trouver votre clé Morse en appuyant dessus : chaque appui est nommé avec sa ligne, et Entrée choisit la ligne en focus
 action-cw-choose-input = Choisir dans une liste l’entrée MIDI, les touches du clavier ou les boutons de la souris pour manipuler le morse
+
+action-cw-comfort-check = Manipuler dix points et dix traits, puis lire ce qui a été mesuré et les réglages suggérés ; rien ne change tant que vous n’en choisissez pas un
+
+action-catalogs = Catalogues de livres : la liste des serveurs enregistrés ; Entrée en ouvre un et liste ses livres
+
+action-catalog-add = Ajouter un catalogue de livres ou un serveur de synchro de position dans un formulaire : nom, adresse, nom d’utilisateur et mot de passe
+
+action-catalog-add-known = Ajouter un catalogue connu choisi dans une courte liste de sites de livres gratuits, son adresse déjà remplie
+
+action-catalog-edit = Modifier un serveur enregistré dans le même formulaire, déjà rempli : celui qui est ouvert, ou un autre choisi dans une liste
+
+action-catalog-forget = Oublier un serveur enregistré et son mot de passe, après une question ; les livres téléchargés depuis lui restent
+
+action-catalog-switch = Passer à un autre catalogue enregistré, choisi dans une liste, à sa première page
+
+action-catalog-search = Chercher dans ce catalogue : tapez des mots, et les livres trouvés sont listés
+
+action-catalog-search-all = Chercher dans tous les catalogues à la fois : tapez des mots, et les livres trouvés par chacun sont listés, serveur par serveur
+
+action-catalog-reload = Recharger la page de catalogue affichée, en interrogeant de nouveau le serveur
+
+action-catalog-downloads = Téléchargements : les livres en cours de téléchargement et téléchargés depuis les catalogues, chacun avec son état en toutes lettres
+
+action-catalog-check-new = Chercher maintenant des livres nouveaux dans chaque catalogue enregistré, et dire combien chacun en a
+
+action-catalog-export = Enregistrer un serveur comme fichier à partager ou à déplacer, sans son mot de passe ni adresse secrète
+
+action-catalog-import = Ajouter un serveur depuis un fichier enregistré sur un autre ordinateur ; le mot de passe est demandé
+
+action-catalog-forget-password = Oublier le mot de passe d’un serveur gardé dans le gestionnaire d’identifiants du système ; il sera redemandé au besoin
+
+action-catalog-sign-out = Se déconnecter d’un serveur : abandonner le mot de passe gardé pour cette session seulement
+
+action-position-sync-now = Synchroniser ma position maintenant : envoyer la position de ce livre à son serveur de synchro et récupérer la plus récente venue d’autres appareils
+
+action-position-sync-book = Synchro de position pour ce livre : choisir son serveur de synchro, ou aucun
 action-open-live-source = Ouvrir une source en direct : lister les sources en direct configurées ; Entrée se connecte à l'une et montre son journal à mesure qu'il grandit
 action-set-up-live-source = Configurer une source en direct dans un formulaire : son nom, l'hôte du broker, le chiffrement, le port, le topic, le nom d'utilisateur et la vue ; Tab change de champ, Entrée enregistre
 action-edit-live-source = Modifier une source en direct dans le même formulaire, déjà rempli : celle qui est ouverte, ou une choisie dans une liste

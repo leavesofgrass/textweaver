@@ -160,6 +160,24 @@ choice-speech-cw-keyer-ultimatic = ultimatic
 choice-speech-cw-keyer-single-lever = levier simple
 choice-speech-cw-keyer-bug = bug
 choice-speech-cw-keyer-straight = pioche
+
+choice-speech-cw-decoder-patience-normal = normale
+
+choice-speech-cw-decoder-patience-steady = régulière
+
+choice-speech-cw-decoder-patience-loose = tolérante
+
+choice-speech-cw-keyer-memory-both = les deux
+
+choice-speech-cw-keyer-memory-dit = point seulement
+
+choice-speech-cw-keyer-memory-dah = trait seulement
+
+choice-speech-cw-keyer-memory-off = désactivée
+
+choice-speech-cw-keying-wpm-same = comme la vitesse des caractères
+
+choice-speech-cw-sidetone-level-same = comme le volume de la tonalité CW
 choice-speech-cw-keys-preset-control-and-brackets = Touches Contrôle et touches crochet
 choice-speech-cw-keys-preset-control = Touches Contrôle
 choice-speech-cw-keys-preset-brackets = Touches crochet
@@ -218,6 +236,16 @@ choice-speech-cw-practice-mode-echo = écho
 choice-speech-cw-practice-order-lcwo = Learn CW Online
 choice-speech-cw-practice-order-cwa = CW Academy
 choice-speech-cw-practice-order-custom = personnel
+
+choice-speech-cw-tree-view-whole = l’arbre entier
+
+choice-speech-cw-tree-view-follow = suivre ma position
+
+choice-speech-cw-tree-direction-auto = automatique
+
+choice-speech-cw-tree-direction-across = de gauche à droite
+
+choice-speech-cw-tree-direction-down = de haut en bas
 choice-accessibility-interface-announcements-auto = automatique
 choice-accessibility-interface-announcements-off = désactivées
 choice-accessibility-interface-announcements-minimal = minimales
@@ -232,3 +260,13 @@ choice-braille-brf-code-ueb = UEB
 choice-braille-brf-code-ebae = EBAE
 choice-braille-grade-uncontracted = intégral (grade 1)
 choice-braille-grade-contracted = abrégé (grade 2)
+
+choice-catalogs-sync-ahead-ask = demander
+
+choice-catalogs-sync-ahead-always = y aller toujours
+
+choice-catalogs-sync-ahead-never = n’y aller jamais
+
+choice-catalogs-sync-behind-ignore = rester silencieux
+
+choice-catalogs-sync-behind-ask = demander

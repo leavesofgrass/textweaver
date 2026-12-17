@@ -121,6 +121,28 @@ cw-keyer-status = Keyer: { $keyer }, { $wpm } Wörter pro Minute.
 cw-keyer-status-straight = Keyer: Handtaste.
 cw-decoder-spaces-off = Automatische Leerzeichen sind aus.
 
+## Beta 7, wave 4: the commands CW keying slower and faster. $wpm is the
+## keying speed in words per minute.
+cw-keying-speed = Gebetempo { $wpm }.
+
+cw-keying-speed-slowest = Gebetempo { $wpm }, das langsamste.
+
+cw-keying-speed-fastest = Gebetempo { $wpm }, das schnellste.
+
+# Said at the first paddle press after the speed moved to the straight key's.
+cw-keying-speed-from-hand = Gebetempo { $wpm }, von Ihrer Hand.
+
+## Said after a keying setting changes. $units is a number of dits.
+cw-keying-same-from-hand = Die Handtaste legt dann das Paddle-Tempo fest.
+
+cw-word-gap-in-effect = Wortabstand wirksam: { $units }.
+
+# A value cut to half a dit at the keying speed.
+cw-in-effect-ms = Wirksam: { $ms } Millisekunden.
+
+# Asked before Delete clears the settings saved for each key.
+cw-profiles-forget-question = Die je Taste gespeicherten Einstellungen vergessen? y oder n
+
 ## Beta 7: where keyed Morse code is typed, and the codes for editing.
 ## $key and $palette are key names, $char a character, $name and $other
 ## cw-code-name-* words, $pair a pair of Shift signs.
@@ -208,6 +230,34 @@ cw-tree-open = Morsecode-Baum, { $count } Codes.
 cw-tree-open-lesson = Morsecode-Baum, Lektion { $lesson }: { $count } gezeigt.
 cw-tree-keys-1 = Klammertasten: dit und dah. Pfeil links: zurück.
 cw-tree-keys-2 = Pos1: Start. Jedes Zeichen: finden.
+
+cw-tree-keys-zoom = Bild auf, ab: zoomen. Ende: Ansicht.
+
+cw-tree-keys-paddle = Beim Morsegeben mit Bild auf, ab zoomen.
+
+cw-tree-size-whole = Ganzer Baum in der Ansicht.
+
+cw-tree-size-whole-scrolls = Ganzer Baum, kleinste Größe. Er scrollt.
+
+cw-tree-size-follow = Meiner Stelle folgen. Zoom { $percent } Prozent.
+
+cw-tree-size-follow-largest = Stelle folgen. { $percent } Prozent, größte.
+
+cw-tree-size-follow-smallest = Stelle folgen. { $percent } Prozent, kleinste.
+
+cw-tree-size-zoom = Zoom { $percent } Prozent.
+
+cw-tree-size-largest = Zoom { $percent } Prozent, der größte.
+
+cw-tree-size-smallest = Zoom { $percent } Prozent, der kleinste.
+
+cw-tree-button-zoom-in = Vergrößern
+
+cw-tree-button-zoom-out = Verkleinern
+
+cw-tree-button-whole = Ganzer Baum
+
+cw-tree-button-follow = Meiner Stelle folgen
 cw-tree-dit = dit
 cw-tree-dah = dah
 cw-tree-row-keying-off = Morsegeben: aus
@@ -277,6 +327,11 @@ cw-setup-row-mouse-unavailable = Maustasten: hier nicht verfügbar
 cw-setup-row-automatic = Eingabetaste: automatischer MIDI-Eingang
 cw-setup-row-list = Eingabetaste: stattdessen aus Liste wählen
 cw-setup-row-close = Eingabetaste: diese Liste schließen
+
+# Beta 7, wave 4: shown after a key is saved; Left and Right change it.
+cw-setup-row-speed = Gebetempo: { $wpm } Wörter pro Minute
+
+cw-setup-speed-how = Pfeil links und rechts ändern das Gebetempo. Schließen, dann zum Probieren morsen.
 cw-setup-learn-title = Punkt und Strich
 cw-setup-learn-dit-wait = Punkt: jetzt diese Seite drücken
 cw-setup-learn-dit = Punkt: { $what }
@@ -468,3 +523,165 @@ cw-progress-today =
     }
 # Said once a run, when the code tree first opens.
 cw-tree-map = Eine Karte zum Erkunden. Lernen Sie nach Gehör mit den Übungen.
+
+## The Morse key comfort check (beta 7). $step is one of the step
+## messages below; $what is one of the cw-comfort-what names.
+cw-comfort-open = Komfortprüfung. { $step } Escape verlässt sie, nichts ändert sich.
+
+cw-comfort-step-dits = Geben Sie zehnmal einen Punkt. Pause dazwischen.
+
+cw-comfort-step-dahs = Geben Sie zehnmal einen Strich. Pause dazwischen.
+
+cw-comfort-step-short = Drücken Sie zehnmal kurz. Pause dazwischen.
+
+cw-comfort-step-long = Drücken Sie zehnmal lang, als Striche. Pause dazwischen.
+
+cw-comfort-row-dits = Schritt 1 von 2: zehn Punkte
+
+cw-comfort-row-dahs = Schritt 2 von 2: zehn Striche
+
+cw-comfort-row-short = Schritt 1 von 2: zehn kurze Drücke
+
+cw-comfort-row-long = Schritt 2 von 2: zehn lange Drücke
+
+cw-comfort-row-count = Bisherige Drücke: { $count }
+
+cw-comfort-row-next = Eingabetaste: jetzt zum nächsten Schritt
+
+cw-comfort-row-finish = Eingabetaste: beenden und Ergebnisse lesen
+
+cw-comfort-row-leave = Eingabetaste: verlassen, nichts ändert sich
+
+# Said once a step, at five presses.
+cw-comfort-count =
+    { $count ->
+        [one] { $count } Druck.
+       *[other] { $count } Drücke.
+    }
+
+cw-comfort-keying-failed = Das Morsegeben startete nicht. Keine Komfortprüfung.
+
+cw-comfort-keying-off = Morsegeben ausgeschaltet. Komfortprüfung geschlossen.
+
+cw-comfort-left = Komfortprüfung verlassen. Nichts geändert.
+
+cw-comfort-closed = Komfortprüfung geschlossen.
+
+cw-comfort-closed-nothing = Komfortprüfung geschlossen. Nichts geändert.
+
+cw-comfort-done =
+    { $count ->
+        [0] Ergebnisse bereit. Keine Änderung vorgeschlagen.
+        [one] Ergebnisse bereit. 1 Vorschlag.
+       *[other] Ergebnisse bereit. { $count } Vorschläge.
+    }
+
+cw-comfort-what-dits = Punkte
+
+cw-comfort-what-dahs = Striche
+
+cw-comfort-what-short = Kurze Drücke
+
+cw-comfort-what-long = Lange Drücke
+
+cw-comfort-too-few = { $what }: zu wenig zum Messen.
+
+cw-comfort-uneven = { $what }: zu ungleichmäßig zum Auswerten.
+
+cw-comfort-times = { $what }: typisch { $typical } Millisekunden. Kürzester { $shortest }.
+
+cw-comfort-instant = { $what }: sofort. Die Taste sendet Drücken und Loslassen zugleich.
+
+cw-comfort-paddles-only = Funktioniert als Paddle, nicht als Handtaste.
+
+cw-comfort-no-key = Keine Morsetaste eingerichtet. Richten Sie zuerst eine Morsetaste ein.
+
+cw-comfort-one-each = { $what }: ein Element je Druck. Gut.
+
+cw-comfort-overran = { $what }: { $n } von { $count } Drücken sendeten 2 oder mehr.
+
+cw-comfort-dit-length = Punktlänge: { $ms } Millisekunden. Etwa { $wpm } Wörter pro Minute.
+
+cw-comfort-dah-ratio = Strichlänge: { $ratio } mal ein Punkt.
+
+cw-comfort-bounce = Prellen: bis zu { $ms } Millisekunden.
+
+cw-comfort-no-bounce = Prellen: keines gesehen.
+
+cw-comfort-none-suggested = Keine Änderung vorgeschlagen.
+
+cw-comfort-offer-speed = Gebetempo { $value } Wörter pro Minute. Jetzt { $now }. Eingabetaste setzt es.
+
+cw-comfort-offer-pause = Wiederholpause auf { $value } Millisekunden. Jetzt { $now }. Eingabetaste setzt sie.
+
+cw-comfort-offer-dah = Strichlänge auf { $value } Punkte. Jetzt { $now }. Eingabetaste setzt sie.
+
+cw-comfort-offer-filter = Kontaktfilter auf { $value } Millisekunden. Jetzt { $now }. Eingabetaste setzt ihn.
+
+# A change in words, inside the rows below.
+cw-comfort-change-speed = Gebetempo { $value } Wörter pro Minute
+
+cw-comfort-change-pause = Wiederholpause { $value } Millisekunden
+
+cw-comfort-change-dah = Strichlänge { $value } Punkte
+
+cw-comfort-change-filter = Kontaktfilter { $value } Millisekunden
+
+cw-comfort-row-set = Gesetzt: { $change }.
+
+cw-comfort-already-set = Schon gesetzt: { $change }.
+
+cw-comfort-row-all =
+    { $count ->
+        [one] Alle anwenden: 1 Änderung. { $changes }. Eingabetaste setzt sie.
+       *[other] Alle anwenden: { $count } Änderungen. { $changes }. Eingabetaste setzt sie.
+    }
+
+cw-comfort-row-all-done = Alle anwenden: nichts mehr zu setzen
+
+cw-comfort-row-close = Eingabetaste: Komfortprüfung schließen
+
+## "Press any key" in the key setup (beta 7). $key is a key's name in
+## words: "Left Control", "Volume up", "F13".
+cw-setup-any-row-dit = Eingabetaste: beliebige Taste für den Punkt drücken
+
+cw-setup-any-row-dah = Eingabetaste: beliebige Taste für den Strich drücken
+
+cw-setup-any-row-listening = Warte auf eine Taste. Escape stoppt
+
+cw-setup-any-row-uses-dit = Eingabetaste nutzt { $key } als Punkt
+
+cw-setup-any-row-uses-dah = Eingabetaste nutzt { $key } als Strich
+
+# $warning is one of the cw-setup-any-warn messages, kept on the row.
+cw-setup-any-row-uses-dit-warn = Eingabetaste nutzt { $key } als Punkt. { $warning }
+
+cw-setup-any-row-uses-dah-warn = Eingabetaste nutzt { $key } als Strich. { $warning }
+
+cw-setup-any-press-dit = Drücken Sie die Taste für den Punkt. Escape stoppt.
+
+cw-setup-any-press-dah = Drücken Sie die Taste für den Strich. Escape stoppt.
+
+cw-setup-any-heard = { $key } gehört. Eingabetaste nutzt sie.
+
+# $warning is one of the cw-setup-any-warn messages.
+cw-setup-any-heard-warn = { $key } gehört. { $warning } Eingabetaste nutzt sie.
+
+cw-setup-any-warn-volume = Sie ändert auch die Lautstärke.
+
+cw-setup-any-warn-media = Sie steuert auch, was gerade spielt.
+
+cw-setup-any-warn-print-screen = Sie kann auch den Bildschirm aufnehmen.
+
+cw-setup-any-warn-control = Sie hält auch einen Screenreader vom Sprechen ab.
+
+cw-setup-any-confirm = { $key } gehört, die auch Listen nutzen. Drücken Sie sie noch einmal, um sie zu nutzen, oder eine andere Taste.
+
+cw-setup-any-refused = { $key } kann keine Morsetaste sein. Drücken Sie eine andere oder Escape.
+
+cw-setup-any-unknown = Diese Taste hat keinen Namen, daher kann sie nicht morsen. Drücken Sie eine andere oder Escape.
+
+cw-setup-any-stopped = Zuhören beendet. Keine Taste gewählt.
+
+# After a Morse key is saved in the setup.
+cw-setup-comfort-hint = Probieren Sie als Nächstes die Komfortprüfung der Morsetaste. Sie passt das Morsegeben an Ihre Hand an, unter Extras, Morsecode.

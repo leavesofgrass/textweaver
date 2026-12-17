@@ -295,8 +295,48 @@ name-braille-grade-toggle = درجة برايل
 name-save-changes-to-word = حفظ التغييرات في ملف Word
 name-cw-keying = الإبراق بـCW
 name-cw-mouse-keying = الإبراق بـCW بالفأرة
+
+name-cw-keying-slower = إبراق CW أبطأ
+
+name-cw-keying-faster = إبراق CW أسرع
 name-cw-setup-key = إعداد مفتاح مورس
 name-cw-choose-input = اختيار مدخل مفتاح مورس
+
+name-cw-comfort-check = فحص راحة مفتاح مورس
+
+name-catalogs = الكتالوجات
+
+name-catalog-add = إضافة خادم
+
+name-catalog-add-known = إضافة كتالوج معروف
+
+name-catalog-edit = تعديل خادم
+
+name-catalog-forget = نسيان خادم
+
+name-catalog-switch = تبديل الكتالوج
+
+name-catalog-search = البحث في هذا الكتالوج
+
+name-catalog-search-all = البحث في كل الكتالوجات
+
+name-catalog-reload = إعادة التحميل
+
+name-catalog-downloads = التنزيلات
+
+name-catalog-check-new = البحث عن كتب جديدة الآن
+
+name-catalog-export = حفظ خادم في ملف
+
+name-catalog-import = إضافة خادم من ملف
+
+name-catalog-forget-password = نسيان كلمة مرور محفوظة
+
+name-catalog-sign-out = تسجيل الخروج
+
+name-position-sync-now = مزامنة موضعي الآن
+
+name-position-sync-book = مزامنة الموضع لهذا الكتاب
 name-open-live-source = فتح مصدر مباشر
 name-set-up-live-source = إعداد مصدر مباشر
 name-edit-live-source = تعديل مصدر مباشر

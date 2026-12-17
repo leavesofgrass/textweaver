@@ -113,6 +113,9 @@ settings-entries =
     }
 settings-type-on-or-off = اكتب on أو off.
 settings-type-a-number = اكتب رقمًا من { $min } إلى { $max }.
+
+# A number with a named first step: an empty entry chooses the name.
+settings-type-a-number-or-empty = اكتب رقمًا من { $min } إلى { $max }. اتركه فارغًا لاختيار { $name }.
 settings-outside = { $n } خارج نطاق { $min } إلى { $max }.
 # $names are the choices, joined with commas.
 settings-choose-one-of = اختر واحدًا من: { $names }.
@@ -276,6 +279,15 @@ settings-unit-minutes =
         [zero] دقيقة
        *[other] دقيقة
     }
+
+settings-unit-hours =
+    { $n ->
+        [one] ساعة
+        [two] ساعتان
+        [few] ساعات
+        [many] ساعة
+       *[other] ساعة
+    }
 # وحدات توقيت مورس: النقطة وحدة واحدة.
 settings-unit-units =
     { $n ->
@@ -284,6 +296,16 @@ settings-unit-units =
         [few] وحدات
         [zero] وحدات
        *[other] وحدة
+    }
+
+# A length in Morse dits, such as a dah of 3.5 dits.
+settings-unit-dits =
+    { $n ->
+        [one] نقطة
+        [two] نقطتان
+        [few] نقاط
+        [many] نقطة
+       *[other] نقطة
     }
 
 ## أقسام الإعدادات.
@@ -309,6 +331,8 @@ section-morse = شفرة مورس
 section-morse-keys = شفرة مورس: المفاتيح
 section-morse-typing = شفرة مورس: الكتابة
 section-morse-practice = شفرة مورس: التعلم
+
+section-morse-tree = شفرة مورس: الشجرة
 section-spacing = التباعد والخط والمسطرة
 section-word-aids = أدوات الكلمات
 section-rsvp = كلمة كلمة (RSVP)
