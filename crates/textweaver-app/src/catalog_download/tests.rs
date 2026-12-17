@@ -1601,7 +1601,8 @@ fn a_newer_copy_keeps_the_books_own_sync_choice() {
         lib.sync_plain_http_allowed = true;
         let (mut app, dir) = app_with(&[
             ("lib", lib),
-            ("lib2", server("Second shelf", "https://example.org/opds")),
+            // On this computer only: nothing here fetches it.
+            ("lib2", server("Second shelf", "http://127.0.0.1:9/opds")),
         ]);
         open_book(&mut app, "Example Library", "Moby-Dick");
         enter_on(&mut app, "Download for later");

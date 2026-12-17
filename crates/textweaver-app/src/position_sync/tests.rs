@@ -1218,6 +1218,52 @@ fn move_the_downloads_folder(r: &mut Rig) {
 }
 
 #[test]
+fn a_record_that_cannot_be_read_never_makes_an_other_book() {
+    let oversized = format!(
+        r#"{{"version":1,"books":{{}},"pad":"{}"}}"#,
+        "x".repeat(17 * 1024 * 1024)
+    );
+    let cases = [
+        ("damaged", "{not a record".to_owned()),
+        ("oversized", oversized),
+        ("newer", r#"{"version":2,"books":{}}"#.to_owned()),
+    ];
+    for (name, text) in cases {
+        let s = server_with(|_| (404, String::new()));
+        let other = server_with(|_| (404, String::new()));
+        let id = format!("ps-unread-{name}");
+        let mut r = Rig::new(&id, &s, |_| {});
+        let second = format!("{id}-2");
+        r.add_second(&second, &other);
+        let _ = r
+            .app
+            .update_settings(|st| st.catalogs.sync_other_books = second.clone());
+        let path = r.open_downloaded("off");
+        r.settle();
+        let file = r
+            .download_folder(&id)
+            .join(crate::catalog_download::OWN_DIR)
+            .join("catalog-record.json");
+        std::fs::write(&file, text).unwrap();
+        r.app.open(&path).unwrap();
+        r.settle();
+        r.set_cursor(80);
+        r.sync_now();
+        r.pause_send(Instant::now() + Duration::from_secs(60));
+        assert!(s.seen().is_empty(), "{name}: {:?}", s.seen());
+        assert!(other.seen().is_empty(), "{name}: {:?}", other.seen());
+        // The reader may still choose by hand.
+        r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+        let list = r.app.list_model().unwrap().clone();
+        assert_eq!(
+            list.items,
+            ["No sync for this book", "As other books"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn off_holds_after_its_server_is_forgotten() {
     off_holds_when_the_record_is_no_longer_trusted("ps-untrust-forget", "off", forget_the_server);
     off_holds_when_the_record_is_no_longer_trusted("ps-untrust-forget-b", "", forget_the_server);

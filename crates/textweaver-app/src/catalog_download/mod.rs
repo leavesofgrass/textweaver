@@ -312,7 +312,8 @@ enum Row {
 }
 
 /// A record read for browsing's rows, with the time its file changed.
-type Cached = (Option<std::time::SystemTime>, Arc<record::Record>);
+/// A record read, with its file's modified time and length then.
+type Cached = (Option<(std::time::SystemTime, u64)>, Arc<record::Record>);
 
 /// The downloads' state, in [`App`].
 #[derive(Default)]
@@ -513,10 +514,21 @@ impl App {
     /// sync: no entry, a trusted entry, or an entry no longer trusted (its
     /// server forgotten, its folder no longer the server's own, or the
     /// book not a plain file), which is read for its sync value and
-    /// whether it is a sample only.
+    /// whether it is a sample only. A book with no readable entry in a
+    /// folder where one belongs (a saved server's own downloads folder, or
+    /// a folder holding a record folder) is not trusted either: its record
+    /// may be damaged, too large, newer or set aside, and a choice in it
+    /// is never lost that way.
     pub(crate) fn catalog_book_state(&self, path: &Path) -> BookRecord {
         let Some((folder, _, mut book)) = self.catalog_book_entry(path) else {
-            return BookRecord::None;
+            return if self.catalog_record_belongs(path) {
+                BookRecord::Untrusted {
+                    off: false,
+                    sample: false,
+                }
+            } else {
+                BookRecord::None
+            };
         };
         if !self.catalog_entry_trusted(path, &folder, &book) {
             return BookRecord::Untrusted {
@@ -528,6 +540,27 @@ impl App {
             book.sync.clear();
         }
         BookRecord::Trusted(Box::new(book))
+    }
+
+    /// Whether the folder of the book at `path` is one where a download
+    /// record belongs: it holds a record folder, or it is a saved server's
+    /// own downloads folder.
+    fn catalog_record_belongs(&self, path: &Path) -> bool {
+        let Some(folder) = path.parent() else {
+            return false;
+        };
+        if std::fs::symlink_metadata(folder.join(OWN_DIR)).is_ok() {
+            return true;
+        }
+        let Ok(here) = std::fs::canonicalize(folder) else {
+            return false;
+        };
+        let ids: Vec<String> = self.settings.catalogs.servers.keys().cloned().collect();
+        ids.iter().any(|id| {
+            self.catalog_download_folder(id)
+                .and_then(|f| std::fs::canonicalize(f).ok())
+                .is_some_and(|own| own == here)
+        })
     }
 
     /// Whether `sync` may be a book's own sync choice: empty, `off`, or
@@ -934,10 +967,13 @@ impl App {
         out
     }
 
-    /// The record of `folder`, read again only when its file changed.
+    /// The record of `folder`, read again only when its file's modified
+    /// time or length changed.
     fn catalog_download_record(&self, folder: &Path) -> Arc<record::Record> {
         let file = record::file_in(folder);
-        let changed = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+        let changed = std::fs::metadata(&file)
+            .and_then(|m| Ok((m.modified()?, m.len())))
+            .ok();
         let mut cache = self
             .catalog_downloads
             .records
