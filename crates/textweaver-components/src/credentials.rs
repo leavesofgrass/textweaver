@@ -38,22 +38,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
-
-/// Set once the system credential store has answered a call in this
-/// process without failing ([`store_answered`]).
-static ANSWERED: AtomicBool = AtomicBool::new(false);
-
-/// True when the credential store has answered a call in this process
-/// without failing: a secret, "none kept", or a change. A store that has
-/// answered is open to textweaver, so a later read is not expected to show
-/// a dialog of the system's (a locked keyring, a keychain asking about a
-/// new build). The quiet check for new books, which runs with no press,
-/// reads the store only then, except on Windows, whose store never asks.
-/// The memory store of the tests always answers.
-pub fn store_answered() -> bool {
-    memory(|_| ()).is_some() || ANSWERED.load(Ordering::Relaxed)
-}
 
 /// A GitHub token. It is never printed: `{:?}` says `Token(hidden)`, and
 /// there is no `Display`.
@@ -388,14 +372,8 @@ mod store {
             .map_err(|e| log::warn!("credential store: {}", reason(&e)))
             .ok()?;
         match entry.get_password() {
-            Ok(t) => {
-                super::ANSWERED.store(true, super::Ordering::Relaxed);
-                Some(t)
-            }
-            Err(keyring::Error::NoEntry) => {
-                super::ANSWERED.store(true, super::Ordering::Relaxed);
-                None
-            }
+            Ok(t) => Some(t),
+            Err(keyring::Error::NoEntry) => None,
             Err(e) => {
                 log::warn!("credential store: {}", reason(&e));
                 None
@@ -405,9 +383,7 @@ mod store {
 
     pub(super) fn set(account: &str, secret: &str) -> Result<(), String> {
         let entry = keyring::Entry::new(SERVICE, account).map_err(|e| reason(&e))?;
-        entry.set_password(secret).map_err(|e| reason(&e))?;
-        super::ANSWERED.store(true, super::Ordering::Relaxed);
-        Ok(())
+        entry.set_password(secret).map_err(|e| reason(&e))
     }
 
     pub(super) fn forget(account: &str) -> Result<bool, String> {

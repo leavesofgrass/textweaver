@@ -56,7 +56,6 @@ use crate::catalog_browse::{Fetched, Target, Want, start_fetch};
 use crate::catalog_http::{Address, Cancel, Client, Credentials, Failure, Reason};
 use crate::catalog_servers::{ConfigProblem, Endpoint, human_use_only};
 use crate::command::Effect;
-use textweaver_components::credentials;
 
 /// How long after the start the check runs.
 const AFTER_START: Duration = Duration::from_secs(120);
@@ -97,18 +96,15 @@ pub(crate) enum Skip {
     /// for by a check.
     AskEachTime,
     /// It signs in, and no remembered password can be used: none saved,
-    /// held back, signed out, or not answered by the store.
+    /// held back, signed out, not answered by the store, or, with no press
+    /// where the store may show a dialog, none read at a press of the
+    /// reader's in this session.
     NeedsPassword,
     /// Plain HTTP with something to protect, and its warning not answered
     /// yes.
     PlainHttp,
     /// No state folder to keep what it saw in.
     NoState,
-    /// The request needs the system's password store, which has not
-    /// answered in this session, and might show a dialog of its own (a
-    /// locked keyring, a keychain asking about a new build). Unattended
-    /// checks only; the next start tries again.
-    StoreNotReady,
 }
 
 impl Skip {
@@ -186,9 +182,11 @@ pub(crate) struct Checker {
     /// Tests: the wall clock, in seconds since 1970.
     #[cfg(test)]
     wall: Option<u64>,
-    /// Tests: whether the password store answers without a dialog.
+    /// Tests: host names mapped to stand-ins, and those treated as public,
+    /// for the check's client, as browsing's test hooks. Every other name
+    /// but a loopback address is refused before any lookup.
     #[cfg(test)]
-    store_quiet: Option<bool>,
+    test_hosts: Option<(Vec<(String, std::net::SocketAddr)>, Vec<String>)>,
 }
 
 /// The "newest" level a first page names: its own link, else a shelf's.
@@ -207,10 +205,11 @@ fn newest_link(page: &Page) -> Option<&SecretLink> {
 
 /// Whether `link` is on the catalog's own `address`, so the check may keep
 /// it and send its one request there: for a secret address, a link under
-/// its secret prefix (none when the prefix cannot hold the key back, as
-/// such a link would hold the key); else a plain link with the same
-/// scheme, host and port. A link from a page or from the record file,
-/// which is read as hostile, passes this before it is kept or used.
+/// its secret prefix, and still under its path once resolved, never
+/// above the key on the same host (none when the prefix cannot hold the
+/// key back, as such a link would hold the key); else a plain link with
+/// the same scheme, host and port. A link from a page or from the record
+/// file, which is read as hostile, passes this before it is kept or used.
 fn on_own_origin(link: &SecretLink, address: &Address, prefix: Option<&SecretPrefix>) -> bool {
     let whole = if address.is_secret() {
         if prefix.is_none() || !link.is_under_secret() {
@@ -223,9 +222,24 @@ fn on_own_origin(link: &SecretLink, address: &Address, prefix: Option<&SecretPre
         }
         link.address(None)
     };
-    whole
-        .and_then(|w| Address::parse(&w).ok())
-        .is_some_and(|a| a.origin() == address.origin())
+    let Some(whole) = whole.and_then(|w| Address::parse(&w).ok()) else {
+        return false;
+    };
+    if whole.origin() != address.origin() {
+        return false;
+    }
+    if address.is_secret() {
+        // The prefix is the catalog address itself, up to and including
+        // its key: the resolved link starts with it, then ends or goes on
+        // with a path, a query or a fragment.
+        let base = address.expose();
+        let base = base.trim_end_matches('/');
+        let text = whole.expose();
+        return text
+            .strip_prefix(base)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']));
+    }
+    true
 }
 
 impl App {
@@ -427,7 +441,7 @@ impl App {
             Skip::NeedsPassword => Said::Routine(
                 self.msg_args("catalog-check-needs-password", &args!["server" => name]),
             ),
-            Skip::PlainHttp | Skip::NoState | Skip::StoreNotReady => {
+            Skip::PlainHttp | Skip::NoState => {
                 Said::Routine(self.msg_args("catalog-check-skipped", &args!["server" => name]))
             }
         };
@@ -461,7 +475,21 @@ impl App {
     /// reader's press: the switch and the hours are not needed then, and
     /// the password store may be read; every other gate is, and no
     /// password is ever asked for.
+    ///
+    /// With no press, the password store is not read where it may show a
+    /// dialog of its own: only a password or secret address read for the
+    /// same account at a press of the reader's earlier in this session is
+    /// used ([`App::catalog_without_press`]); with none, the server is
+    /// skipped in silence until the reader has opened it.
     pub(crate) fn catalog_check_gate(&mut self, id: &str, asked: bool) -> Result<Ready, Skip> {
+        if asked {
+            self.catalog_check_gate_now(id, true)
+        } else {
+            self.catalog_without_press(|app| app.catalog_check_gate_now(id, false))
+        }
+    }
+
+    fn catalog_check_gate_now(&mut self, id: &str, asked: bool) -> Result<Ready, Skip> {
         let server = self.catalog_server(id).cloned().ok_or(Skip::NoCatalog)?;
         if !server.has_catalog() {
             return Err(Skip::NoCatalog);
@@ -473,21 +501,9 @@ impl App {
         if !user.is_empty() && !server.remember_password {
             return Err(Skip::AskEachTime);
         }
-        // With no press, the system's password store is read only when it
-        // cannot show a dialog of its own: nothing the reader did would
-        // explain one.
-        let needs_store = server.address_is_secret || !user.is_empty();
-        if asked || self.catalog_check_store_quiet() {
-            // An address moved by an import or a hand edit turns its
-            // consents off here, before they are read.
-            self.catalog_check_origins();
-        } else if needs_store {
-            return Err(Skip::StoreNotReady);
-        } else {
-            // This server's own address is matched below, from the
-            // settings alone; only the consents are swept here.
-            self.catalog_check_consents();
-        }
+        // An address moved by an import or a hand edit turns its consents
+        // off here, before they are read; so does a switch with no yes.
+        self.catalog_check_origins();
         if !asked && !self.catalog_check_consented(id) {
             return Err(Skip::Off);
         }
@@ -582,6 +598,14 @@ impl App {
         let epoch = self.catalog_server_epoch(id);
         let gate = self.catalog_gate(id);
         let client = Client::with_gate(config, gate).map_err(|_| Skip::NoCatalog)?;
+        // Tests: browsing's own test hooks, so no name but a stand-in's is
+        // ever looked up, whatever else fails.
+        #[cfg(test)]
+        let client = {
+            let (hosts, public) = self.catalog_check.test_hosts.clone().unwrap_or_default();
+            let public: Vec<&str> = public.iter().map(String::as_str).collect();
+            client.with_hooks(hosts, &public, None)
+        };
         Ok(Ready {
             target: Target {
                 client: Arc::new(client),
@@ -636,7 +660,13 @@ impl App {
             Fetched::Failed(Failure::SignInRefused) => {
                 // Stopped until the reader signs in by hand, said once: no
                 // daily retry, so no account is locked by textweaver.
-                self.catalog_password_refused(&id, Endpoint::Catalog);
+                if job.asked {
+                    self.catalog_password_refused(&id, Endpoint::Catalog);
+                } else {
+                    self.catalog_without_press(|app| {
+                        app.catalog_password_refused(&id, Endpoint::Catalog);
+                    });
+                }
                 rec.stopped = true;
                 let m = self.msg_args("catalog-check-stopped", &args!["server" => name]);
                 self.catalog_check_say(Said::Error(m));
@@ -835,18 +865,15 @@ impl App {
         self.msg_args("name-catalog-new-since", &args!["count" => n])
     }
 
-    /// True when the password store can be read with no press: on
-    /// Windows, whose store never shows a dialog; elsewhere only once it
-    /// has answered in this session (an unlocked keyring, a keychain that
-    /// knows this build). `keyring` cannot promise a silent read on macOS
-    /// or Linux, so until then an unattended check that needs the store
-    /// is skipped.
-    fn catalog_check_store_quiet(&self) -> bool {
-        #[cfg(test)]
-        if let Some(quiet) = self.catalog_check.store_quiet {
-            return quiet;
-        }
-        cfg!(windows) || credentials::store_answered()
+    /// Tests: the check's client maps these names to stand-ins and treats
+    /// `public` as public; every other name is refused before a lookup.
+    #[cfg(test)]
+    pub(crate) fn catalog_check_set_test_hosts(
+        &mut self,
+        hosts: Vec<(String, std::net::SocketAddr)>,
+        public: Vec<String>,
+    ) {
+        self.catalog_check.test_hosts = Some((hosts, public));
     }
 
     /// True when server `id`'s quiet check is on with the reader's yes,

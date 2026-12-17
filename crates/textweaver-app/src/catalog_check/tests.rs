@@ -251,6 +251,9 @@ impl Rig {
             ..AppConfig::for_tests()
         });
         app.catalog_check.wall = Some(DAY_ONE);
+        // As on Windows, whose store shows no dialog; the tests of a store
+        // that may ask set it themselves.
+        app.catalog_set_store_may_ask(false);
         Rig { app, said, tmp }
     }
 
@@ -957,8 +960,11 @@ fn a_settings_file_cannot_turn_the_check_on() {
     assert!(!rig.app.catalog_check_consented("from-file"));
 }
 
-#[test]
-fn with_no_press_a_password_store_that_has_not_answered_is_not_read() {
+/// A members' catalog with user "ada" and its password in the store under
+/// `id`, and an open one; textweaver started again on them with a store
+/// that may show a dialog (macOS, a Linux keyring), so nothing was read
+/// at a press in this session.
+fn members_with_a_store_that_may_ask(id: &str) -> (StandIn, StandIn, Rig) {
     let s = StandIn::start(Shelf {
         books: vec![1],
         members: true,
@@ -971,25 +977,266 @@ fn with_no_press_a_password_store_that_has_not_answered_is_not_read() {
     let mut entry = checked("Members", &s.url("/opds"));
     entry.username = "ada".into();
     entry.plain_http_allowed = true;
-    let id = "check-store-quiet";
     let p = credentials::Password::new("example-pass").unwrap();
     credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
-    let mut rig = Rig::new(&[
+    let rig = Rig::new(&[
         (id, entry),
         ("open-shelf", checked("Open", &open.url("/opds"))),
     ]);
-    // As on a computer whose keyring is locked or whose keychain has not
-    // yet answered this build: it might show a dialog.
-    rig.app.catalog_check.store_quiet = Some(false);
+    let mut rig = rig.restart(0);
+    rig.app.catalog_set_store_may_ask(true);
+    (s, open, rig)
+}
+
+#[test]
+fn with_no_press_a_store_that_may_ask_is_not_read() {
+    let id = "check-store-quiet";
+    let (s, open, mut rig) = members_with_a_store_that_may_ask(id);
+    // The address sweeps at the start, after an import or a sync read the
+    // store with no press: they unlock nothing.
+    rig.app.catalog_check_origins();
     assert_eq!(
         rig.app.catalog_check_gate(id, false).err(),
-        Some(Skip::StoreNotReady)
+        Some(Skip::NeedsPassword)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert!(!rig.any("Members"), "skipped in silence: {}", rig.all());
+    // A catalog that needs nothing from the store is still checked.
+    assert_eq!(open.paths().len(), 1);
+}
+
+#[test]
+fn a_password_read_at_a_press_for_the_same_account_is_used_with_no_press() {
+    let id = "check-store-pressed";
+    let (s, _open, mut rig) = members_with_a_store_that_may_ask(id);
+    // The reader opens the server: browsing reads the password.
+    let config = rig
+        .app
+        .catalog_server_config(id, Endpoint::Catalog)
+        .expect("config");
+    assert!(config.credentials.is_some());
+    rig.run();
+    assert!(
+        s.sign_ins().iter().flatten().any(|a| a == GOOD),
+        "{:?}",
+        s.sign_ins()
+    );
+    assert!(rig.any("First check of Members done"), "{}", rig.all());
+}
+
+#[test]
+fn a_password_read_for_another_account_unlocks_nothing() {
+    let id = "check-store-other";
+    let (s, _open, mut rig) = members_with_a_store_that_may_ask(id);
+    // Another account was read at a press: another server's password.
+    let other = "check-store-other-server";
+    let p = credentials::Password::new("other-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(other)[0], &p).unwrap();
+    let mut entry = checked("Other", "https://books.example.org/opds");
+    entry.username = "ada".into();
+    rig.app
+        .settings
+        .catalogs
+        .servers
+        .insert(other.into(), entry);
+    rig.app.catalog_bind_addresses(other);
+    let config = rig
+        .app
+        .catalog_server_config(other, Endpoint::Catalog)
+        .expect("config");
+    assert!(config.credentials.is_some());
+    assert_eq!(
+        rig.app.catalog_check_gate(id, false).err(),
+        Some(Skip::NeedsPassword)
     );
     rig.run();
     assert!(s.paths().is_empty(), "{:?}", s.paths());
     assert!(!rig.any("Members"), "{}", rig.all());
-    // A catalog that needs nothing from the store is still checked.
-    assert_eq!(open.paths().len(), 1);
+}
+
+#[test]
+fn a_password_found_missing_at_a_press_unlocks_nothing_once_saved() {
+    let id = "check-store-late";
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        members: true,
+        ..Shelf::default()
+    });
+    let mut entry = checked("Members", &s.url("/opds"));
+    entry.username = "ada".into();
+    entry.plain_http_allowed = true;
+    let _ = credentials::forget_catalog_secret(&credential_accounts(id)[0]);
+    let rig = Rig::new(&[(id, entry)]);
+    let mut rig = rig.restart(0);
+    rig.app.catalog_set_store_may_ask(true);
+    // The reader opens it: the store has no password for it yet.
+    let config = rig
+        .app
+        .catalog_server_config(id, Endpoint::Catalog)
+        .expect("config");
+    assert!(config.credentials.is_none());
+    // Saved since by another program: not read at a press in this session.
+    let p = credentials::Password::new("example-pass").unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[0], &p).unwrap();
+    assert_eq!(
+        rig.app.catalog_check_gate(id, false).err(),
+        Some(Skip::NeedsPassword)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+}
+
+#[test]
+fn a_secret_address_is_used_with_no_press_only_once_read_at_a_press() {
+    let key = "KEYKEYKEY1234";
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        first_at: Some(format!("/opds/{key}")),
+        ..Shelf::default()
+    });
+    let id = "check-secret-pressed";
+    let address = credentials::Password::new(&s.url(&format!("/opds/{key}"))).unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    let entry = CatalogServer {
+        name: "Secret".into(),
+        address_is_secret: true,
+        key_segment: 2,
+        plain_http_allowed: true,
+        check_new: true,
+        ..CatalogServer::default()
+    };
+    let rig = Rig::new(&[(id, entry)]);
+    let mut rig = rig.restart(0);
+    rig.app.catalog_set_store_may_ask(true);
+    rig.app.catalog_check_origins();
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert!(!rig.any("Secret"), "skipped in silence: {}", rig.all());
+    // The reader opens it.
+    assert!(rig.app.catalog_server_config(id, Endpoint::Catalog).is_ok());
+    rig.app.catalog_check = Checker {
+        wall: rig.app.catalog_check.wall,
+        ..Checker::default()
+    };
+    rig.run();
+    assert_eq!(s.paths().len(), 1, "{}", rig.all());
+}
+
+#[test]
+fn a_kept_link_never_climbs_above_the_key_of_a_secret_address() {
+    let key = "KEYKEYKEY5678";
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        first_at: Some(format!("/opds/{key}")),
+        ..Shelf::default()
+    });
+    let id = "check-secret-climb";
+    let address = credentials::Password::new(&s.url(&format!("/opds/{key}"))).unwrap();
+    credentials::store_catalog_secret(&credential_accounts(id)[1], &address).unwrap();
+    let entry = CatalogServer {
+        name: "Secret".into(),
+        address_is_secret: true,
+        key_segment: 2,
+        plain_http_allowed: true,
+        check_new: true,
+        ..CatalogServer::default()
+    };
+    let mut rig = Rig::new(&[(id, entry)]);
+    let ready = rig.app.catalog_check_gate(id, true).expect("ready");
+    let mark = ready.mark.clone();
+    // An edited state file: a link under the key's prefix that climbs
+    // above it on the same host.
+    for stored in ["secret:/../../admin", "secret:/./../other"] {
+        let mut rec = rig.record(id);
+        rec.restart(mark.clone());
+        rec.newest = stored.into();
+        record::save(&rig.state_dir(), id, &rec);
+        let ready = rig.app.catalog_check_gate(id, true).expect("ready");
+        assert!(ready.first_page, "{stored}");
+        assert!(rig.record(id).newest.is_empty(), "{stored}");
+    }
+    // One under the key is kept.
+    let mut rec = rig.record(id);
+    rec.newest = "secret:/new".into();
+    record::save(&rig.state_dir(), id, &rec);
+    let ready = rig.app.catalog_check_gate(id, true).expect("ready");
+    assert!(!ready.first_page);
+}
+
+#[test]
+fn on_windows_alone_the_store_is_read_with_no_press() {
+    let id = "check-store-windows";
+    let (s, _open, mut rig) = members_with_a_store_that_may_ask(id);
+    rig.app.catalog_set_store_may_ask(false);
+    rig.run();
+    assert!(
+        s.sign_ins().iter().flatten().any(|a| a == GOOD),
+        "{:?}",
+        s.sign_ins()
+    );
+}
+
+#[test]
+fn a_state_file_alone_cannot_turn_the_check_on() {
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let mut rig = Rig::new(&[("state-only", checked("State only", &s.url("/opds")))]);
+    // The reader's yes is in the record; the switch is off in settings.
+    assert!(!rig.record("state-only").consent.is_empty());
+    rig.app
+        .settings
+        .catalogs
+        .servers
+        .get_mut("state-only")
+        .unwrap()
+        .check_new = false;
+    assert!(!rig.app.catalog_check_consented("state-only"));
+    assert_eq!(
+        rig.app.catalog_check_gate("state-only", false).err(),
+        Some(Skip::Off)
+    );
+    rig.run();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+}
+
+#[test]
+fn no_test_request_reaches_a_name_not_mapped_to_a_stand_in() {
+    // A starter row whose real name is mapped to a stand-in here: the
+    // gate keeps it at home, and the stand-in counts nothing.
+    let s = StandIn::start(Shelf {
+        books: vec![1],
+        ..Shelf::default()
+    });
+    let addr: std::net::SocketAddr = format!("127.0.0.1:{}", s.port).parse().unwrap();
+    let mut rig = Rig::new(&[
+        (
+            "gutenberg",
+            checked(
+                "Project Gutenberg",
+                "https://www.gutenberg.org/ebooks.opds/",
+            ),
+        ),
+        (
+            "elsewhere",
+            checked("Elsewhere", "https://books.example.org/opds"),
+        ),
+    ]);
+    rig.app.catalog_check_set_test_hosts(
+        vec![("www.gutenberg.org".into(), addr)],
+        vec!["www.gutenberg.org".into()],
+    );
+    rig.app.dispatch(Command::Action(ActionId::CatalogCheckNew));
+    // The other row passes every gate and is sent: its name is mapped to
+    // nothing, so it is refused before any lookup.
+    assert!(rig.app.catalog_check.job.is_some(), "{}", rig.all());
+    rig.settle();
+    assert!(s.paths().is_empty(), "{:?}", s.paths());
+    assert_eq!(rig.record("elsewhere").checked, 0);
+    assert!(rig.record("elsewhere").entries.is_empty());
+    assert!(rig.any("Elsewhere"), "{}", rig.all());
 }
 
 #[test]

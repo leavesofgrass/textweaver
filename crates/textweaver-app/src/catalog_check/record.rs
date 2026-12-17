@@ -115,6 +115,16 @@ pub(crate) fn mark(where_: &str, user: &str) -> String {
 
 /// The reader's yes to the quiet check of server `id`, bound to its
 /// catalog fingerprint `print`.
+///
+/// Its limit, shared with the other consents (plain HTTP, home network,
+/// certificate file) and their fingerprints in `settings.toml`: the hash
+/// is not keyed to this computer, so a settings file and a state folder
+/// copied together from another computer carry the yes with them. Keying
+/// every consent per computer is one open question with the owner. What
+/// holds now: the check runs with no press only when both the settings'
+/// switch and this record's yes match the address in use; the switch
+/// alone, a settings file alone, or a state file alone never suffices
+/// (`App::catalog_check_consented`).
 pub(crate) fn consent(id: &str, print: &str) -> String {
     hash(&["consent", id, print])
 }
