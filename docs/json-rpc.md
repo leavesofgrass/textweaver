@@ -398,7 +398,7 @@ textweaver itself keeps the displayed list and its focused item, identically for
 
 - `settings_schema` takes no parameters. It returns every setting in `settings.toml`, in order, as an array of objects with `path` (such as `"speech.rate"`), `section`, `label`, `help`, `kind`, `default`, and `internal` (true for the few that textweaver keeps for itself). By `kind`:
   - `"toggle"`: on or off.
-  - `"number"`: with `min`, `max`, `step`, and `unit` (such as `"words per minute"`).
+  - `"number"`: with `min`, `max`, `step`, and `unit` (such as `"words per minute"`). A few numbers also have `first`, a named step before the smallest number, as `{value, label}`: `speech.cw.keying_wpm` has `{"value": "same", "label": "same as character speed"}`, and `speech.cw.sidetone_level` has `"same"`, "same as CW tone level". Such a setting's value is either a number or that string, and `set_setting` takes either.
   - `"choice"`: with `choices`, a list of `{value, label}`, and `open` (true when other values may be typed, such as a theme of your own).
   - `"text"`: with `optional` (true when it may be unset, with null).
   - `"list"`: a list of texts, such as library folders.
@@ -407,6 +407,8 @@ textweaver itself keeps the displayed list and its focused item, identically for
 - `set_setting` takes `path` (string, required) and `value` (any JSON; null puts the default back). The value is checked against the setting's type; a number outside its range is set to the nearest value in range. The change takes effect at once (the voice, the theme, the keys) and is saved before the answer. It returns `{path, value, spoken}`.
 
 Errors: `-32602` "There is no setting" and the path, or a sentence saying why the value does not fit.
+
+Changed in beta 7 for scripts: `speech.cw.keyer_memory` is a choice, `"both"`, `"dit"`, `"dah"` or `"off"`, where it was true or false, and `true` is refused. `speech.cw.keying_follows` and `speech.cw.sidetone_level_follows` are gone: set `speech.cw.keying_wpm` or `speech.cw.sidetone_level` to `"same"` instead. While the paddles' speed follows the straight key and a speed taken from it is in effect, `get_setting` on `speech.cw.keying_wpm` gives that speed, and a `set_setting` of it is the reader's own choice, which the keyer uses at once.
 
 ### shutdown and exit: finish
 
