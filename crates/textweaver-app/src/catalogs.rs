@@ -88,24 +88,6 @@ pub(crate) const MESSAGES: &[&str] = &[
     "catalog-shelves-changed",
     "catalog-check-needs-password",
     "catalog-check-stopped",
-    "position-sync-sent",
-    "position-sync-up-to-date",
-    "position-sync-ahead-ask",
-    "position-sync-behind-ask",
-    "position-sync-moved",
-    "position-sync-not-found",
-    "position-sync-offer-dropped",
-    "position-sync-none",
-    "position-sync-off",
-    "position-sync-no-server",
-    "position-sync-failed",
-    "position-sync-unreachable",
-    "position-sync-no-fingerprint",
-    "position-sync-pending",
-    "position-sync-book-set",
-    "position-sync-book-none",
-    "position-sync-not-matched",
-    "position-sync-receive-only",
 ];
 
 /// The position sync commands, whose messages name position sync rather
@@ -163,9 +145,11 @@ pub(crate) fn register(app: &mut App) {
                 App::catalogs_not_ready
             };
             // Saved servers (crate::catalog_servers), then browsing
-            // (crate::catalog_browse), then the stubs.
+            // (crate::catalog_browse), then position sync
+            // (crate::position_sync), then the stubs.
             let handler = crate::catalog_servers::handler(action)
                 .or_else(|| crate::catalog_browse::handler(action))
+                .or_else(|| crate::position_sync::handler(action))
                 .unwrap_or(stub);
             app.register_handler(action, handler);
         }
@@ -231,6 +215,7 @@ mod tests {
             #[cfg(feature = "catalogs")]
             if crate::catalog_servers::handler(action).is_some()
                 || crate::catalog_browse::COMMANDS.contains(&action)
+                || crate::position_sync::handler(action).is_some()
             {
                 continue;
             }

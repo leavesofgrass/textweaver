@@ -476,8 +476,15 @@ name-cw-keying-faster
 name-cw-keying-slower
 name-position-sync-book
 name-position-sync-now
+name-position-sync-other-device
+name-position-sync-row-default
+name-position-sync-row-off
 position-sync-ahead-ask
+position-sync-ahead-page-ask
+position-sync-ahead-percent-ask
 position-sync-behind-ask
+position-sync-behind-page-ask
+position-sync-behind-percent-ask
 position-sync-book-none
 position-sync-book-set
 position-sync-failed
@@ -486,6 +493,9 @@ position-sync-keep-moved-ask
 position-sync-keep-moved-catalog-ask
 position-sync-keep-password-ask
 position-sync-moved
+position-sync-moved-page
+position-sync-moved-percent
+position-sync-no-address
 position-sync-no-fingerprint
 position-sync-no-server
 position-sync-none
@@ -501,6 +511,7 @@ position-sync-plain-http-ask
 position-sync-receive-only
 position-sync-refused
 position-sync-refused-catalog-kept
+position-sync-rejected
 position-sync-same-login-ask
 position-sync-sent
 position-sync-signed-in

@@ -919,6 +919,8 @@ impl App {
         // saved place. A question or prompt has the screen: no list to
         // show again.
         let _ = self.catalog_server_forgotten(id);
+        // Position sync: its places waiting and the books' choices of it.
+        self.position_sync_forget_server(id);
     }
 
     // ----- Asking for a password -------------------------------------------
