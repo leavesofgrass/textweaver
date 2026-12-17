@@ -1,0 +1,21 @@
+Accessibility tree in the textweaver app: the Morse key comfort check's findings. One node per line.
+Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1.
+
+- Dialog "Morse key comfort check" [modal]
+  - GenericContainer
+    - Label [hidden]
+    - ListBox "Morse key comfort check" [focused, active item "Keying speed: 18, now 20. Enter sets it."]
+      - ListBoxOption "Dits: shortest 130, typical 130 milliseconds."
+      - ListBoxOption "Dits: 10 of 10 presses sent 2 or more."
+      - ListBoxOption "Dahs: shortest 100, typical 100 milliseconds."
+      - ListBoxOption "Dahs: one element for each press. Good."
+      - ListBoxOption "Bounce: none seen."
+      - ListBoxOption "Keying speed: 18, now 20. Enter sets it." [selected]
+      - ListBoxOption "Repeat pause: 20 milliseconds, now 0. Enter sets it."
+      - ListBoxOption "Apply all: keying speed 18. Enter sets them."
+      - ListBoxOption "Enter: close the comfort check"
+    - GenericContainer
+      - Label [hidden]
+      - Button "Close"
+        - Label [hidden]
+        - Label [hidden]

@@ -499,3 +499,64 @@ cw-progress-today =
     }
 # Said once a run, when the code tree first opens.
 cw-tree-map = A map to explore. Learn by sound with the drills.
+
+## The Morse key comfort check (beta 7). $step is one of the step
+## messages below; $what is one of the cw-comfort-what names.
+cw-comfort-open = Comfort check. { $step } Escape leaves, nothing changed.
+cw-comfort-step-dits = Send one dit, ten times. Pause between.
+cw-comfort-step-dahs = Send one dah, ten times. Pause between.
+cw-comfort-step-short = Send ten short presses. Pause between.
+cw-comfort-step-long = Send ten long presses, as dahs. Pause between.
+cw-comfort-row-dits = Step 1 of 2: ten dits
+cw-comfort-row-dahs = Step 2 of 2: ten dahs
+cw-comfort-row-short = Step 1 of 2: ten short presses
+cw-comfort-row-long = Step 2 of 2: ten long presses
+cw-comfort-row-count = Presses so far: { $count }
+cw-comfort-row-next = Enter: next step now
+cw-comfort-row-finish = Enter: finish and read the results
+cw-comfort-row-leave = Enter: leave, nothing changed
+# Said once a step, at five presses.
+cw-comfort-count =
+    { $count ->
+        [one] { $count } press.
+       *[other] { $count } presses.
+    }
+cw-comfort-keying-failed = Keying did not start. No comfort check.
+cw-comfort-keying-off = Keying turned off. Comfort check closed.
+cw-comfort-left = Comfort check left. Nothing changed.
+cw-comfort-closed = Comfort check closed.
+cw-comfort-closed-nothing = Comfort check closed. Nothing changed.
+cw-comfort-done =
+    { $count ->
+        [0] Results ready. No change suggested.
+        [one] Results ready. 1 suggestion.
+       *[other] Results ready. { $count } suggestions.
+    }
+cw-comfort-what-dits = Dits
+cw-comfort-what-dahs = Dahs
+cw-comfort-what-short = Short presses
+cw-comfort-what-long = Long presses
+cw-comfort-too-few = { $what }: not enough to measure.
+cw-comfort-uneven = { $what }: too uneven to read.
+cw-comfort-times = { $what }: shortest { $shortest }, typical { $typical } milliseconds.
+cw-comfort-one-each = { $what }: one element for each press. Good.
+cw-comfort-overran = { $what }: { $n } of { $count } presses sent 2 or more.
+cw-comfort-dit-length = Dit length: { $ms } milliseconds. About { $wpm } words per minute.
+cw-comfort-dah-ratio = Dah length: { $ratio } times a dit.
+cw-comfort-bounce = Bounce: up to { $ms } milliseconds.
+cw-comfort-no-bounce = Bounce: none seen.
+cw-comfort-none-suggested = No change suggested.
+cw-comfort-offer-speed = Keying speed: { $value }, now { $now }. Enter sets it.
+cw-comfort-offer-pause = Repeat pause: { $value } milliseconds, now { $now }. Enter sets it.
+cw-comfort-offer-dah = Dah length: { $value } dits, now { $now }. Enter sets it.
+cw-comfort-offer-filter = Contact filter: { $value } milliseconds, now { $now }. Enter sets it.
+# A change in words, inside the rows below.
+cw-comfort-change-speed = keying speed { $value }
+cw-comfort-change-pause = repeat pause { $value } milliseconds
+cw-comfort-change-dah = dah length { $value } dits
+cw-comfort-change-filter = contact filter { $value } milliseconds
+cw-comfort-row-set = Set: { $change }.
+cw-comfort-already-set = Already set: { $change }.
+cw-comfort-row-all = Apply all: { $changes }. Enter sets them.
+cw-comfort-row-all-done = Apply all: nothing left to set
+cw-comfort-row-close = Enter: close the comfort check

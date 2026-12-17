@@ -313,6 +313,9 @@ pub(crate) enum ListKind {
     Frontend,
     /// The Morse code tree's six rows (crate::cw_tree).
     CwTree,
+    /// The Morse key comfort check: its steps, then its findings
+    /// (crate::cw_comfort).
+    CwComfort,
     /// Set up sync's groups, other computers' places, or replaced notes
     /// (crate::sync).
     Sync(crate::sync::SyncList),
@@ -627,6 +630,8 @@ pub struct App {
     /// The tree closed while practice's engine was starting: it is let go
     /// when it arrives (crate::cw_tree).
     pub(crate) cw_tree_engine_owed: bool,
+    /// The Morse key comfort check, while it is open (crate::cw_comfort).
+    pub(crate) cw_comfort: Option<crate::cw_comfort::ComfortCheck>,
     /// The file browser's place, rows, and preview (crate::browse).
     pub(crate) browse: crate::browse::BrowseState,
     /// Batch conversion: its questions and the run (File, Batch convert).
@@ -816,6 +821,7 @@ impl App {
             cw_tree_rows_read: false,
             cw_tree_sizes: false,
             cw_tree_engine_owed: false,
+            cw_comfort: None,
             browse: crate::browse::BrowseState::new(),
             batch: crate::batch::BatchState::default(),
             audio: crate::audio_export::AudioState::default(),
@@ -1922,6 +1928,7 @@ impl App {
                         Some(ListKind::Authoring(l)) => self.cancel_authoring_list(l),
                         Some(ListKind::Browse) => self.browse_cancelled(),
                         Some(ListKind::CwSetup(l)) => self.cw_setup_cancelled(l),
+                        Some(ListKind::CwComfort) => self.cw_comfort_cancelled(),
                         _ => {
                             let msg = self.msg("common-cancelled");
                             self.say_closed(&msg, Verbosity::Normal, Importance::Routine);
@@ -1966,6 +1973,7 @@ impl App {
         effects.extend(self.voices_tick());
         effects.extend(self.dictation_tick());
         effects.extend(self.cw_keying_tick(now));
+        effects.extend(self.cw_comfort_tick(now));
         effects.extend(self.cw_setup_tick(now));
         effects.extend(self.device_lists_tick(now));
         effects.extend(self.batch_tick(now));
@@ -2218,6 +2226,7 @@ impl App {
             Some(ListKind::Audio(l)) => return self.choose_audio(l, n),
             Some(ListKind::Frontend) => self.choose_frontend_item(n),
             Some(ListKind::CwTree) => return self.cw_tree_choose(n),
+            Some(ListKind::CwComfort) => return self.cw_comfort_choose(n),
             Some(ListKind::Sync(l)) => return self.choose_sync(l, n),
             Some(ListKind::Continue(paths)) => return self.choose_continue(&paths, n),
             Some(ListKind::Queue(entries)) => return self.choose_queue_row(&entries, n),
@@ -2660,6 +2669,7 @@ impl App {
             A::CwKeyingFaster => return self.cw_keying_speed_step(true),
             A::CwSetupKey => return self.cw_setup_key_command(),
             A::CwChooseInput => return self.cw_choose_input_command(),
+            A::CwComfortCheck => return self.cw_comfort_open(),
             A::AcceptAllChanges => return self.decide_all(true, None),
             A::RejectAllChanges => return self.decide_all(false, None),
             A::AddComment => return self.prompt(PromptPurpose::CommentText),

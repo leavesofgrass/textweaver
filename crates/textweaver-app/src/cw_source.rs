@@ -274,6 +274,9 @@ pub(crate) struct Shared {
     pub(crate) origin: Instant,
     /// Written by the keying thread at each pass.
     pub(crate) tone: Mutex<ToneState>,
+    /// Raw contact times before the filter, and the tones' starts, while
+    /// the comfort check runs (crate::cw_comfort, K7); `None` otherwise.
+    pub(crate) raw: Mutex<Option<crate::cw_comfort::RawRecord>>,
 }
 
 impl Shared {
@@ -284,6 +287,7 @@ impl Shared {
             to_keyer,
             origin,
             tone: Mutex::default(),
+            raw: Mutex::default(),
         })
     }
 
@@ -327,6 +331,9 @@ impl ContactSource {
     pub(crate) fn contact(&self, input: Input, down: bool, at: Instant) {
         let mut filter = lock(&self.shared.filter);
         let at_ms = self.shared.ms(at);
+        if let Some(r) = lock(&self.shared.raw).as_mut() {
+            r.contact(input, down, at_ms);
+        }
         if !filter.admit(self.id, input, down, at_ms) {
             return;
         }

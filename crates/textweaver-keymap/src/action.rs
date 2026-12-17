@@ -928,6 +928,10 @@ actions! {
     CwChooseInput = "cw_choose_input", Editing,
         "Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list",
         gui [], term [], shared [];
+    // Beta 7, wave 4: run once after a key is set up, so no key.
+    CwComfortCheck = "cw_comfort_check", Editing,
+        "Key ten dits and ten dahs, then read what was measured and the settings suggested; nothing changes until you choose one",
+        gui [], term [], shared [];
 
     // View and help
     CyclePreviewFollow = "cycle_preview_follow", View,

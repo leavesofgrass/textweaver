@@ -376,6 +376,40 @@ fn every_dialog_kind_matches_its_tree_snapshot() {
     }
 }
 
+/// The Morse key comfort check's findings as the app lists them (as in
+/// textweaver-app's tests/it/cw_comfort.rs): what was measured, then each
+/// suggestion as a row, Apply all, and Close.
+const COMFORT_ROWS: [&str; 9] = [
+    "Dits: shortest 130, typical 130 milliseconds.",
+    "Dits: 10 of 10 presses sent 2 or more.",
+    "Dahs: shortest 100, typical 100 milliseconds.",
+    "Dahs: one element for each press. Good.",
+    "Bounce: none seen.",
+    "Keying speed: 18, now 20. Enter sets it.",
+    "Repeat pause: 20 milliseconds, now 0. Enter sets it.",
+    "Apply all: keying speed 18. Enter sets them.",
+    "Enter: close the comfort check",
+];
+
+/// The comfort check's list (beta 7): a plain list dialog, one row per
+/// finding and suggestion, the focus on the first suggestion.
+#[test]
+fn the_comfort_check_list_matches_its_tree_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let p = Palette::galaxy();
+    let c = app.catalog();
+    let mut h = window(&app);
+    let rows = COMFORT_ROWS.iter().map(|r| (*r).to_owned()).collect();
+    let (modal, focus) = gui::list_dialog(&p, &c, "Morse key comfort check", rows, 5, true);
+    let mut back = None;
+    gui::open_dialog_in(&mut h, modal, focus, &mut back);
+    let _ = h.redraw();
+    let mut text = header("the Morse key comfort check's findings");
+    text.push_str(&dialog_tree(&h));
+    compare("list_cw_comfort", &normalize(&text, dir.path()));
+}
+
 /// The settings dialog's sections the owner meets first, plus the last,
 /// All settings: one file each, named by the section's key.
 #[test]

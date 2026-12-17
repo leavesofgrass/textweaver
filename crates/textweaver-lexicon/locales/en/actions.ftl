@@ -302,6 +302,7 @@ action-cw-keying-slower = Make the keyer's dits and dahs one word per minute slo
 action-cw-keying-faster = Make the keyer's dits and dahs one word per minute faster, and say the keying speed
 action-cw-setup-key = Find your Morse key by pressing it: each press is named with its row, and Enter chooses the row in focus
 action-cw-choose-input = Choose the MIDI input, keyboard keys or mouse buttons for Morse keying from a list
+action-cw-comfort-check = Key ten dits and ten dahs, then read what was measured and the settings suggested; nothing changes until you choose one
 action-catalogs = Book catalogs: the list of saved servers; Enter opens one and lists its books
 action-catalog-add = Add a book catalog or position sync server in one form: its name, address, user name and password
 action-catalog-add-known = Add a known catalog from a short list of free book sites, with its address filled in
