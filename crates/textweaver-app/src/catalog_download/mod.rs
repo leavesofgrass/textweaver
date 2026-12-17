@@ -87,6 +87,19 @@ use crate::playback::Playback;
 
 pub(crate) use record::{Book, OWN_DIR};
 
+/// What the download record says of one book's file, for position sync
+/// ([`App::catalog_book_state`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum BookRecord {
+    /// No entry for the file.
+    None,
+    /// An entry that may be trusted, its sync value checked.
+    Trusted(Book),
+    /// An entry no longer trusted: only whether its sync value is `off`,
+    /// and whether it is a sample.
+    Untrusted { off: bool, sample: bool },
+}
+
 use fetch::Event;
 use record::Known;
 
@@ -451,16 +464,8 @@ impl App {
     /// the saved server its record names, both resolved. A record carried
     /// in from elsewhere (a copied folder, an archive) is not.
     fn catalog_trusted_book(&self, path: &Path) -> Option<(PathBuf, String, Book)> {
-        let folder = path.parent()?;
-        let file = path.file_name()?.to_str()?;
-        if !name::is_plain(file) {
-            return None;
-        }
-        let mut book = record::load(folder).books.get(file).cloned()?;
-        self.catalog_server(&book.server)?;
-        let own = self.catalog_download_folder(&book.server)?;
-        let here = std::fs::canonicalize(folder).ok()?;
-        if here != std::fs::canonicalize(own).ok()? {
+        let (folder, file, mut book) = self.catalog_book_entry(path)?;
+        if !self.catalog_entry_trusted(path, &folder, &book) {
             return None;
         }
         // A sync choice is only none, `off` or a saved server: anything
@@ -468,7 +473,61 @@ impl App {
         if !self.catalog_sync_choice_ok(&book.sync) {
             book.sync.clear();
         }
+        Some((folder, file, book))
+    }
+
+    /// The record's entry for the book at `path`, trusted or not, from the
+    /// record read before when it has not changed.
+    fn catalog_book_entry(&self, path: &Path) -> Option<(PathBuf, String, Book)> {
+        let folder = path.parent()?;
+        let file = path.file_name()?.to_str()?;
+        if !name::is_plain(file) {
+            return None;
+        }
+        let book = self
+            .catalog_download_record(folder)
+            .books
+            .get(file)
+            .cloned()?;
         Some((folder.to_owned(), file.to_owned(), book))
+    }
+
+    /// Whether `book`, the entry for `path` in `folder`'s record, may be
+    /// trusted: the book is a plain file (not a link), its server is
+    /// saved, and `folder` is that server's own downloads folder.
+    fn catalog_entry_trusted(&self, path: &Path, folder: &Path, book: &Book) -> bool {
+        let plain = std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file());
+        if !plain || self.catalog_server(&book.server).is_none() {
+            return false;
+        }
+        let Some(own) = self.catalog_download_folder(&book.server) else {
+            return false;
+        };
+        match (std::fs::canonicalize(folder), std::fs::canonicalize(own)) {
+            (Ok(here), Ok(own)) => here == own,
+            _ => false,
+        }
+    }
+
+    /// What the download record says of the book at `path`, for position
+    /// sync: no entry, a trusted entry, or an entry no longer trusted (its
+    /// server forgotten, its folder no longer the server's own, or the
+    /// book not a plain file), which is read for its sync value and
+    /// whether it is a sample only.
+    pub(crate) fn catalog_book_state(&self, path: &Path) -> BookRecord {
+        let Some((folder, _, mut book)) = self.catalog_book_entry(path) else {
+            return BookRecord::None;
+        };
+        if !self.catalog_entry_trusted(path, &folder, &book) {
+            return BookRecord::Untrusted {
+                off: book.sync == "off",
+                sample: book.sample,
+            };
+        }
+        if !self.catalog_sync_choice_ok(&book.sync) {
+            book.sync.clear();
+        }
+        BookRecord::Trusted(book)
     }
 
     /// Whether `sync` may be a book's own sync choice: empty, `off`, or
@@ -481,6 +540,7 @@ impl App {
     /// the folder of the saved server it came from: for position sync
     /// (lane 5), which server it came from and its own sync choice. A
     /// sample says so (`sample`); position sync leaves it alone.
+    #[cfg(test)]
     pub(crate) fn catalog_book_record(&self, path: &Path) -> Option<Book> {
         self.catalog_trusted_book(path).map(|(_, _, b)| b)
     }
@@ -1576,7 +1636,7 @@ impl App {
             State::Running(run) => Some(Arc::clone(&run.client)),
             _ => None,
         };
-        let book = Book {
+        let mut book = Book {
             server: server.clone(),
             server_name: item.book.server_name.clone(),
             entry: item.book.entry.clone(),
@@ -1600,6 +1660,19 @@ impl App {
         if let (Some(folder), Some(name)) =
             (path.parent(), path.file_name().and_then(|n| n.to_str()))
         {
+            // A newer copy keeps the book's own sync choice: that of the
+            // newest earlier copy of the same server and entry, if it is
+            // still one a book may have.
+            if !book.sample {
+                let earlier = self
+                    .catalog_download_record(folder)
+                    .find(folder, &server, &book.entry)
+                    .map(|(_, b)| b.sync.clone())
+                    .unwrap_or_default();
+                if self.catalog_sync_choice_ok(&earlier) {
+                    book.sync = earlier;
+                }
+            }
             match record::update(folder, |r| {
                 r.books.insert(name.to_owned(), book);
             }) {

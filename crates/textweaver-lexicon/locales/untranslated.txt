@@ -544,9 +544,9 @@ position-sync-ahead-percent-ask
 position-sync-behind-ask
 position-sync-behind-page-ask
 position-sync-behind-percent-ask
-position-sync-book-no-record
 position-sync-book-none
 position-sync-book-not-kept
+position-sync-book-sample
 position-sync-book-set
 position-sync-changed-not-moved
 position-sync-changed-not-saved

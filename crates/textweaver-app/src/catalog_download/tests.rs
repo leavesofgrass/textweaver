@@ -1586,6 +1586,70 @@ fn a_records_sync_choice_is_checked_when_read() {
     }
 }
 
+/// The newer copy keeps the book's own sync choice: off, or a book pinned
+/// to another saved server.
+#[test]
+fn a_newer_copy_keeps_the_books_own_sync_choice() {
+    for choice in ["off", "lib2"] {
+        let s = one_book("Moby-Dick", "text/plain", None, |req| {
+            file(req, "text/plain", &text_body(3000), None)
+        });
+        let mut lib = server("Example Library", &s.url("/opds"));
+        // A sync address on the same stand-in: nothing may ask it.
+        lib.sync = s.url("/sync");
+        lib.sync_username = "reader".into();
+        lib.sync_plain_http_allowed = true;
+        let (mut app, dir) = app_with(&[
+            ("lib", lib),
+            ("lib2", server("Second shelf", "https://example.org/opds")),
+        ]);
+        open_book(&mut app, "Example Library", "Moby-Dick");
+        enter_on(&mut app, "Download for later");
+        settle(&mut app);
+        let folder = folder_of(&dir, "lib");
+        let old = folder.join("melville-moby-dick.txt");
+        assert!(app.catalog_set_book_sync(&old, choice), "{choice}");
+        record::update(&folder, |r| {
+            r.books.get_mut("melville-moby-dick.txt").unwrap().updated =
+                Some("2026-11-01T00:00:00Z".into());
+        })
+        .unwrap();
+        open_book(&mut app, "Example Library", "Newer copy. Moby-Dick");
+        enter_on(&mut app, "Download the newer copy");
+        settle(&mut app);
+        let r = record::load(&folder);
+        assert_eq!(r.books.len(), 2, "{choice}");
+        assert!(
+            r.books.values().all(|b| b.sync == choice),
+            "{choice}: {:?}",
+            r.books
+        );
+        // The newer copy opens with the same choice.
+        until(&mut app, |a| {
+            a.session
+                .as_ref()
+                .and_then(|s| s.doc.meta.path.clone())
+                .is_some_and(|p| p != old)
+        });
+        let key = app.session.as_ref().unwrap().key.0.clone();
+        let want = if choice == "off" {
+            crate::position_sync::Choice::Off
+        } else {
+            crate::position_sync::Choice::Server(choice.into())
+        };
+        assert_eq!(app.position_sync_book_choice(&key), Some(want));
+        app.tick(Instant::now());
+        assert!(
+            s.requests().iter().all(|q| !q.path.starts_with("/sync")),
+            "{choice}: {:?}",
+            s.requests()
+                .iter()
+                .map(|q| q.path.clone())
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
 /// The rows of the level open now that begin with `title` or hold it
 /// after a state word.
 fn rows_for(app: &App, title: &str) -> Vec<String> {

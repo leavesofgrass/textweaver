@@ -56,6 +56,7 @@ use textweaver_lexicon::args;
 use textweaver_store::catalog_settings::{SyncAhead, SyncBehind, SyncDirection, SyncMatch};
 
 use crate::app::{App, ListKind};
+use crate::catalog_download::BookRecord;
 use crate::catalog_http::{Cancel, Client, Failure};
 use crate::catalog_servers::{Answer, ConfigProblem, Endpoint};
 use crate::command::{Confirm, Effect};
@@ -65,6 +66,7 @@ use crate::playback::Playback;
 use place::{Label, Shape};
 use request::{Naming, NewPlace, Op, Outcome, Work};
 pub(crate) use store::Choice;
+use store::Own;
 
 /// How long quitting waits for requests under way.
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(6);
@@ -228,6 +230,9 @@ pub(crate) struct PositionSync {
     /// The file of each book opened this session, by library key: where
     /// its download record is read.
     files: BTreeMap<String, PathBuf>,
+    /// What each book's download record says, as read last, with the
+    /// settings it was read under ([`App::ps_record`]).
+    records: BTreeMap<String, (String, BookRecord)>,
 }
 
 fn direction(d: SyncDirection) -> Direction {
@@ -316,60 +321,120 @@ impl App {
         self.position_sync.files.get(book).cloned()
     }
 
-    /// Book `book`'s download record (R10), when the downloads lane
-    /// trusts it: the book is in the downloads folder of the saved server
-    /// the record names, and its sync value is none, `off` or a saved
-    /// server ([`App::catalog_book_record`]).
-    fn ps_record(&self, book: &str) -> Option<crate::catalog_download::Book> {
-        let file = self.ps_book_file(book)?;
-        self.catalog_book_record(&file)
+    /// What book `book`'s download record (R10) says
+    /// ([`App::catalog_book_state`]), read once and kept: the tick reads
+    /// no disk. Read again when the book is opened, its choice is set, a
+    /// server is forgotten or changed, or the saved servers or their
+    /// downloads folders differ from when it was read.
+    fn ps_record(&mut self, book: &str) -> BookRecord {
+        let stamp = self.ps_record_stamp();
+        if let Some((s, r)) = self.position_sync.records.get(book)
+            && *s == stamp
+        {
+            return r.clone();
+        }
+        let r = match self.ps_book_file(book) {
+            Some(file) => self.catalog_book_state(&file),
+            None => BookRecord::None,
+        };
+        self.position_sync
+            .records
+            .insert(book.to_owned(), (stamp, r.clone()));
+        r
+    }
+
+    /// What a record's trust depends on in the settings: the saved
+    /// servers and the downloads folders.
+    fn ps_record_stamp(&self) -> String {
+        let c = &self.settings.catalogs;
+        let mut out = c.folder.clone();
+        for (id, s) in c.servers.iter() {
+            out.push('\n');
+            out.push_str(id);
+            out.push('\n');
+            out.push_str(&s.folder);
+        }
+        out
     }
 
     /// The server book `book` (a library key) was downloaded from, by
-    /// id, from its download record. None for a book with no record, a
-    /// sample, or a record whose server is forgotten.
-    pub(crate) fn position_sync_book_origin(&self, book: &str) -> Option<String> {
-        self.ps_record(book).filter(|b| !b.sample).map(|b| b.server)
-    }
-
-    /// Book `book`'s own sync choice, from its download record: none for
-    /// a book with no record, a sample, or a record whose value is not
-    /// `off` or a saved server.
-    pub(crate) fn position_sync_book_choice(&mut self, book: &str) -> Option<Choice> {
-        let record = self.ps_record(book).filter(|b| !b.sample)?;
-        match record.sync.as_str() {
-            "" => None,
-            "off" => Some(Choice::Off),
-            id => Some(Choice::Server(id.to_owned())),
+    /// id, from its trusted download record. None for a book with no
+    /// record, a sample, or a record no longer trusted.
+    pub(crate) fn position_sync_book_origin(&mut self, book: &str) -> Option<String> {
+        match self.ps_record(book) {
+            BookRecord::Trusted(b) if !b.sample => Some(b.server),
+            _ => None,
         }
     }
 
-    /// Whether book `book` was downloaded from a catalog: a trusted record
-    /// that is not a sample's. Only such a book has a choice of its own.
-    fn ps_from_catalog(&self, book: &str) -> bool {
-        self.ps_record(book).is_some_and(|b| !b.sample)
+    /// Book `book`'s own sync choice: from its trusted download record;
+    /// for a book with no record or one no longer trusted, "off" kept in
+    /// position sync's file. None for a sample or no choice.
+    pub(crate) fn position_sync_book_choice(&mut self, book: &str) -> Option<Choice> {
+        match self.ps_record(book) {
+            BookRecord::Trusted(b) if !b.sample => match b.sync.as_str() {
+                "" => None,
+                "off" => Some(Choice::Off),
+                id => Some(Choice::Server(id.to_owned())),
+            },
+            BookRecord::Trusted(_) => None,
+            BookRecord::None | BookRecord::Untrusted { .. } => {
+                (self.ps_kept().own(book) == Some(Own::Off)).then_some(Choice::Off)
+            }
+        }
     }
 
-    /// Sets book `book`'s own sync choice in its download record; `None`
-    /// clears it. False, and nothing changed, for a book with no trusted
-    /// record or when the record could not be written. What waits for the
-    /// book and no longer has its server goes: its send waiting for the
-    /// gap, its kept places, a send waiting in the gate, and an offer
-    /// waiting for a pause.
+    /// Sets book `book`'s own sync choice; `None` is "as other books".
+    /// A book with a trusted record keeps it there. A book with no record
+    /// keeps "off" in position sync's file (only "off"); a book whose
+    /// record is no longer trusted keeps "off" or "as other books" there.
+    /// False, and nothing changed, for a sample, a server chosen for a
+    /// book with no trusted record, or a record that could not be written.
+    /// What waits for the book and no longer has its server goes: its
+    /// send waiting for the gap, its kept places, a send waiting in the
+    /// gate, and an offer waiting for a pause.
     pub(crate) fn position_sync_set_book_choice(
         &mut self,
         book: &str,
         choice: Option<Choice>,
     ) -> bool {
-        let value = match &choice {
-            None => String::new(),
-            Some(Choice::Off) => "off".to_owned(),
-            Some(Choice::Server(id)) => id.clone(),
+        let record = self.ps_record(book);
+        let saved = match (&record, &choice) {
+            (BookRecord::Trusted(b), _) if !b.sample => {
+                let value = match &choice {
+                    None => String::new(),
+                    Some(Choice::Off) => "off".to_owned(),
+                    Some(Choice::Server(id)) => id.clone(),
+                };
+                let written = self
+                    .ps_book_file(book)
+                    .is_some_and(|file| self.catalog_set_book_sync(&file, &value));
+                if written {
+                    // The record holds it now; nothing is kept here.
+                    self.ps_kept().set_own(book, None);
+                    self.ps_save();
+                }
+                written
+            }
+            (BookRecord::Trusted(_), _) | (BookRecord::Untrusted { sample: true, .. }, _) => false,
+            (_, Some(Choice::Server(_))) => false,
+            (BookRecord::None, c) => {
+                let own = c.as_ref().map(|_| Own::Off);
+                self.ps_kept().set_own(book, own);
+                self.ps_save();
+                true
+            }
+            (BookRecord::Untrusted { .. }, c) => {
+                let own = match c {
+                    Some(_) => Own::Off,
+                    None => Own::AsOtherBooks,
+                };
+                self.ps_kept().set_own(book, Some(own));
+                self.ps_save();
+                true
+            }
         };
-        let saved = self.ps_from_catalog(book)
-            && self
-                .ps_book_file(book)
-                .is_some_and(|file| self.catalog_set_book_sync(&file, &value));
+        self.position_sync.records.remove(book);
         if !saved {
             return false;
         }
@@ -403,9 +468,16 @@ impl App {
     /// sync address is no longer the one saved. Each
     /// request's cancel flag is read in the gate's wait and before the
     /// request leaves, so a send waiting in the gate goes nowhere.
-    /// Called when settings change, when a book's choice changes, and at
-    /// every tick.
+    /// Called when settings change and when a book's choice changes: the
+    /// download records are read again. The tick runs [`Self::ps_recheck`]
+    /// on what was read.
     pub(crate) fn position_sync_recheck(&mut self) {
+        self.position_sync.records.clear();
+        self.ps_recheck();
+    }
+
+    /// [`Self::position_sync_recheck`] on the records read before.
+    fn ps_recheck(&mut self) {
         let jobs = std::mem::take(&mut self.position_sync.jobs);
         let mut kept = Vec::with_capacity(jobs.len());
         for job in jobs {
@@ -456,6 +528,7 @@ impl App {
             ps.question = None;
         }
         ps.said.retain(|(s, _)| s != id);
+        ps.records.clear();
         self.ps_kept().forget_server(id);
         self.ps_save();
     }
@@ -466,6 +539,7 @@ impl App {
     pub(crate) fn position_sync_epoch_moved(&mut self, id: &str) {
         let now = self.catalog_server_epoch(id);
         let ps = &mut self.position_sync;
+        ps.records.clear();
         let stale = |server: &str, epoch: u64| server == id && epoch != now;
         for job in ps.jobs.iter().filter(|j| stale(&j.server, j.epoch)) {
             job.cancel.store(true, Ordering::SeqCst);
@@ -506,22 +580,38 @@ impl App {
     /// The server book `book` syncs with (H2): its own choice, else the
     /// server it came from, else the setting for other books. A book
     /// pinned to a server that has no sync address now syncs with none.
+    /// A book whose record is no longer trusted (its server forgotten, its
+    /// folder no longer the server's own) fails closed: it syncs with no
+    /// server unless the reader chose "As other books" for it again.
     fn ps_target(&mut self, book: &str) -> Target {
-        // A sample is not the book: its place is never synced as the
-        // book's.
-        if self.ps_record(book).is_some_and(|b| b.sample) {
-            return Target::None;
-        }
-        match self.position_sync_book_choice(book) {
-            Some(Choice::Off) => return Target::Off,
-            Some(Choice::Server(id)) if self.ps_synced(&id) => return Target::Server(id),
-            Some(Choice::Server(_)) => return Target::None,
-            None => {}
-        }
-        if let Some(id) = self.position_sync_book_origin(book)
-            && self.ps_synced(&id)
-        {
-            return Target::Server(id);
+        let own = self.ps_kept().own(book);
+        match self.ps_record(book) {
+            // A sample is not the book: its place is never synced as the
+            // book's.
+            BookRecord::Trusted(b) if b.sample => return Target::None,
+            BookRecord::Untrusted { sample: true, .. } => return Target::None,
+            BookRecord::Trusted(b) => {
+                match b.sync.as_str() {
+                    "off" => return Target::Off,
+                    "" => {}
+                    id if self.ps_synced(id) => return Target::Server(id.to_owned()),
+                    _ => return Target::None,
+                }
+                if self.ps_synced(&b.server) {
+                    return Target::Server(b.server);
+                }
+            }
+            BookRecord::Untrusted { off, .. } => match own {
+                Some(Own::Off) => return Target::Off,
+                Some(Own::AsOtherBooks) => {}
+                None if off => return Target::Off,
+                None => return Target::None,
+            },
+            BookRecord::None => {
+                if own == Some(Own::Off) {
+                    return Target::Off;
+                }
+            }
         }
         let other = self.settings.catalogs.sync_other_books.clone();
         if !other.is_empty() && self.ps_synced(&other) {
@@ -756,6 +846,7 @@ impl App {
         let now = self.ps_clock();
         self.position_sync.last_auto.insert(book.clone(), now);
         self.position_sync.files.insert(book.clone(), path.clone());
+        self.position_sync.records.remove(&book);
         let Target::Server(id) = self.ps_target(&book) else {
             return;
         };
@@ -980,7 +1071,7 @@ impl App {
 
     fn ps_tick(&mut self, now: Instant) -> Vec<Effect> {
         // Settings changed without update_settings are caught here.
-        self.position_sync_recheck();
+        self.ps_recheck();
         let mut effects = Vec::new();
         let jobs = std::mem::take(&mut self.position_sync.jobs);
         let mut running = Vec::new();
@@ -1795,13 +1886,20 @@ impl App {
             self.tell(&m);
             return vec![Effect::Redraw];
         };
-        // Only a book downloaded from a catalog keeps a choice of its own,
-        // in its download record (R10).
-        if !self.ps_from_catalog(&book) {
-            let m = self.msg("position-sync-book-no-record");
+        // A server can be chosen only for a book whose download record can
+        // hold it (R10); any other book offers no sync, or as other books.
+        // A sample is never synced.
+        let from_catalog = match self.ps_record(&book) {
+            BookRecord::Trusted(b) if b.sample => None,
+            BookRecord::Untrusted { sample: true, .. } => None,
+            BookRecord::Trusted(_) => Some(true),
+            BookRecord::Untrusted { .. } | BookRecord::None => Some(false),
+        };
+        let Some(from_catalog) = from_catalog else {
+            let m = self.msg("position-sync-book-sample");
             self.tell(&m);
             return vec![Effect::Redraw];
-        }
+        };
         let ids: Vec<String> = self
             .settings
             .catalogs
@@ -1815,6 +1913,7 @@ impl App {
             self.tell(&m);
             return vec![Effect::Redraw];
         }
+        let ids = if from_catalog { ids } else { Vec::new() };
         let mut items: Vec<String> = ids
             .iter()
             .map(|id| {

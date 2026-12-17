@@ -1122,27 +1122,119 @@ fn a_sample_never_syncs_as_the_book() {
     r.settle();
     r.sync_now();
     assert!(s.seen().is_empty(), "{:?}", s.seen());
+    r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+    assert!(r.app.list.is_none());
+    assert!(r.any("No sync for a sample."), "{:?}", r.texts());
 }
 
 #[test]
-fn a_book_not_from_a_catalog_keeps_no_choice_and_says_so() {
+fn a_book_not_from_a_catalog_keeps_off_across_a_restart() {
     let s = server_with(|_| (404, String::new()));
     let mut r = Rig::new("ps-rec-none", &s, |_| {});
-    r.open_text();
+    let path = r.open_text();
     r.settle();
+    assert_eq!(s.gets().len(), 1, "it syncs as other books");
     r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
-    assert!(r.app.list.is_none());
-    assert!(
-        r.any("No own choice: this book is not from a catalog"),
-        "{:?}",
-        r.texts()
-    );
+    let list = r.app.list_model().unwrap().clone();
+    assert_eq!(list.items, ["No sync for this book", "As other books"]);
+    r.app.dispatch(Command::Choose(0));
+    assert!(r.any("notes.txt syncs with no server."), "{:?}", r.texts());
     let book = r.book();
     assert!(
         !r.app
-            .position_sync_set_book_choice(&book, Some(Choice::Off))
+            .position_sync_set_book_choice(&book, Some(Choice::Server("ps-rec-none".into())))
     );
+    let mut r = r.restart();
+    r.app.open(&path).unwrap();
+    r.settle();
+    assert_eq!(r.app.position_sync_book_choice(&book), Some(Choice::Off));
+    r.sync_now();
+    assert!(status(&r).starts_with("Position sync is off for this book."));
+    assert_eq!(s.gets().len(), 1, "nothing asked after off");
+    // As other books again.
+    r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+    r.app.dispatch(Command::Choose(1));
     assert_eq!(r.app.position_sync_book_choice(&book), None);
+    let kept = std::fs::read_to_string(
+        Paths::under(r.tmp.path())
+            .state_dir()
+            .join("position-sync.json"),
+    )
+    .unwrap();
+    assert!(!kept.contains(r#""off""#), "{kept}");
+}
+
+/// Off chosen for a downloaded book, then `untrust` makes its record no
+/// longer trusted, with "other books" naming a second server: the book
+/// goes nowhere, and only says so.
+fn off_holds_when_the_record_is_no_longer_trusted(id: &str, sync: &str, untrust: fn(&mut Rig)) {
+    let s = server_with(|_| (404, String::new()));
+    let other = server_with(|_| (404, String::new()));
+    let mut r = Rig::new(id, &s, |_| {});
+    let second = format!("{id}-2");
+    r.add_second(&second, &other);
+    let _ = r
+        .app
+        .update_settings(|st| st.catalogs.sync_other_books = second.clone());
+    let path = r.open_downloaded(sync);
+    r.settle();
+    untrust(&mut r);
+    r.app.open(&path).unwrap();
+    r.settle();
+    r.set_cursor(80);
+    r.sync_now();
+    r.pause_send(Instant::now() + Duration::from_secs(60));
+    assert!(other.seen().is_empty(), "{sync}: {:?}", other.seen());
+    if sync == "off" {
+        assert!(status(&r).starts_with("Position sync is off for this book."));
+    }
+    // The reader may still choose again by hand.
+    r.app.dispatch(Command::Action(ActionId::PositionSyncBook));
+    let list = r.app.list_model().unwrap().clone();
+    assert_eq!(list.items, ["No sync for this book", "As other books"]);
+    r.app.dispatch(Command::Choose(1));
+    r.sync_now();
+    assert!(!other.seen().is_empty(), "{sync}: as other books, by hand");
+}
+
+fn forget_the_server(r: &mut Rig) {
+    let id = r.id.clone();
+    r.app.catalog_forget_server_data(&id);
+    let _ = r.app.update_settings(|st| {
+        st.catalogs.servers.remove(&id);
+    });
+}
+
+fn move_the_downloads_folder(r: &mut Rig) {
+    let id = r.id.clone();
+    let elsewhere = r.tmp.path().join("data").join("moved");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let elsewhere = elsewhere.to_string_lossy().into_owned();
+    let _ = r.app.update_settings(|st| {
+        if let Some(s) = st.catalogs.servers.get_mut(&id) {
+            s.folder = elsewhere;
+        }
+    });
+}
+
+#[test]
+fn off_holds_after_its_server_is_forgotten() {
+    off_holds_when_the_record_is_no_longer_trusted("ps-untrust-forget", "off", forget_the_server);
+    off_holds_when_the_record_is_no_longer_trusted("ps-untrust-forget-b", "", forget_the_server);
+}
+
+#[test]
+fn off_holds_after_the_downloads_folder_moves() {
+    off_holds_when_the_record_is_no_longer_trusted(
+        "ps-untrust-move",
+        "off",
+        move_the_downloads_folder,
+    );
+    off_holds_when_the_record_is_no_longer_trusted(
+        "ps-untrust-move-b",
+        "",
+        move_the_downloads_folder,
+    );
 }
 
 /// A record like [`record`] stored at `time`.
