@@ -18380,7 +18380,7 @@ Used by:
 - masonry_imaging 0.4.0, https://github.com/linebender/xilem
 - masonry_winit 0.4.0, https://github.com/linebender/xilem
 - tree_arena 0.2.0, https://github.com/linebender/xilem
-- ab_glyph 0.2.32, https://github.com/alexheretic/ab-glyph
+- ab_glyph 0.2.33, https://github.com/alexheretic/ab-glyph
 - ab_glyph_rasterizer 0.1.10, https://github.com/alexheretic/ab-glyph
 - accesskit 0.25.2, https://github.com/AccessKit/accesskit
 - accesskit_atspi_common 0.21.1, https://github.com/AccessKit/accesskit

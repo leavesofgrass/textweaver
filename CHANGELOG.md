@@ -50,7 +50,7 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 ### Security and privacy
 
 - **Five libraries updated for security advisories published after beta 6:** zip 9.9.0 (archives, EPUB and Office files), calamine 0.39.0 (spreadsheets), url 2.5.9, serde_json 1.0.157 and pin-project-lite 0.2.19. A second, older copy of zip stays in the grammar checker's library, in a part textweaver never calls.
-- **Four library versions withdrawn by their authors replaced:** serde, serde_core and serde_derive 1.0.230, and owned_ttf_parser 0.25.3 (fonts, on Linux only).
+- **Four library versions withdrawn by their authors replaced:** serde, serde_core and serde_derive 1.0.230, and owned_ttf_parser 0.25.3 with ab_glyph 0.2.33, which it needs (fonts, on Linux only).
 
 ### Documentation
 
