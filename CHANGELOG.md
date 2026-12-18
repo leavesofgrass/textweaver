@@ -84,6 +84,15 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 - **The Morse code tree says what it is for.** Its first opening in a run of the program says it is a map to explore, and that the drills teach the codes by sound. Its lesson view follows the character order in use.
 - **JSON-RPC has three new prompt purposes,** `cw_lesson`, `cw_listen` and `cw_echo`.
 
+### Package sizes
+
+- `textweaver-0.1.0-beta.7-linux-aarch64.AppImage`: 46.2 MB (48,409,096 bytes)
+- `textweaver-0.1.0-beta.7-linux-aarch64.tar.gz`: 48.7 MB (51,077,952 bytes)
+- `textweaver-0.1.0-beta.7-linux-x86_64.AppImage`: 49.4 MB (51,816,952 bytes)
+- `textweaver-0.1.0-beta.7-linux-x86_64.tar.gz`: 52.1 MB (54,665,954 bytes)
+- `textweaver-0.1.0-beta.7-macos-universal.zip`: 83.3 MB (87,296,275 bytes)
+- `textweaver-0.1.0-beta.7-windows-x86_64.zip`: 52.9 MB (55,508,037 bytes)
+
 ## [0.1.0-beta.6] - 2026-11-13
 
 In short: beta 6 starts with hardening what beta 5 opened up. textweaver's own broker now limits guessing and connections, the browser preview no longer runs a document's scripts unless its folder is trusted, and a link to a file on another computer or a large QR image is checked before anything is followed or decoded. Several dependencies move to fixed releases. Joining from a QR image no longer holds up the interface. The second wave makes the words clearer and the app quicker: twenty often-heard messages lead with the key fact, closing a list says so on the status line, why a live source is down and why a join link does not read are said in the reader's language, and find and replace, a growing live log and the recovery snapshot are faster. The third wave reads more kinds of document and says more of what it finds: caption files open as transcripts, an EPUB's accessibility information is said in words, `tw cite add` takes a PubMed ID, and in the textweaver app spelling and grammar errors reach NVDA through UI Automation, the app scrolls to the ends of a very long document, and math uses MathCAT 0.7.7, with Portuguese math speech. ammonia moves to a fixed release. The fourth wave finishes the release: every message new in beta 6 is translated into all six languages, the Braille view's print line is exact under contracted braille when liblouis's library is found, a whole live log sent again keeps the reader's place and says only what is new, Morse keying times its first element correctly on a busy computer, and every guide was read line by line against the code. For contributors, there is a faster local check, pinned tool versions, changelog fragments, five more fuzz targets (one for captions), a status line for each vendored Xilem patch and notes on the vendored MathCAT and Windows adapter, message catalogs split by area with English first and a translation pass before each release, checks that read the status line and the dialogs in words, and a release workflow that builds with a read-only token.
