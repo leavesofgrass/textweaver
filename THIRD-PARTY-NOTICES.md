@@ -18462,7 +18462,7 @@ Used by:
 - objc2-core-video 0.3.2, https://github.com/madsmtm/objc2
 - objc2-quartz-core 0.3.2, https://github.com/madsmtm/objc2
 - ocrs 0.13.1, https://github.com/robertknight/ocrs
-- owned_ttf_parser 0.25.1, https://github.com/alexheretic/owned-ttf-parser
+- owned_ttf_parser 0.25.3, https://github.com/alexheretic/owned-ttf-parser
 - paste 1.0.15, https://github.com/dtolnay/paste
 - pdf-writer 0.15.0, https://github.com/typst/pdf-writer
 - pin-project-lite 0.2.19, https://github.com/taiki-e/pin-project-lite
@@ -18496,10 +18496,10 @@ Used by:
 - rustversion 1.0.23, https://github.com/dtolnay/rustversion
 - ryu 1.0.23, https://github.com/dtolnay/ryu
 - seq-macro 0.3.6, https://github.com/dtolnay/seq-macro
-- serde 1.0.229, https://github.com/serde-rs/serde
+- serde 1.0.230, https://github.com/serde-rs/serde
 - serde_bytes 0.11.19, https://github.com/serde-rs/bytes
-- serde_core 1.0.229, https://github.com/serde-rs/serde
-- serde_derive 1.0.229, https://github.com/serde-rs/serde
+- serde_core 1.0.230, https://github.com/serde-rs/serde
+- serde_derive 1.0.230, https://github.com/serde-rs/serde
 - serde_json 1.0.157, https://github.com/serde-rs/json
 - serde_path_to_error 0.1.20, https://github.com/dtolnay/path-to-error
 - serde_repr 0.1.21, https://github.com/dtolnay/serde-repr
