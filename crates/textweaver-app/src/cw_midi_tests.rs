@@ -964,6 +964,98 @@ fn an_input_is_not_opened_again_until_its_close_is_done() {
     assert_eq!(s.open_now(), ["ID-VOLT"]);
 }
 
+/// A new listener opens no other input while an ended listener's input
+/// is still closing: never two open at once across a new choice.
+#[test]
+fn a_new_listener_opens_nothing_until_the_old_close_is_done() {
+    let (s, inputs) = stand_in(vec![volt(), seaboard()]);
+    let heard = Heard::default();
+    let l = heard.listen(&inputs, MidiChoice::Only(vec!["ID-VOLT".into()]), "a");
+    inputs.settle();
+    s.block_close("ID-VOLT");
+    drop(l);
+    inputs.settle();
+    let _l2 = heard.listen(&inputs, MidiChoice::Only(vec!["ID-SEA".into()]), "b");
+    inputs.settle();
+    assert_eq!(s.log(), ["open ID-VOLT", "close ID-VOLT"]);
+    s.release_close("ID-VOLT");
+    inputs.settle();
+    assert_eq!(s.log(), ["open ID-VOLT", "close ID-VOLT", "open ID-SEA"]);
+    assert_eq!(s.open_now(), ["ID-SEA"]);
+}
+
+/// The wait is bounded: a close that never returns holds the new open
+/// for CLOSE_WAIT, then the next tick opens it.
+#[test]
+fn a_stuck_old_close_holds_a_new_open_for_the_bound_only() {
+    let (s, inputs) = stand_in(vec![volt(), seaboard()]);
+    let heard = Heard::default();
+    let l = heard.listen(&inputs, MidiChoice::Only(vec!["ID-VOLT".into()]), "a");
+    inputs.settle();
+    s.block_close("ID-VOLT");
+    drop(l);
+    inputs.settle();
+    let _l2 = heard.listen(&inputs, MidiChoice::Only(vec!["ID-SEA".into()]), "b");
+    inputs.settle();
+    // A tick before the bound opens nothing.
+    s.pass(CLOSE_WAIT / 2);
+    inputs.tick();
+    assert_eq!(opens_in(&s.log()), 1, "{:?}", s.log());
+    s.pass(CLOSE_WAIT);
+    inputs.tick();
+    assert_eq!(s.log(), ["open ID-VOLT", "close ID-VOLT", "open ID-SEA"]);
+    assert!(heard.all().iter().any(|h| h.starts_with("b Listening")));
+    s.release_close("ID-VOLT");
+    inputs.settle();
+    assert_eq!(s.open_now(), ["ID-SEA"]);
+}
+
+/// An open an ended listener abandoned is waited for too, and its
+/// failure wakes the new listener.
+#[test]
+fn an_abandoned_open_that_fails_lets_the_new_listener_open() {
+    let (s, inputs) = stand_in(vec![volt(), seaboard()]);
+    s.block_open("ID-VOLT");
+    let heard = Heard::default();
+    let l = heard.listen(&inputs, MidiChoice::Only(vec!["ID-VOLT".into()]), "a");
+    inputs.settle();
+    drop(l);
+    inputs.settle();
+    let _l2 = heard.listen(&inputs, MidiChoice::Only(vec!["ID-SEA".into()]), "b");
+    inputs.settle();
+    assert_eq!(s.log(), ["open ID-VOLT"]);
+    let why = OpenFailure {
+        kind: FailureKind::Other,
+        text: "refused".into(),
+    };
+    s.release_open("ID-VOLT", Err(why));
+    inputs.settle();
+    assert_eq!(s.log(), ["open ID-VOLT", "open ID-SEA"]);
+    assert_eq!(s.open_now(), ["ID-SEA"]);
+}
+
+/// One listener's own closes never hold its own opens.
+#[test]
+fn a_listeners_own_close_does_not_hold_its_opens() {
+    let (s, inputs) = stand_in(vec![volt()]);
+    let heard = Heard::default();
+    let _l = heard.listen(&inputs, MidiChoice::Automatic, "a");
+    inputs.settle();
+    assert_eq!(s.open_now(), ["ID-VOLT"]);
+    // A known adapter arrives: the other input closes (blocked) and the
+    // adapter opens at once.
+    s.block_close("ID-VOLT");
+    s.set_ports(vec![volt(), ctr2()]);
+    inputs.tick();
+    // The close and the open run on two threads, in either order.
+    let mut log = s.log();
+    log.sort();
+    assert_eq!(log, ["close ID-VOLT", "open ID-CTR2", "open ID-VOLT"]);
+    s.release_close("ID-VOLT");
+    inputs.settle();
+    assert_eq!(s.open_now(), ["ID-CTR2"]);
+}
+
 #[test]
 fn dropping_the_listener_closes_every_input() {
     let (s, inputs) = stand_in(vec![volt(), seaboard()]);

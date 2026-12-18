@@ -19,7 +19,11 @@
 //! decisions are made by [`Watch`], which has no thread, clock or device;
 //! [`MidiInputs`] carries them out and keeps one thread at most for each
 //! input. Nothing here waits on the caller's thread, so turning keying
-//! off never holds up the app.
+//! off never holds up the app. A new listener opens no input while one
+//! an ended listener let go is still closing (a new choice, keying off
+//! and on again): its opens wait, on its own threads, until those closes
+//! are done, or for [`CLOSE_WAIT`] at most and then go ahead at the next
+//! tick.
 //!
 //! **Time.** The driver's stamp sets a contact's time ([`StampClock`]),
 //! never later than its arrival, never more than 15 milliseconds before
@@ -50,6 +54,11 @@ pub const WATCH_EVERY: Duration = Duration::from_secs(2);
 pub const OPEN_SLOW: Duration = Duration::from_secs(4);
 /// How long an input, or the list, is tried before keying gives up.
 pub const OPEN_LIMIT: Duration = Duration::from_secs(60);
+/// How long a new listener's open waits for the inputs an ended listener
+/// let go to finish closing (or an abandoned open to return). Past it, the
+/// open goes ahead at the next tick (every [`WATCH_EVERY`]), with the old
+/// close still under way, and the log says so.
+pub const CLOSE_WAIT: Duration = Duration::from_secs(1);
 /// The most a driver's stamp may move a contact back from its arrival.
 pub const MAX_BACKDATE: Duration = Duration::from_millis(15);
 
@@ -1114,6 +1123,10 @@ struct Entry {
     sink: Arc<Mutex<Option<Sink>>>,
     /// Tells the thread to close the open input.
     close: Sender<()>,
+    /// The listener that last wanted it.
+    owner: u64,
+    /// When that listener let it go; `None` while it is wanted.
+    let_go: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1128,6 +1141,9 @@ enum Wanted {
     Started,
     TakenOver,
     NotYet,
+    /// Another input an ended listener let go is still closing (or still
+    /// opening, unwanted): this open waits for it, up to [`CLOSE_WAIT`].
+    AfterOthers,
 }
 
 /// What a watch thread is sent.
@@ -1309,21 +1325,47 @@ impl MidiInputs {
     /// `Step::Open`: start the input's thread, or take over the open
     /// under way.
     fn want(self: &Arc<Self>, sink: Sink) -> Wanted {
+        let now = self.clock.now();
         let mut sh = lock(&self.shared);
         if sh.live.as_ref().map(|l| l.0) != Some(sink.listener) {
             // A listener that has ended wants nothing.
             return Wanted::NotYet;
         }
         let id = sink.port.id.clone();
-        if let Some(e) = sh.entries.get(&id) {
+        let me = sink.listener;
+        if let Some(e) = sh.entries.get_mut(&id) {
             let mut slot = lock(&e.sink);
             return match e.state {
                 EntryState::Opening if slot.is_none() => {
                     *slot = Some(sink);
+                    drop(slot);
+                    e.owner = me;
+                    e.let_go = None;
                     Wanted::TakenOver
                 }
                 _ => Wanted::NotYet,
             };
+        }
+        // An ended listener's inputs are closed before a new one opens
+        // another, so a new choice never has two inputs open at once;
+        // past CLOSE_WAIT, the open goes ahead.
+        let mut overdue = Vec::new();
+        for (other, e) in &sh.entries {
+            if e.owner == me || lock(&e.sink).is_some() {
+                continue;
+            }
+            match e.let_go {
+                Some(t) if now.saturating_duration_since(t) >= CLOSE_WAIT => {
+                    overdue.push(other.clone());
+                }
+                _ => return Wanted::AfterOthers,
+            }
+        }
+        for other in overdue {
+            log::info!(
+                "MIDI: {other} is still closing after {} ms; {id} is opened anyway",
+                CLOSE_WAIT.as_millis()
+            );
         }
         let (close, closed) = channel();
         let slot = Arc::new(Mutex::new(Some(sink)));
@@ -1333,6 +1375,8 @@ impl MidiInputs {
                 state: EntryState::Opening,
                 sink: Arc::clone(&slot),
                 close,
+                owner: me,
+                let_go: None,
             },
         );
         self.work.add();
@@ -1377,6 +1421,7 @@ impl MidiInputs {
         }
         let gone = slot.take();
         drop(slot);
+        e.let_go = Some(self.clock.now());
         if e.state == EntryState::Open {
             e.state = EntryState::Closing;
             self.work.add();
@@ -1467,7 +1512,13 @@ impl MidiInputs {
                     Some(s) => {
                         self.send_watch(&s.to_watch, WatchEvent::OpenFailed(id.to_owned(), why));
                     }
-                    None => log::info!("MIDI: {id} failed to open, no longer wanted: {}", why.text),
+                    None => {
+                        log::info!("MIDI: {id} failed to open, no longer wanted: {}", why.text);
+                        // A live listener may be waiting for it to end.
+                        if let Some((_, tx)) = &sh.live {
+                            self.send_watch(tx, WatchEvent::Freed(id.to_owned()));
+                        }
+                    }
                 }
                 drop(sh);
                 drop(sink);
@@ -1561,8 +1612,10 @@ fn watch_thread<M, S>(
                         to_watch: to_self.clone(),
                         clock: StampClock::default(),
                     };
-                    if let Wanted::NotYet = inputs.want(sink) {
-                        queue.extend(watch.not_yet(&id));
+                    match inputs.want(sink) {
+                        Wanted::NotYet => queue.extend(watch.not_yet(&id)),
+                        Wanted::AfterOthers => queue.extend(watch.after_others(&id)),
+                        Wanted::Started | Wanted::TakenOver => {}
                     }
                 }
                 Step::Close(id) | Step::Abandon(id) => inputs.unwant(&id, me),
@@ -1641,6 +1694,9 @@ struct Tracked {
     trying: bool,
     /// Its old thread is still closing; it is opened when freed.
     closing: bool,
+    /// Another input an ended listener let go is still closing; it is
+    /// opened when any input is freed, or tried again at the next tick.
+    waiting: bool,
     slow_said: bool,
     retry_said: bool,
     gave_up: bool,
@@ -1777,6 +1833,7 @@ impl Watch {
                             since: now,
                             trying: true,
                             closing: false,
+                            waiting: false,
                             slow_said: false,
                             retry_said: false,
                             gave_up: false,
@@ -1791,6 +1848,7 @@ impl Watch {
             let idle = !t.open && !t.trying && !t.closing && !t.gave_up;
             if idle && !new.contains(id) {
                 t.trying = true;
+                t.waiting = false;
                 steps.push(Step::Open(t.port.clone(), t.role));
             }
         }
@@ -1896,20 +1954,36 @@ impl Watch {
         Vec::new()
     }
 
-    /// The input's old thread has ended: open it now if it was waiting.
+    /// The input waits for another input an ended listener let go.
+    pub fn after_others(&mut self, id: &str) -> Vec<Step> {
+        if let Some(t) = self.inputs.get_mut(id) {
+            t.trying = false;
+            t.waiting = true;
+        }
+        Vec::new()
+    }
+
+    /// An input's old thread has ended: open it now if it was waiting for
+    /// that, and try again every input waiting for others.
     pub fn freed(&mut self, id: &str) -> Vec<Step> {
-        let Some(t) = self.inputs.get_mut(id) else {
-            return Vec::new();
-        };
-        if t.open || !t.closing {
-            return Vec::new();
+        let mut steps = Vec::new();
+        for (key, t) in &mut self.inputs {
+            if t.open {
+                continue;
+            }
+            let was_closing = key == id && t.closing;
+            if !was_closing && !t.waiting {
+                continue;
+            }
+            t.closing = false;
+            t.waiting = false;
+            if t.gave_up {
+                continue;
+            }
+            t.trying = true;
+            steps.push(Step::Open(t.port.clone(), t.role));
         }
-        t.closing = false;
-        if t.gave_up {
-            return Vec::new();
-        }
-        t.trying = true;
-        vec![Step::Open(t.port.clone(), t.role)]
+        steps
     }
 }
 
