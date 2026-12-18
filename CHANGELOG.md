@@ -4,6 +4,8 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+## [0.1.0-beta.7] - 2026-12-18
+
 In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyboard keys or with the mouse, find your key by pressing it, and type with the key alone in the document and in every place that takes text, with no edit mode to turn on first. The keyer has six types, six codes of textweaver's own edit with the key alone, practice now covers sending as well as copying with more drills and a record of what you miss, and the Morse code tree lets you walk the code table by keyboard, key or mouse. The sound output device is a list in Settings, and the keying sidetone follows it. Books now come from catalogs too: saved servers to browse, search and download from, and position sync that keeps your place in a book between devices.
 
 ### Book catalogs and position sync
@@ -1521,6 +1523,7 @@ The first release with downloadable packages: Windows (x86_64) and macOS (univer
 - `tw`, the command-line tool: `text`, `info`, `search`, `speak`, `voices`, and `backends`.
 - Speech backends: espeak-ng (Linux), Omnivox, and a silent backend.
 
+[0.1.0-beta.7]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.5
 [0.1.0-beta.4]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.4
