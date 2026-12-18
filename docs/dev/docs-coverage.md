@@ -1,6 +1,6 @@
 # Documentation coverage
 
-This page lists each feature, the user guide that covers it, and whether the guide passes. It was written in a documentation sweep on Sunday, October 4, 2026, extended on Saturday, October 10, 2026, again for beta 4 on Friday, October 23, 2026, for beta 5 on Thursday, October 29, 2026, for wave 1 of beta 6 on Thursday, November 12, 2026, for wave 2 and wave 3 on Friday, November 13, 2026, and for the release the same day, when every guide was read line by line against the code, from the changelog, the keymap, the settings reference, `tw --help`, and the window's dialogs, and again for beta 7 on Sunday, December 6, 2026. "Pass" means the guide explains the feature and matches the code. "Pass, after fix" means the sweep added or corrected the text. "Fix" means a gap is still open.
+This page lists each feature, the user guide that covers it, and whether the guide passes. It was written in a documentation sweep on Sunday, October 4, 2026, extended on Saturday, October 10, 2026, again for beta 4 on Friday, October 23, 2026, for beta 5 on Thursday, October 29, 2026, for wave 1 of beta 6 on Thursday, November 12, 2026, for wave 2 and wave 3 on Friday, November 13, 2026, and for the release the same day, when every guide was read line by line against the code, from the changelog, the keymap, the settings reference, `tw --help`, and the window's dialogs, and again for beta 7 on Sunday, December 6, 2026 and Thursday, December 17, 2026. "Pass" means the guide explains the feature and matches the code. "Pass, after fix" means the sweep added or corrected the text. "Fix" means a gap is still open.
 
 The generated pages (`keyboard.md` and `settings-reference.md`) list every key and setting, so this page tracks the guides that explain them.
 
@@ -235,6 +235,16 @@ The new guides for book catalogs and position sync were written from the program
 - Position sync, its direction, the match, the questions it asks and its limits: position-sync.md, sync.md, privacy.md, settings.md, known-limits.md. Corrected after the check, with one statement not checked against a device: the chapter numbering of an EPUB place.
 - The keying speed commands, the 12 words per minute default, the comfort settings, the comfort check's messages, MIDI as the most responsive way to key, and the code tree's view, zoom and direction: cw.md, settings.md, troubleshooting.md, known-limits.md, whats-new.md. Corrected after a second reading against the code. How much delay a keyboard adapter adds has not been measured, and the guides say so.
 - The `tw catalog` and `tw position` commands, their flags, standard input, passwords, the questions and the JSON keys: command-line.md, catalogs.md, position-sync.md, privacy.md. Checked against the code.
+
+## Beta 7, the guides new since beta 6, listed on Thursday, December 17, 2026
+
+Every document is audited for staleness before the beta 7 tag, in four parts, each reader reading its files whole against the code. The lines below name the guides that beta 7 added and what each covers. None carries a mark yet: a mark of Pass is added here only after the audit's reports are merged and the guide has been read for the release.
+
+- Morse code, the keyer, key setup, the sidetone, practice and the code tree, with its size and view: cw.md. Not yet marked.
+- Book catalogs: saved servers, passwords, browsing, search, downloads, the Downloads list, a newer copy, the quiet check and exporting servers: catalogs.md. Not yet marked.
+- Position sync through a KOSync server: position-sync.md. Not yet marked.
+- `tw catalog` and `tw position`: command-line.md, catalogs.md, position-sync.md. Not yet marked.
+- The `textweaver-catalog` crate, the app's `catalogs` feature, the catalog fuzz targets, the catalog tests and the KOSync test values: dev/architecture.md, dev/building.md, dev/testing.md, dev/third-party-data.md, fuzz/README.md, SECURITY.md, README.md. Not yet marked.
 
 ## Still open
 

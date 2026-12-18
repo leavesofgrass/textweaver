@@ -4,7 +4,7 @@ eSpeak NG can run in two places. The in-process backend, `textweaver_speech::bac
 
 ## Why a helper
 
-A helper program solves two problems that the in-process backend cannot. First, a library can only be loaded by a program of its own architecture. The eSpeak NG installer for Windows exists in 64-bit and 32-bit builds, and textweaver itself is built for x86-64 and, from beta 1, for ARM64. A host built for the library's architecture lets any textweaver use any installed eSpeak NG: the 32-bit host runs a 32-bit library under 64-bit textweaver, and the x64 host runs the x64 library under textweaver for ARM, through Windows' emulation. Second, a fault inside the engine, such as an access violation in its audio code, ends the helper and not the reader. The utterance in progress reports an error, and the next utterance starts a fresh helper.
+A helper program solves two problems that the in-process backend cannot. First, a library can only be loaded by a program of its own architecture. The eSpeak NG installer for Windows exists in 64-bit and 32-bit builds, and textweaver itself is built for x86-64 on Windows (no native Windows ARM64 package is planned; see [Known limits](../known-limits.md)). A host built for the library's architecture lets any textweaver use any installed eSpeak NG: the 32-bit host runs a 32-bit library under 64-bit textweaver, and the host code is also built to run a library of another 64-bit architecture, such as the ARM64 one, through Windows' emulation. Second, a fault inside the engine, such as an access violation in its audio code, ends the helper and not the reader. The utterance in progress reports an error, and the next utterance starts a fresh helper.
 
 ## How it is built
 
