@@ -257,7 +257,7 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
 <script type="application/json" id="site-data">
 {
  "counts": {
-  "done": 79,
+  "done": 81,
   "not yet": 0,
   "partial": 3
  },
@@ -596,13 +596,33 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
      "status": "done"
     },
     {
-     "description": "Morse code from a key or paddle is typed at the cursor, with a sidetone and the characters on the status line.",
+     "description": "Morse code from a key or paddle on a MIDI adapter, from keyboard keys, or from the mouse buttons is typed at the cursor, with a sidetone and the characters on the status line.",
      "guide": {
       "href": "../cw.md",
       "title": "CW (Morse code) guide"
      },
      "name": "Key Morse code into a document",
-     "note": "Alt+Shift+F11 in edit mode; MIDI and keyboard key adapters.",
+     "note": "Alt+Shift+F11 turns keying on and off; Set up a Morse key finds your key by listening.",
+     "status": "done"
+    },
+    {
+     "description": "Find and download books from Project Gutenberg, Standard Ebooks, or a Calibre, Calibre-Web, Kavita or Komga server, in either catalog format, OPDS 1 or OPDS 2.",
+     "guide": {
+      "href": "../catalogs.md",
+      "title": "Book catalogs guide"
+     },
+     "name": "Book catalogs",
+     "note": "Tools, Catalogs, and tw catalog; nothing is contacted until you add a server and open it.",
+     "status": "done"
+    },
+    {
+     "description": "Keep your place in a book in step with other devices through a KOSync server, the protocol KOReader uses.",
+     "guide": {
+      "href": "../position-sync.md",
+      "title": "Position sync guide"
+     },
+     "name": "Position sync between devices",
+     "note": "Tools, Catalogs, Sync my place now, and tw position; a place from KOReader may land on a neighboring chapter until checked against a real device.",
      "status": "done"
     },
     {
@@ -981,7 +1001,7 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
      "status": "done"
     },
     {
-     "description": "Twenty-four short sections named for what you do, such as Voice and speech and Morse code, listing only the settings that apply to the engine in use, with All settings and a search that says why a setting does not apply.",
+     "description": "Twenty-nine short sections named for what you do, such as Voice and speech and Morse code, listing only the settings that apply to the engine in use, with All settings and a search that says why a setting does not apply.",
      "guide": {
       "href": "../settings.md",
       "title": "Settings guide"
@@ -1160,7 +1180,7 @@ mark { background: var(--mark-bg); color: var(--mark-fg); }
    "title": "Reading aids"
   }
  ],
- "total": 82
+ "total": 84
 }
 </script>
 <!-- END generated: site-data -->

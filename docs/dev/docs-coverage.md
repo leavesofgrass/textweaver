@@ -212,7 +212,7 @@ The sweep listed every Markdown file, searched them all for the Morse code, MIDI
 - `tw cw ports` and `tw cw monitor`, with `--home` and `--stamps`: cw.md, command-line.md. Pass.
 - The README, the index of the guides, the roadmap and the quick start named only keying from a key or paddle and practice by copying. Pass, after fix.
 - The `textweaver-cw` crate's keyer types, sources and codes, the app's `cw_source`, `cw_typing`, `cw_setup`, `cw_tree` and `device_lists` modules, and the device-free tests of keying: dev/architecture.md, dev/testing.md. Pass, after fix.
-- The 427 English messages new or reworded in beta 7, all translated: known-limits.md, accessibility.md, whats-new.md. Pass, after fix.
+- The English messages new or reworded in beta 7 (more than 1,100; first counted as 427, before catalogs and position sync), all translated: known-limits.md, accessibility.md, whats-new.md. Pass, after fix.
 - The changelog had no beta 7 entry under Unreleased; it has one now. The RSVP rate fragment in `changelog.d` is folded in by `cargo xtask changelog`.
 
 ## Beta 7, the Morse learning tools, checked on Saturday, December 12, 2026

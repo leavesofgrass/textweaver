@@ -42,7 +42,7 @@ In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyb
 
 ### Reading and speech
 
-- **Every message new in beta 7 is in all six languages.** The 427 messages that are new or reworded in this release, nearly all of them for Morse code, are translated into Arabic, German, Spanish, French and Portuguese. No native speaker has checked them yet.
+- **Every message new in beta 7 is in all six languages.** The messages that are new or reworded in this release, more than 1,100 of them, for Morse code, book catalogs and position sync, are translated into Arabic, German, Spanish, French and Portuguese. No native speaker has checked them yet.
 
 ## [0.1.0-beta.6] - 2026-11-13
 
