@@ -73,6 +73,30 @@ const MAX_WAIT: Duration = Duration::from_secs(1);
 /// on, so a test's times, made from an `Instant` taken before, are kept.
 const STEPPED_BACK: Duration = Duration::from_secs(3600);
 
+/// The stepped keying clock's start: [`STEPPED_BACK`] (`back`) before
+/// `now`, or, when the clock has not run that long, the earliest time it
+/// can give, to the microsecond. On Windows and macOS the clock counts from
+/// the computer's start, so on one started minutes ago (a fresh CI runner)
+/// an hour back does not exist; starting at `now` instead put a test's
+/// earlier times before the start, where they all read 0 ms and no tone
+/// was keyed. No `Instant` a test made can be earlier than this start.
+fn stepped_origin(now: Instant, back: Duration) -> Instant {
+    if let Some(origin) = now.checked_sub(back) {
+        return origin;
+    }
+    // The longest step back that exists, found by halving.
+    let (mut fits, mut too_far) = (Duration::ZERO, back);
+    while too_far - fits > Duration::from_micros(1) {
+        let mid = fits + (too_far - fits) / 2;
+        if now.checked_sub(mid).is_some() {
+            fits = mid;
+        } else {
+            too_far = mid;
+        }
+    }
+    now.checked_sub(fits).unwrap_or(now)
+}
+
 /// To the keying thread.
 pub(crate) enum ToKeyer {
     /// A contact closed (true) or opened, at a time. Sent only by a
@@ -887,8 +911,7 @@ impl App {
         };
         let stepped = self.cw_input.stepped;
         let origin = if stepped {
-            let now = Instant::now();
-            now.checked_sub(STEPPED_BACK).unwrap_or(now)
+            stepped_origin(Instant::now(), STEPPED_BACK)
         } else {
             Instant::now()
         };
@@ -1812,6 +1835,26 @@ fn keyed_rsvp(keyed: &str, settings: textweaver_aids::RsvpSettings) -> Rsvp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A computer started less than the step back ago, as a fresh CI
+    /// runner is: asked for a step back longer than the clock has run, the
+    /// stepped clock starts at the earliest time the clock can give, so
+    /// before a time made two seconds ago (it started at `now`, and the
+    /// keying tests failed on a fresh runner, "0").
+    #[test]
+    fn the_stepped_clock_starts_before_a_young_clock() {
+        let now = Instant::now();
+        let t0 = now.checked_sub(Duration::from_secs(2)).unwrap();
+        // Longer than any clock has run.
+        let back = Duration::MAX;
+        assert!(now.checked_sub(back).is_none());
+        let origin = stepped_origin(now, back);
+        assert!(origin <= t0);
+        assert!(origin.checked_sub(Duration::from_micros(2)).is_none());
+        // A step back that exists is taken as asked.
+        let asked = stepped_origin(t0, Duration::from_millis(1));
+        assert_eq!(asked, t0.checked_sub(Duration::from_millis(1)).unwrap());
+    }
 
     #[test]
     fn keyer_options_follow_the_settings() {
