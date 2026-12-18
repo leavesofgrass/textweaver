@@ -21,6 +21,10 @@ For other systems, see [Installing textweaver](install.md).
 
 Plain text, Markdown, HTML, PDF, EPUB, Word, PowerPoint, spreadsheets, lecture captions (SRT and WebVTT files, read as a transcript), and a number of other formats. Scanned pages are read through optical character recognition (OCR), which requires a download you approve first. [Converting documents](converting.md) lists the formats and explains OCR.
 
+## Find books
+
+Tools, Catalogs opens book catalogs such as Project Gutenberg and Standard Ebooks, or the server of your library or your own computer. Browse or search, and download a book in a format textweaver reads. Nothing is contacted until you add a server and open it. See [Book catalogs](catalogs.md). A server that supports it can also keep your place in a book between your devices ([Position sync](position-sync.md)).
+
 ## Move around
 
 - **h** moves to the next heading.

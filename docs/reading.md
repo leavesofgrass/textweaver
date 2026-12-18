@@ -62,6 +62,10 @@ The keys:
 
 **Choosing a folder.** Commands that need a folder, such as converting a folder of documents, open the same browser to choose it. They say what the folder is for when the browser opens. **Ctrl+Enter** chooses the focused folder, or the folder you are in. Some terminals cannot send Ctrl+Enter, so the first row of each folder, "Choose this folder", does the same with **Enter**. Folders inside archives cannot be chosen. In the graphical version on a Mac the browser's keys use Cmd instead of Ctrl, and Cmd+Shift+Period shows every file, as in the Mac's own file dialogs.
 
+### From a book catalog: Tools, Catalogs
+
+Tools, Catalogs lists your saved servers, such as Project Gutenberg or a Calibre-Web server. You browse and search a server's books there and download one into your library, and it opens like any other file. A server that supports it can also keep your place in a book between devices. None of these commands has a key of its own. See [Book catalogs](catalogs.md) and [Position sync](position-sync.md).
+
 ### What you hear when a document opens
 
 textweaver says "Opened", then the title. If you read this document before, it goes back to where you stopped and says so, for example "Opened Cells. Resumed at 42 percent." See [Your place is remembered](#your-place-is-remembered).
@@ -878,6 +882,8 @@ tw --help
 - [Obsidian vaults](vault.md): reading vault notes, properties, backlinks, tags, and canvases.
 - [CW: reading in Morse code](cw.md): a speech engine that sends the document in Morse code.
 - [Speech engines and voices](speech.md): engines, voices, rate, pitch, and volume.
+- [Book catalogs](catalogs.md): finding and downloading books from OPDS catalogs.
+- [Position sync](position-sync.md): keeping your place in a book between devices.
 - [ADR-0002: Text model](adr/0002-text-model.md): why lines and positions work the way they do.
 - [ADR-0003: Speech threading and event timing](adr/0003-speech-threading-and-event-timing.md): how the highlight follows speech.
 - [ADR-0005: Narration and the offset map](adr/0005-narration-and-offset-map.md): how spoken text maps back to the document.
