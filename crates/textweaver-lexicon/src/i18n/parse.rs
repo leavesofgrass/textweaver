@@ -101,7 +101,8 @@ pub(crate) fn resource(text: &str) -> Result<(Messages, Messages), Vec<CatalogEr
             continue;
         }
         match pattern(&value) {
-            Ok(parts) => {
+            Ok(mut parts) => {
+                compact(&mut parts);
                 let map = if is_term { &mut terms } else { &mut messages };
                 if map.insert(name.to_owned(), parts).is_some() {
                     errors.push(err(format!("`{id}` is defined twice")));
@@ -111,10 +112,34 @@ pub(crate) fn resource(text: &str) -> Result<(Messages, Messages), Vec<CatalogEr
         }
     }
     if errors.is_empty() {
+        messages.shrink_to_fit();
+        terms.shrink_to_fit();
         Ok((messages, terms))
     } else {
         Err(errors)
     }
+}
+
+/// Gives back the spare room the parser's growing strings and lists
+/// leave: a catalog lives for the whole session, and with about 5,000
+/// messages the slack was most of its memory (a one-part message's list
+/// had room for four parts, and text built a character at a time had up
+/// to twice its length). What a message says is unchanged.
+fn compact(parts: &mut Vec<Part>) {
+    for p in parts.iter_mut() {
+        match p {
+            Part::Text(s) | Part::Var(s) | Part::Term(s) | Part::Ref(s) => s.shrink_to_fit(),
+            Part::Select { var, variants, .. } => {
+                var.shrink_to_fit();
+                for (key, v) in variants.iter_mut() {
+                    key.shrink_to_fit();
+                    compact(v);
+                }
+                variants.shrink_to_fit();
+            }
+        }
+    }
+    parts.shrink_to_fit();
 }
 
 fn valid_id(id: &str) -> bool {

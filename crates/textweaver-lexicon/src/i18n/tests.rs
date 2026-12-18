@@ -11,6 +11,48 @@ fn english_catalog_parses() {
     assert!(c.ids().len() > 10);
 }
 
+/// A parsed catalog keeps no spare room in its text and lists: the
+/// English catalog lives for the whole session, and the parser's slack was
+/// once most of its memory (the bench's peak heap for a small file).
+#[test]
+fn parsed_catalog_keeps_no_spare_room() {
+    fn check(id: &str, parts: &[parse::Part], spare: &mut Vec<String>) {
+        for p in parts {
+            match p {
+                parse::Part::Text(s)
+                | parse::Part::Var(s)
+                | parse::Part::Term(s)
+                | parse::Part::Ref(s) => {
+                    if s.capacity() != s.len() {
+                        spare.push(format!("{id}: text"));
+                    }
+                }
+                parse::Part::Select { var, variants, .. } => {
+                    if var.capacity() != var.len() || variants.capacity() != variants.len() {
+                        spare.push(format!("{id}: select"));
+                    }
+                    for (key, v) in variants {
+                        if key.capacity() != key.len() || v.capacity() != v.len() {
+                            spare.push(format!("{id}: variant {key}"));
+                        }
+                        check(id, v, spare);
+                    }
+                }
+            }
+        }
+    }
+    let c = Catalog::parse("en", ENGLISH).unwrap_or_else(|e| panic!("locales/en: {e:?}"));
+    let mut spare = Vec::new();
+    for (id, parts) in c.messages.iter().chain(c.terms.iter()) {
+        if parts.capacity() != parts.len() {
+            spare.push(format!("{id}: parts"));
+        }
+        check(id, parts, &mut spare);
+    }
+    spare.sort();
+    assert!(spare.is_empty(), "spare room in: {spare:?}");
+}
+
 /// Each language is a folder of files named by area. No message or term
 /// is defined in two of a language's files (the joined text would report
 /// it, but by its line in the whole language, not by file), and every
