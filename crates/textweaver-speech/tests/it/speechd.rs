@@ -65,7 +65,18 @@ impl FakeServer {
         }
     }
 
+    /// Every line the server read, asked for once the backend is dropped.
+    /// The backend's last line, QUIT, is read on the server's thread, so
+    /// this waits for that thread to end first (five seconds at most). It
+    /// read the list at once before, and on a slow machine QUIT was not
+    /// yet in it.
     fn lines(&self) -> Vec<String> {
+        let t0 = Instant::now();
+        while self.thread.as_ref().is_some_and(|t| !t.is_finished())
+            && t0.elapsed() < Duration::from_secs(5)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         self.lines.lock().unwrap().clone()
     }
 }
