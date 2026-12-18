@@ -4,7 +4,7 @@ This page summarizes what each release brought, for readers who want the changes
 
 ## 0.1.0-beta.7
 
-Not yet released.
+Released on Friday, December 18, 2026.
 
 Summary: Morse code. You can key Morse code with a MIDI adapter, with keyboard keys or with the mouse, find your key by pressing it, and type with the key alone, in the document and in every place that takes text. The Morse code learning tools are in one menu, Tools, Morse code, behind a switch that is off until you turn it on: practice by copying, sending, listening and echo, with more drills, a choice of character orders, a session reminder and a progress list, and the code table as a tree to walk. Books come from catalogs, and your place in a book follows you between devices.
 
