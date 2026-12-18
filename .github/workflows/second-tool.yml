@@ -151,7 +151,7 @@ jobs:
       # Ace by DAISY: EPUB Accessibility 1.1 and axe-core's rules over each
       # content document. docs/dev/research/legal-and-standards.md asks
       # for every fixture EPUB to pass with no serious violation.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '24'
           cache: npm
