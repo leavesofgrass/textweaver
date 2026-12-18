@@ -4,6 +4,10 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+### The app
+
+- **Less memory for every session.** The table of messages kept spare room it never used, about a megabyte once beta 7 had added its messages. It now keeps none, and textweaver uses less memory than beta 6 did on a small document. No message changed.
+
 ## [0.1.0-beta.7] - 2026-12-18
 
 In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyboard keys or with the mouse, find your key by pressing it, and type with the key alone in the document and in every place that takes text, with no edit mode to turn on first. The keyer has six types, six codes of textweaver's own edit with the key alone, practice now covers sending as well as copying with more drills and a record of what you miss, and the Morse code tree lets you walk the code table by keyboard, key or mouse. The sound output device is a list in Settings, and the keying sidetone follows it. Books now come from catalogs too: saved servers to browse, search and download from, and position sync that keeps your place in a book between devices.
