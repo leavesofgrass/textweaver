@@ -352,7 +352,14 @@ fn everything_changed() -> Settings {
             ..crate::LiveSourceSettings::default()
         },
     );
-    s.catalogs.folder = "D:/books".into();
+    // A full path on this platform: a drive's form is refused off Windows,
+    // and a path from `/` is refused on Windows.
+    s.catalogs.folder = if cfg!(windows) {
+        "D:/books"
+    } else {
+        "/srv/books"
+    }
+    .into();
     s.catalogs.formats = vec!["pdf".into(), "epub".into()];
     s.catalogs.largest_download = 512;
     s.catalogs.check_hours = 12;
