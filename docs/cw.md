@@ -87,9 +87,9 @@ tree_lesson_only = false
 - `status_line`: show the characters being sent on the status line.
 - `learning`: the switch for the Morse code learning tools, off for a new user (see [Turn the learning tools on](#turn-the-learning-tools-on)).
 - `practice_threshold`, `practice_group`, `practice_groups`, `practice_delay_ms`, `practice_mode`, `practice_weighting`, `practice_send_pause_ms`, `practice_listen_pause_ms`, `practice_order`, `practice_order_custom`, `practice_session_minutes`: Morse code practice (see [Practice settings](#practice-settings)).
-- `tree_sound`, `tree_lesson_only`: the Morse code tree (see [The Morse code tree](#the-morse-code-tree)).
+- `tree_sound`, `tree_lesson_only`, `tree_view`, `tree_zoom`, `tree_direction`: the Morse code tree (see [The Morse code tree](#the-morse-code-tree)). The listing above shows only some of the settings; the keying settings are under [Settings for keying](#settings-for-keying).
 
-A change applies from the next sentence; while CW is reading, the reading goes on from the last word with the new value. These settings sync between computers, except the ones that describe this computer's own keys and adapter: the key preset and keys, mouse keying, the MIDI input, notes and channel, and the low-delay sidetone (see [Settings for keying](#settings-for-keying)).
+A change applies from the next sentence; while CW is reading, the reading goes on from the last word with the new value. These settings sync between computers, except the ones that describe this computer's own keys and adapter: the key preset and keys, mouse keying, the MIDI input, notes and channel, the contact filter, the settings saved for each key, and the low-delay sidetone (see [Settings for keying](#settings-for-keying)).
 
 In Settings, while CW is the speech engine, the speeds, the tone, and its level are at the top of Voice and speech, with the prosigns and the status line, and Voice and speech lists no voice, rate, or pitch. With any other engine they are in Morse code, with the keying settings in Morse code: keys and Morse code: typing; the learning settings are in Morse code: learning. Typing a word such as `wpm` or `sidetone` in the search finds a setting from anywhere. See [Settings](settings.md#morse-code).
 
