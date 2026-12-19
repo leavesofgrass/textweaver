@@ -47,6 +47,7 @@ fn app_with(home: &std::path::Path, change: impl FnOnce(&mut Settings)) -> App {
     std::fs::write(&file, NOTES).expect("write the notes");
     app.open(&file).expect("the notes open");
     let _ = app.update_settings(|s| {
+        textweaver_app::testing::morse_features_on(s);
         s.speech.cw.sidetone = false;
         s.speech.cw.midi_input = "off".into();
         change(s);

@@ -6,8 +6,8 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
     - Label [hidden]
     - GenericContainer
       - GenericContainer
-        - ListBox "Sections" [active item "Voice and speech, 11 settings"]
-          - ListBoxOption "Voice and speech, 11 settings" [selected]
+        - ListBox "Sections" [active item "Voice and speech, 12 settings"]
+          - ListBoxOption "Voice and speech, 12 settings" [selected]
           - ListBoxOption "Pauses and verbosity, 8 settings"
           - ListBoxOption "Speaking text, 13 settings"
           - ListBoxOption "Accessibility and announcements, 6 settings"
@@ -16,10 +16,6 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Highlight, 8 settings"
           - ListBoxOption "Math, 5 settings"
           - ListBoxOption "Braille, 8 settings"
-          - ListBoxOption "Morse code, 15 settings"
-          - ListBoxOption "Morse code: keys, 15 settings"
-          - ListBoxOption "Morse code: typing, 15 settings"
-          - ListBoxOption "Morse code: learning, 1 setting"
           - ListBoxOption "Display, 4 settings"
           - ListBoxOption "Colors, 13 settings"
           - ListBoxOption "Spacing, font and ruler, 12 settings"
@@ -35,7 +31,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Catalogs, 10 settings"
           - ListBoxOption "Sync, 15 settings"
           - ListBoxOption "Updates and components, 3 settings"
-          - ListBoxOption "All settings, 287 settings"
+          - ListBoxOption "All settings, 224 settings"
       - Group "Voice and speech settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "Speech engine"]
         - ComboBox "Speech engine" value="automatic" description="The speech engine: auto picks the best one available." [selected]
         - TextInput "Voice" value="not set" description="The voice's id; not set picks one automatically."
@@ -48,6 +44,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
         - Label "Voices by language" value="Voices by language, none" description="The voice for each interface language, by language tag, such as es = the voice's id."
         - Label "Rate and pitch per voice" value="Rate and pitch per voice, none" description="The rate and pitch each voice was last used at."
         - ComboBox "Output device" value="the system's default" description="The sound device speech plays on."
+        - CheckBox "Morse code features" description="Shows Morse code reading, keying and practice." [not checked]
     - GenericContainer
       - Label [hidden]
       - Button "Close" description="Close the settings. Every change is already saved."

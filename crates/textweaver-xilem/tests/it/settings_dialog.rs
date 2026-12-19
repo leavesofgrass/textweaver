@@ -28,6 +28,13 @@ fn app(home: &std::path::Path) -> App {
     setup::build_app(&opts, Box::new(LogAnnouncer::default())).0
 }
 
+/// [`app`], with Morse code features on (beta 8).
+fn morse_app(home: &std::path::Path) -> App {
+    let mut app = app(home);
+    let _ = app.update_settings(textweaver_app::testing::morse_features_on);
+    app
+}
+
 /// The window with the settings dialog open on its first section.
 fn harness_with_dialog(app: &App) -> (TestHarness<Root>, SettingsForm) {
     harness_sized(app, (1100, 780))
@@ -731,7 +738,7 @@ fn the_dialog_opens_on_the_last_changed_setting() {
 #[test]
 fn the_sections_follow_the_speech_engine() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(dir.path());
+    let mut app = morse_app(dir.path());
     let mut form = SettingsForm::for_window(&app);
     let (voice, _) = form.find("speech.backend").unwrap();
     let paths = |form: &SettingsForm, i| {
@@ -762,6 +769,33 @@ fn the_sections_follow_the_speech_engine() {
     assert_eq!(form.follow(&app, at), (false, at));
 }
 
+/// Morse code features (beta 8): off, as a new reader has them, the dialog
+/// has no Morse setting and no CW engine, and a search for "Morse" finds
+/// only the switch; turned on in the dialog, the Morse settings come.
+#[test]
+fn the_dialog_follows_the_morse_code_features_switch() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(dir.path());
+    let c = app.catalog();
+    let mut form = SettingsForm::for_window(&app);
+    assert!(form.find("speech.cw.wpm").is_none());
+    let (voice, row) = form.find("speech.cw.features").expect("the switch");
+    let backend = form.setting(voice, 0).unwrap().clone();
+    let SettingKind::Choice { choices, .. } = &backend.kind else {
+        panic!("not a choice");
+    };
+    assert!(!choices.iter().any(|c| c.value.as_str() == Some("cw")));
+    form.set_filter("Morse", &c);
+    assert_eq!(form.match_count(), 1);
+    form.set_filter("", &c);
+    let switch = form.setting(voice, row).unwrap().clone();
+    settings_dialog::apply(&mut app, &switch, FormChange::Step(true)).unwrap();
+    assert!(app.morse_features_shown());
+    let (changed, _) = form.follow(&app, voice);
+    assert!(changed);
+    assert!(form.find("speech.cw.wpm").is_some());
+}
+
 fn midi_port(id: &str, name: &str) -> textweaver_app::cw_midi::MidiPort {
     textweaver_app::cw_midi::MidiPort {
         id: id.into(),
@@ -787,7 +821,7 @@ fn midi_choices(form: &SettingsForm) -> Vec<(String, String)> {
 #[test]
 fn the_midi_input_row_follows_a_list_read_after_opening() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(dir.path());
+    let mut app = morse_app(dir.path());
     app.set_device_lists(Vec::new());
     app.set_setting("speech.cw.midi_input", serde_json::json!("usb-1"))
         .unwrap();

@@ -15,7 +15,7 @@ use ratatui::crossterm::event::{
 use textweaver_app::cw_source::{Input, Releases};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::text::Document;
 use textweaver_app::theme::ColorSupport;
 use textweaver_app::{App, AppConfig, Command, Mode};
@@ -114,12 +114,15 @@ fn pass_as_before(tui: &mut Tui, src: &mut StandIn, wait: Duration) -> io::Resul
     Ok(ready)
 }
 
+/// A reader with Morse code features on, keying stepped, told `can`.
 fn reader(can: TermCan) -> Tui {
     let (speech, _log) = recording_service().unwrap();
+    let mut settings = Settings::default();
+    morse_features_on(&mut settings);
     let mut app = App::new(AppConfig {
         speech,
         backend_name: "test-recording".into(),
-        settings: Settings::default(),
+        settings,
         ..AppConfig::for_tests()
     });
     app.open_document(

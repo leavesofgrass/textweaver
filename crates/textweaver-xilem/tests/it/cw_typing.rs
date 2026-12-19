@@ -70,6 +70,7 @@ fn rig(edit: bool) -> Rig {
     std::fs::write(&file, NOTES).unwrap();
     app.open(&file).unwrap();
     let _ = app.update_settings(|s| {
+        textweaver_app::testing::morse_features_on(s);
         s.speech.cw.sidetone = false;
         s.speech.cw.midi_input = "off".into();
         s.speech.cw.keyer = CwKeyer::Straight;

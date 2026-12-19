@@ -7,7 +7,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
     - GenericContainer
       - GenericContainer
         - ListBox "Sections" [active item "Morse code, 15 settings"]
-          - ListBoxOption "Voice and speech, 11 settings"
+          - ListBoxOption "Voice and speech, 12 settings"
           - ListBoxOption "Pauses and verbosity, 8 settings"
           - ListBoxOption "Speaking text, 13 settings"
           - ListBoxOption "Accessibility and announcements, 6 settings"
@@ -35,7 +35,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Catalogs, 10 settings"
           - ListBoxOption "Sync, 15 settings"
           - ListBoxOption "Updates and components, 3 settings"
-          - ListBoxOption "All settings, 287 settings"
+          - ListBoxOption "All settings, 288 settings"
       - Group "Morse code settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "CW character speed"]
         - Slider "CW character speed" value="20 words per minute" description="How fast each Morse character is sent, in words per minute." [selected]
         - Slider "CW effective speed" value="10 words per minute" description="The overall speed, set by stretching the gaps between characters and words (Farnsworth spacing)."
