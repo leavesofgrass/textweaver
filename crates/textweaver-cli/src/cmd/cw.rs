@@ -10,6 +10,9 @@
 //! Keys come from the terminal: the Windows console reports releases; on
 //! Linux and macOS only terminals with the kitty keyboard protocol
 //! (kitty, foot, WezTerm, Alacritty) do, and the command says which.
+//! Its first lines say what a press of the dit key and of the dah key
+//! does in your settings, hold or tap (beta 8), and each press of a key
+//! that taps is marked "tap".
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -26,6 +29,8 @@ use textweaver_app::cw_midi::{
     FailureKind, ListFailure, MidiChoice, MidiEvent, MidiInputs, MidiListener, MidiPort, MidiRole,
     MidiStatus, choice_from, is_known_adapter, name_key, resolve,
 };
+use textweaver_app::cw_source::KeyName;
+use textweaver_app::store::{CwKeyAction, CwKeys, Settings};
 
 /// Arguments for `tw cw`.
 #[derive(clap::Args, Debug)]
@@ -205,6 +210,33 @@ pub fn describe_key(k: &KeyEvent) -> String {
     format!("Key {what} {kind}{held}")
 }
 
+/// The line that says what a press of each Morse key does in `settings`,
+/// meaning first: hold or tap.
+pub fn key_action_line(settings: &Settings) -> String {
+    let cw = &settings.speech.cw;
+    if cw.keys_preset == CwKeys::Off {
+        return "Key action: no keyboard keys key Morse code in your settings.".to_owned();
+    }
+    let word = |a: CwKeyAction| match a {
+        CwKeyAction::Hold => "hold",
+        CwKeyAction::Tap => "tap",
+    };
+    format!(
+        "Key action: dit key {}, dah key {}.",
+        word(cw.keys_dit_action),
+        word(cw.keys_dah_action)
+    )
+}
+
+/// A key event in words, marked "tap" when it is a press of a key in
+/// `taps`.
+pub fn describe_key_with(k: &KeyEvent, taps: &[KeyName]) -> String {
+    let line = describe_key(k);
+    let tapped = k.kind == KeyEventKind::Press
+        && textweaver_tui::cw_terminal::key_name(k.code).is_some_and(|n| taps.contains(&n));
+    if tapped { format!("{line}, tap") } else { line }
+}
+
 /// Puts the terminal back as it was when dropped.
 struct RawMode {
     enhanced: bool,
@@ -238,6 +270,17 @@ fn monitor(args: &MonitorArgs) -> anyhow::Result<()> {
     if !args.no_keys && !keys {
         println!("Keys: not listening, because the input is not a terminal.");
     }
+    // What a press of each Morse key does, and the keys that tap.
+    let taps = if args.no_keys {
+        Vec::new()
+    } else {
+        let (settings, message) = super::export_audio::load_settings(args.home.as_deref());
+        if let Some(m) = message {
+            eprintln!("{m}");
+        }
+        println!("{}", key_action_line(&settings));
+        textweaver_app::cw_tap::tap_key_names(&settings)
+    };
     let deadline = args.seconds.map(|s| start + Duration::from_secs(s));
     match deadline {
         Some(_) if keys => println!("Listening. Escape stops early."),
@@ -269,7 +312,7 @@ fn monitor(args: &MonitorArgs) -> anyhow::Result<()> {
     } else {
         None
     };
-    run_loop(&rx, keys, deadline, start)?;
+    run_loop(&rx, keys, &taps, deadline, start)?;
     drop(_raw);
     println!("Stopped.");
     Ok(())
@@ -280,6 +323,7 @@ fn monitor(args: &MonitorArgs) -> anyhow::Result<()> {
 fn run_loop(
     rx: &Receiver<String>,
     keys: bool,
+    taps: &[KeyName],
     deadline: Option<Instant>,
     start: Instant,
 ) -> anyhow::Result<()> {
@@ -298,7 +342,11 @@ fn run_loop(
             continue;
         }
         if let Event::Key(k) = event::read()? {
-            say(&format!("{}, at {}", describe_key(&k), at(start)));
+            say(&format!(
+                "{}, at {}",
+                describe_key_with(&k, taps),
+                at(start)
+            ));
             let stop = k.kind == KeyEventKind::Press
                 && (k.code == KeyCode::Esc
                     || (k.code == KeyCode::Char('c')
@@ -804,6 +852,42 @@ mod tests {
         assert_eq!(
             describe_key(&k),
             "Key Right Control down, with Control held"
+        );
+    }
+
+    #[test]
+    fn the_key_action_is_said_and_tapped_presses_marked() {
+        let mut s = Settings::default();
+        assert_eq!(
+            key_action_line(&s),
+            "Key action: dit key hold, dah key hold."
+        );
+        s.speech.cw.keys_preset = CwKeys::Brackets;
+        s.speech.cw.keys_dah_action = CwKeyAction::Tap;
+        assert_eq!(
+            key_action_line(&s),
+            "Key action: dit key hold, dah key tap."
+        );
+        let taps = textweaver_app::cw_tap::tap_key_names(&s);
+        assert_eq!(taps, [KeyName::BRACKET_RIGHT]);
+        let press =
+            |c: char, kind| KeyEvent::new_with_kind(KeyCode::Char(c), KeyModifiers::NONE, kind);
+        assert_eq!(
+            describe_key_with(&press(']', KeyEventKind::Press), &taps),
+            "Key ] (character 005D) down, tap"
+        );
+        assert_eq!(
+            describe_key_with(&press(']', KeyEventKind::Release), &taps),
+            "Key ] (character 005D) up"
+        );
+        assert_eq!(
+            describe_key_with(&press('[', KeyEventKind::Press), &taps),
+            "Key [ (character 005B) down"
+        );
+        s.speech.cw.keys_preset = CwKeys::Off;
+        assert_eq!(
+            key_action_line(&s),
+            "Key action: no keyboard keys key Morse code in your settings."
         );
     }
 }
