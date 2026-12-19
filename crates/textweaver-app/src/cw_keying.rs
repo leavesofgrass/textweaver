@@ -42,7 +42,8 @@ use std::time::{Duration, Instant};
 use textweaver_a11y::{Announcer, Priority};
 use textweaver_aids::{Rsvp, WordTrack};
 use textweaver_cw::{
-    Code, Decoded, DecoderOptions, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap, Patience,
+    Code, Decoded, DecoderOptions, Element, Input, KeyerMode, KeyerOptions, KeyingCore, MidiMap,
+    Patience,
 };
 use textweaver_engines::cw::{Sidetone, SidetoneStatus};
 use textweaver_keymap::ActionId;
@@ -122,6 +123,11 @@ pub(crate) enum ToKeyer {
     /// milliseconds, before the half-a-dit cap: the loop caps them again
     /// whenever it takes a speed from the hand (D2, D7, K4).
     Limits(f64, f64),
+    /// One tap of a key that taps, at a time (crate::cw_tap): never
+    /// through the contact filter or the merge.
+    Tap(Element, Instant),
+    /// The tap queue empties at a time (crate::cw_tap).
+    Flush(Instant),
     /// Keying ends.
     Stop,
 }
@@ -145,6 +151,8 @@ pub(crate) enum FromKeyer {
     /// it was taken after ([`ToKeyer::ReaderSpeed`]), so a speed taken
     /// before that choice is dropped.
     HandSpeed(u16, bool, u64),
+    /// Taps dropped on a full queue since the last pass that dropped any.
+    TapsDropped(u64),
 }
 
 /// The paddles' speed taken from the straight key (D10): its rules.
@@ -329,6 +337,16 @@ impl KeyingLoop {
                     self.paths = on;
                     self.sent_path = None;
                 }
+                ToKeyer::Tap(element, at) => {
+                    self.last = self.last.max(self.shared.ms(at));
+                    // A tap dropped on a full queue is counted by the
+                    // keyer and said by the app.
+                    let _ = self.core.tap(element, self.last);
+                }
+                ToKeyer::Flush(at) => {
+                    self.last = self.last.max(self.shared.ms(at));
+                    self.core.flush_taps(self.last);
+                }
                 ToKeyer::Stop => stop = true,
             }
         }
@@ -369,8 +387,17 @@ impl KeyingLoop {
         self.core.advance(now);
         self.follow_the_hand(now, &mut out);
         if stop {
+            // Nothing tapped sounds after keying ends (R3); a held
+            // element is left as it always was.
+            if self.core.keyer().taps_pending() > 0 {
+                self.core.flush_taps(now);
+            }
             // The character under way is decoded, not forgotten.
             self.core.finish(now);
+        }
+        let dropped = self.core.take_taps_dropped();
+        if dropped > 0 {
+            out.push(FromKeyer::TapsDropped(dropped));
         }
         let mut tone = *lock(&self.shared.tone);
         let mut raw = lock(&self.shared.raw);
@@ -713,6 +740,10 @@ pub(crate) fn decoder_options(settings: &Settings) -> DecoderOptions {
         word_gap_units: f64::from(cw.word_gap),
         auto_space: cw.auto_space,
         patience: patience(cw.decoder_patience),
+        // While a key taps, a letter ends after the tap letter pause
+        // (crate::cw_tap).
+        tap_letter_pause_ms: crate::cw_tap::any_key_taps(settings)
+            .then(|| f64::from(cw.tap_letter_pause_ms)),
         ..DecoderOptions::default()
     }
     .checked()
@@ -1318,7 +1349,12 @@ impl App {
                 if std::mem::replace(&mut self.cw_input.said_none, true) {
                     return None;
                 }
-                "cw-keys-terminal-none"
+                // Keys that tap key with no releases (crate::cw_tap).
+                if keys.map.is_some() {
+                    "cw-tap-terminal-only"
+                } else {
+                    "cw-keys-terminal-none"
+                }
             }
             textweaver_cw::Releases::Unproven => "cw-keys-terminal-unproven",
             textweaver_cw::Releases::Real => {
@@ -1713,6 +1749,8 @@ impl App {
             .as_ref()
             .map(|k| k.from_keyer.try_iter().collect())
             .unwrap_or_default();
+        // Presses dropped and not yet said, once their five seconds pass.
+        self.cw_tap_say_dropped(now);
         if got.is_empty() && !self.cw_typing_waits() {
             return Vec::new();
         }
@@ -1737,6 +1775,7 @@ impl App {
                 FromKeyer::Source(status) => self.cw_source_status(status),
                 FromKeyer::Sidetone(status) => self.cw_sidetone_status(status),
                 FromKeyer::Path(path) => self.cw_tree_path(path),
+                FromKeyer::TapsDropped(n) => self.cw_tap_dropped(n, now),
                 FromKeyer::HandSpeed(wpm, say, reader) => {
                     // A speed taken before the reader's last choice is late
                     // news: the reader's choice stands.

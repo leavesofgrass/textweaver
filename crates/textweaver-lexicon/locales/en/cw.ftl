@@ -592,3 +592,28 @@ cw-setup-any-unknown = No name for that key, so it cannot key. Press another, or
 cw-setup-any-stopped = Stopped listening. No key chosen.
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = Next, try Morse key comfort check. It fits keying to your hand, in Tools, Morse code.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] Tap queue full. 1 press dropped.
+       *[other] Tap queue full. { $count } presses dropped.
+    }
+cw-tap-hold-suits = Hold keying may suit this key.
+cw-tap-terminal-only = Only tap keys key here: this terminal sends no key releases. Use mouse buttons or a MIDI key for the others.
+cw-setup-any-warn-arrows = It no longer moves while keying is on. Lists and text stay put. { $key } turns keying off.
+cw-setup-any-warn-pages = It no longer pages while keying is on. The code tree's Zoom buttons still zoom. { $key } turns keying off.
+cw-setup-tap-ask = Tap keying. Does this key send press and release together, as many page turners do? The next rows answer.
+cw-setup-tap-row-check = Check it for me
+cw-setup-tap-row-checking = Checking: one press at a time
+cw-setup-tap-row-yes = Yes, use tap keying: Enter saves
+cw-setup-tap-row-no = No: Enter saves as held keys
+cw-setup-tap-check-press = Press the key { $count } times. One press at a time.
+cw-setup-tap-found-instant = Instant. Tap keying is turned on.
+cw-setup-tap-found-holds = Key reports holds. Hold keying kept.
+cw-setup-tap-straight-refused = Refused: a straight key cannot tap.
+cw-setup-saved-tap-keys = Saved: tap keys. Dit { $dit }, dah { $dah }.
+cw-comfort-offer-tap-dit = Turn on tap keying for this key. The dit key; Enter sets it.
+cw-comfort-offer-tap-dah = Turn on tap keying for this key. The dah key; Enter sets it.
+cw-comfort-change-tap-dit = tap keying for the dit key
+cw-comfort-change-tap-dah = tap keying for the dah key

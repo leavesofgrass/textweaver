@@ -264,6 +264,7 @@ section-documents = Documents
 section-math = Math
 section-morse = Morse code
 section-morse-keys = Morse code: keys
+section-morse-tap = Morse code: tap keying
 section-morse-typing = Morse code: typing
 section-morse-practice = Morse code: learning
 section-morse-tree = Morse code: tree

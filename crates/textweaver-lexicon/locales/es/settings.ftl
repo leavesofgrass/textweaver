@@ -366,14 +366,14 @@ setting-speech-cw-practice-groups-help = Cuántos grupos tiene una ronda de prá
 setting-speech-cw-practice-delay-ms = Práctica CW: espera inicial
 setting-speech-cw-practice-delay-ms-help = El silencio antes de enviar cada grupo. Llega después del tiempo que se espera que tarden los mensajes hablados de { -brand }.
 setting-speech-cw-keyer = Manipulador CW
-setting-speech-cw-keyer-help = Cómo los contactos de un manipulador de paletas se convierten en puntos y rayas al manipular Morse. Yámbico A y B envían puntos y rayas por turnos mientras se mantienen ambas paletas; B añade un elemento más cuando se suelta un apretón. Ultimático envía la paleta pulsada en último lugar. Palanca única envía la paleta pulsada primero e ignora la otra hasta que se suelta. Bug marca los puntos solo y las rayas se manipulan a mano. Manipulador vertical manipula el tono con cualquier contacto.
+setting-speech-cw-keyer-help = Cómo los contactos de un manipulador de paletas se convierten en puntos y rayas al manipular Morse. Yámbico A y B envían puntos y rayas por turnos mientras se mantienen ambas paletas; B añade un elemento más cuando se suelta un apretón. Ultimático envía la paleta pulsada en último lugar. Palanca única envía la paleta pulsada primero e ignora la otra hasta que se suelta. Bug marca los puntos solo y las rayas se manipulan a mano. Manipulador vertical manipula el tono con cualquier contacto. No se usa con la manipulación por toques.
 setting-speech-cw-keying-wpm = Velocidad de manipulación CW
 
 setting-speech-cw-keying-wpm-help = La velocidad de los puntos y rayas del manipulador al manipular Morse. El decodificador la espera al principio. Su primer paso, igual que la velocidad de caracteres, manipula a la velocidad de caracteres CW, de modo que manipula a la velocidad a la que escucha; un número le permite manipular a una velocidad y escuchar a otra.
 
 setting-speech-cw-keying-speed-from-hand = La velocidad de las paletas CW sigue a mi manipulador vertical
 
-setting-speech-cw-keying-speed-from-hand-help = Para una estación con manipulador vertical y paletas. La velocidad de manipulación de las paletas pasa a la velocidad medida en su manipulador vertical, tras 8 de sus tonos, con una diferencia de 2 palabras por minuto o más, como máximo una vez cada 5 segundos. Un número propio para la velocidad de manipulación CW es donde empieza, y la velocidad se guarda ahí cuando la manipulación se desactiva; igual que la velocidad de caracteres empieza cada vez desde la velocidad de caracteres CW.
+setting-speech-cw-keying-speed-from-hand-help = Para una estación con manipulador vertical y paletas. La velocidad de manipulación de las paletas pasa a la velocidad medida en su manipulador vertical, tras 8 de sus tonos, con una diferencia de 2 palabras por minuto o más, como máximo una vez cada 5 segundos. Un número propio para la velocidad de manipulación CW es donde empieza, y la velocidad se guarda ahí cuando la manipulación se desactiva; igual que la velocidad de caracteres empieza cada vez desde la velocidad de caracteres CW. No se usa con la manipulación por toques.
 
 setting-speech-cw-keyer-dah = Duración de la raya al manipular CW
 
@@ -381,17 +381,17 @@ setting-speech-cw-keyer-dah-help = Cuánto dura una raya, en puntos. 3 es el est
 
 setting-speech-cw-repeat-pause-ms = Pausa de repetición al manipular CW
 
-setting-speech-cw-repeat-pause-ms-help = Una espera adicional antes de que se repita una paleta mantenida, una vez por pulsación sostenida. Da tiempo de soltar tras un punto o una raya. 0 es la manipulación estándar. Es una ayuda para aprender: la pausa se oye, también dentro de las letras, y el decodificador no la cuenta.
+setting-speech-cw-repeat-pause-ms-help = Una espera adicional antes de que se repita una paleta mantenida, una vez por pulsación sostenida. Da tiempo de soltar tras un punto o una raya. 0 es la manipulación estándar. Es una ayuda para aprender: la pausa se oye, también dentro de las letras, y el decodificador no la cuenta. No se usa con la manipulación por toques.
 
 setting-speech-cw-keyer-memory = Memoria de punto y raya CW
 
-setting-speech-cw-keyer-memory-help = Qué paleta, tocada durante el sonido de la otra, se recuerda y se envía a continuación. Sin memoria, una paleta que sigue mantenida al final se envía igualmente. Un bug usa solo la memoria del punto.
+setting-speech-cw-keyer-memory-help = Qué paleta, tocada durante el sonido de la otra, se recuerda y se envía a continuación. Sin memoria, una paleta que sigue mantenida al final se envía igualmente. Un bug usa solo la memoria del punto. No se usa con la manipulación por toques.
 setting-speech-cw-keyer-weight = Ponderación del manipulador CW
 setting-speech-cw-keyer-weight-help = Qué parte de un punto y del silencio que le sigue es tono. 50 es el estándar. Más alto alarga cada punto y cada raya y acorta cada silencio en el mismo tiempo; más bajo hace lo contrario. La velocidad no cambia, y lo que manipula se lee igual.
 
 setting-speech-cw-contact-filter-ms = Filtro de contacto al manipular CW
 
-setting-speech-cw-contact-filter-ms-help = Ignora el rebote de un contacto durante estos milisegundos tras cambiar. Para llaves e interruptores que envían puntos sueltos. 0 es desactivado. No añade retardo a una pulsación, y un toque único más corto que él sigue enviando un elemento. Vigente nunca más de medio punto a la velocidad de manipulación.
+setting-speech-cw-contact-filter-ms-help = Ignora el rebote de un contacto durante estos milisegundos tras cambiar. Para llaves e interruptores que envían puntos sueltos. 0 es desactivado. No añade retardo a una pulsación, y un toque único más corto que él sigue enviando un elemento. Vigente nunca más de medio punto a la velocidad de manipulación. No se usa con la manipulación por toques.
 
 setting-speech-cw-letter-gap = Espacio entre letras al manipular CW
 
@@ -439,6 +439,12 @@ setting-speech-cw-keys-dah = Tecla propia de la raya
 setting-speech-cw-keys-dah-help = La tecla de la raya cuando las teclas del teclado son las elegidas abajo. Dé una tecla física por su nombre estándar, como KeyZ, Space, Comma o ControlLeft. El nombre sigue el lugar de la tecla en un teclado de Estados Unidos, sea cual sea la distribución en uso. Ninguna deja la raya sin tecla.
 setting-speech-cw-keys-straight = Manipulador vertical propio
 setting-speech-cw-keys-straight-help = El manipulador vertical cuando las teclas del teclado son las elegidas abajo. Dé una tecla física por su nombre estándar, como KeyZ, Space, Comma o ControlLeft. El nombre sigue el lugar de la tecla en un teclado de Estados Unidos, sea cual sea la distribución en uso. Ninguna deja el manipulador vertical sin tecla. Así, un solo interruptor que envía Space o Enter puede ser un manipulador vertical.
+setting-speech-cw-keys-dit-action = Acción de la tecla de punto
+setting-speech-cw-keys-dit-action-help = Qué hace una pulsación de la tecla de punto del teclado con la manipulación CW activada. Sostener manipula mientras la tecla está pulsada, como una paleta. Toque envía un punto por cada pulsación, para teclas que envían la pulsación y la suelta a la vez, como muchos pasapáginas; también manipula en un terminal que no envía liberaciones de tecla. El manipulador electrónico, sus memorias, la pausa de repetición y el filtro de contacto no actúan sobre una tecla de toque. Un manipulador vertical no puede usar toques.
+setting-speech-cw-keys-dah-action = Acción de la tecla de raya
+setting-speech-cw-keys-dah-action-help = Qué hace una pulsación de la tecla de raya del teclado con la manipulación CW activada. Sostener manipula mientras la tecla está pulsada, como una paleta. Toque envía una raya por cada pulsación, para teclas que envían la pulsación y la suelta a la vez, como muchos pasapáginas; también manipula en un terminal que no envía liberaciones de tecla. El manipulador electrónico, sus memorias, la pausa de repetición y el filtro de contacto no actúan sobre una tecla de toque. Un manipulador vertical no puede usar toques.
+setting-speech-cw-tap-letter-pause-ms = Pausa de letra por toques CW
+setting-speech-cw-tap-letter-pause-ms-help = Con una tecla de toque, cuánto silencio termina una letra. Los toques no se pueden medir como una mano en una paleta, así que el decodificador espera este tiempo; un espacio entre palabras es aún más largo. Súbalo si las letras se parten, bájelo si se juntan. No se usa si ninguna tecla usa toques.
 setting-speech-cw-mouse-keying = Botones del ratón como llave Morse
 setting-speech-cw-mouse-keying-help = Con la manipulación CW activada, los botones del ratón actúan como llave Morse. El izquierdo es el punto, el derecho es la raya y el central es un manipulador vertical. Intercambiar paletas CW intercambia izquierdo y derecho. En la aplicación { -brand } cada clic entonces manipula y no hace nada más, así que desactívelo desde el teclado. En el lector de terminal, la selección propia del terminal con el ratón queda desactivada mientras los botones manipulan. Mantenga el puntero sobre { -brand }: un clic fuera va a lo que haya allí.
 setting-speech-cw-midi-input-help = La entrada MIDI que escucha la manipulación. Automática usa un adaptador de llave conocido (CTR2, TinyMIDI, Vail o HaliKey) cuando hay uno conectado, y si no, todas las entradas MIDI. Con una entrada elegida, solo manipula esa. Desactivada no escucha ninguna entrada MIDI, así que solo manipulan las teclas o el ratón.

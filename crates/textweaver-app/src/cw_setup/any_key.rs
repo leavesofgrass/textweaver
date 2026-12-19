@@ -9,6 +9,10 @@
 //! - **Warnings.** A key that also does something else (a volume key
 //!   changes the volume, a media key controls playback, Control silences
 //!   a screen reader) is said with that warning and can still be chosen.
+//!   The arrows and the page keys move in the reader itself; while
+//!   keying is on they key instead, and their warning says what is given
+//!   up and names the keying command's keys as the way out (beta 8, the
+//!   page turner keying spec's R1).
 //!   A key the system or the screen reader keeps for itself (R19's list:
 //!   Shift, Alt, the Windows key, the lock keys, the number pad) is named
 //!   and said not to be choosable.
@@ -54,6 +58,10 @@ pub(crate) enum Also {
     Control,
     /// Enter or Tab: they move and choose in lists.
     Lists,
+    /// An arrow key: it moves in lists and text (beta 8).
+    Arrows,
+    /// Page Up or Page Down: they page, and zoom the code tree (beta 8).
+    Pages,
 }
 
 /// The code names that also do something else, by kind.
@@ -64,17 +72,22 @@ pub(crate) fn also(code: &str) -> Also {
         "PrintScreen" => Also::PrintScreen,
         "ControlLeft" | "ControlRight" => Also::Control,
         "Enter" | "Tab" => Also::Lists,
+        "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight" => Also::Arrows,
+        "PageUp" | "PageDown" => Also::Pages,
         _ => Also::Nothing,
     }
 }
 
-/// The warning for a key that also does something else, if any.
+/// The warning's message id for a key that also does something else, if
+/// any.
 fn warning_id(code: &str) -> Option<&'static str> {
     match also(code) {
         Also::Volume => Some("cw-setup-any-warn-volume"),
         Also::Media => Some("cw-setup-any-warn-media"),
         Also::PrintScreen => Some("cw-setup-any-warn-print-screen"),
         Also::Control => Some("cw-setup-any-warn-control"),
+        Also::Arrows => Some("cw-setup-any-warn-arrows"),
+        Also::Pages => Some("cw-setup-any-warn-pages"),
         Also::Nothing | Also::Lists => None,
     }
 }
@@ -192,6 +205,20 @@ impl App {
         None
     }
 
+    /// The warning for a key that also does something else, in words: for
+    /// the reader's own keys, with the keying command's keys as the way
+    /// out.
+    pub(crate) fn setup_key_warning(&self, code: &str) -> Option<String> {
+        let id = warning_id(code)?;
+        Some(match also(code) {
+            Also::Arrows | Also::Pages => {
+                let key = self.key(textweaver_keymap::ActionId::CwKeying);
+                self.msg_args(id, &args!["key" => key])
+            }
+            _ => self.msg(id),
+        })
+    }
+
     /// A key as the reader hears and reads it: in words, its code name
     /// only when it has no words.
     pub(crate) fn key_said(&self, k: KeyName) -> String {
@@ -210,14 +237,14 @@ impl App {
             }) => {
                 let key = self.key_said(*k);
                 // The warning stays on the row, since speech can be cut.
-                match warning_id(k.as_str()) {
+                match self.setup_key_warning(k.as_str()) {
                     Some(w) => self.msg_args(
                         if dah {
                             "cw-setup-any-row-uses-dah-warn"
                         } else {
                             "cw-setup-any-row-uses-dit-warn"
                         },
-                        &args!["key" => key, "warning" => self.msg(w)],
+                        &args!["key" => key, "warning" => w],
                     ),
                     None => self.msg_args(
                         if dah {
@@ -403,10 +430,10 @@ impl App {
             s.any_key.offered = Some(k);
             s.focus_to = Some(RowKey::AnyKey);
         }
-        let msg = match warning_id(code) {
-            Some(id) => self.msg_args(
+        let msg = match self.setup_key_warning(code) {
+            Some(w) => self.msg_args(
                 "cw-setup-any-heard-warn",
-                &args!["key" => words, "warning" => self.msg(id)],
+                &args!["key" => words, "warning" => w],
             ),
             None => self.msg_args("cw-setup-any-heard", &args!["key" => words]),
         };
@@ -461,5 +488,20 @@ mod tests {
         assert_eq!(also("ControlRight"), Also::Control);
         assert_eq!(also("Tab"), Also::Lists);
         assert_eq!(also("KeyA"), Also::Nothing);
+        assert_eq!(also("ArrowLeft"), Also::Arrows);
+        assert_eq!(also("PageDown"), Also::Pages);
+    }
+
+    #[test]
+    fn the_readers_own_keys_warn_with_the_way_out() {
+        let app = app_for_tests();
+        let arrows = app.setup_key_warning("ArrowUp").unwrap_or_default();
+        let pages = app.setup_key_warning("PageUp").unwrap_or_default();
+        assert!(arrows.starts_with("It no longer moves"), "{arrows}");
+        assert!(pages.starts_with("It no longer pages"), "{pages}");
+        assert!(arrows.contains("turns keying off"), "{arrows}");
+        assert!(pages.contains("zoom"), "{pages}");
+        assert!(pages.contains("turns keying off"), "{pages}");
+        assert!(app.setup_key_warning("KeyA").is_none());
     }
 }

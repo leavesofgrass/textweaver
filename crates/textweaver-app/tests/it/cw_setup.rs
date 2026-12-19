@@ -2289,3 +2289,141 @@ fn the_speed_row_steps_and_names_the_keying_speed() {
     assert!(closing.contains("Keying speed 11."), "{closing}");
     r.done();
 }
+
+// ----- The tap question (beta 8) ----------------------------------------
+
+/// The learn step for keys with Z heard as the dit and X as the dah.
+fn learned_z_and_x() -> Rig {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    r.press_key("KeyZ", Instant::now());
+    r.enter(r.row_starting("Enter learns keys, heard Z"));
+    r.press_key("KeyX", Instant::now());
+    r
+}
+
+/// C1: once keys are heard, the question and its three answers follow
+/// the save row, which still saves at once as held keys.
+#[test]
+fn the_tap_question_follows_the_save_row() {
+    let r = learned_z_and_x();
+    let ask = r.row_starting("Tap keying. Does this key send press and release together");
+    assert_eq!(r.row(ask + 1), "Check it for me");
+    assert!(r.row(ask + 2).starts_with("Yes, use tap keying"));
+    assert!(r.row(ask + 3).starts_with("No"));
+    assert!(r.row(ask - 1).starts_with("Enter: save dit and dah"));
+    r.done();
+}
+
+/// C1: "Yes, use tap keying" saves both keys as tap keys.
+#[test]
+fn yes_saves_tap_keys() {
+    let mut r = learned_z_and_x();
+    r.enter(r.row_starting("Yes, use tap keying"));
+    let cw = &r.app.settings().speech.cw;
+    assert_eq!(cw.keys_preset, CwKeys::Custom);
+    assert_eq!(
+        (cw.keys_dit.as_str(), cw.keys_dah.as_str()),
+        ("KeyZ", "KeyX")
+    );
+    assert_eq!(cw.keys_dit_action, textweaver_app::store::CwKeyAction::Tap);
+    assert_eq!(cw.keys_dah_action, textweaver_app::store::CwKeyAction::Tap);
+    assert!(
+        r.all_said().contains("Saved: tap keys. Dit Z, dah X."),
+        "{}",
+        r.all_said()
+    );
+    r.done();
+}
+
+/// C1: "No" saves held keys, as the save row does.
+#[test]
+fn no_saves_held_keys() {
+    let mut r = learned_z_and_x();
+    r.enter(r.row_starting("No: Enter saves as held keys"));
+    let cw = &r.app.settings().speech.cw;
+    assert_eq!(
+        (cw.keys_dit.as_str(), cw.keys_dah.as_str()),
+        ("KeyZ", "KeyX")
+    );
+    assert_eq!(cw.keys_dit_action, textweaver_app::store::CwKeyAction::Hold);
+    r.done();
+}
+
+/// C1, R7: "Check it for me" reads five presses that came with their
+/// releases: instant, so tap keying is turned on and the keys saved.
+#[test]
+fn check_it_for_me_finds_an_instant_key() {
+    let mut r = learned_z_and_x();
+    r.enter(r.row_starting("Check it for me"));
+    assert!(
+        r.all_said().contains("Press the key 5 times"),
+        "{}",
+        r.all_said()
+    );
+    let t0 = Instant::now();
+    for i in 0..5 {
+        r.press_key("KeyZ", t0 + Duration::from_millis(300 * i));
+    }
+    assert!(
+        r.all_said().contains("Instant. Tap keying is turned on."),
+        "{}",
+        r.all_said()
+    );
+    let cw = &r.app.settings().speech.cw;
+    assert_eq!(cw.keys_dit_action, textweaver_app::store::CwKeyAction::Tap);
+    assert_eq!(cw.keys_dah, "KeyX");
+    r.done();
+}
+
+/// C1: a key held a while each press keeps hold keying, and nothing is
+/// saved until a row is chosen.
+#[test]
+fn check_it_for_me_keeps_hold_for_a_key_that_holds() {
+    let mut r = learned_z_and_x();
+    let before = r.app.settings().clone();
+    r.enter(r.row_starting("Check it for me"));
+    let z = KeyName::parse("KeyZ").unwrap();
+    let t0 = Instant::now();
+    for i in 0..5 {
+        let at = t0 + Duration::from_millis(400 * i);
+        r.app
+            .cw_key(Some(z), KeyPhase::Press, KeyMods::default(), at);
+        r.app.cw_key(
+            Some(z),
+            KeyPhase::Release,
+            KeyMods::default(),
+            at + Duration::from_millis(90),
+        );
+    }
+    assert!(
+        r.all_said()
+            .contains("Key reports holds. Hold keying kept."),
+        "{}",
+        r.all_said()
+    );
+    assert_eq!(*r.app.settings(), before);
+    r.done();
+}
+
+/// R6: a straight key cannot tap; the setup says why and saves nothing.
+#[test]
+fn a_straight_key_is_refused_tap_keying() {
+    let mut r = rig(vec![]);
+    r.act(ActionId::CwSetupKey);
+    r.press_key("KeyZ", Instant::now());
+    r.enter(r.row_starting("Enter learns keys, heard Z"));
+    let before = r.app.settings().clone();
+    let mark = r.mark();
+    r.enter(r.row_starting("Yes, use tap keying"));
+    assert!(
+        r.said_since(mark)
+            .iter()
+            .any(|s| s.starts_with("Refused: a straight key cannot tap.")),
+        "{:?}",
+        r.said_since(mark)
+    );
+    assert_eq!(*r.app.settings(), before);
+    r.escape();
+    r.done();
+}

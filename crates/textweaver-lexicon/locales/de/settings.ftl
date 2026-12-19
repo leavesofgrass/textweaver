@@ -366,14 +366,14 @@ setting-speech-cw-practice-groups-help = Wie viele Gruppen eine Übungsrunde hat
 setting-speech-cw-practice-delay-ms = CW-Übung: Startverzögerung
 setting-speech-cw-practice-delay-ms-help = Die Stille, bevor jede Gruppe gesendet wird. Sie folgt auf die Zeit, die die eigenen Ansagen von { -brand } voraussichtlich brauchen.
 setting-speech-cw-keyer = CW-Keyer
-setting-speech-cw-keyer-help = Wie die Kontakte einer Paddle-Taste beim Morsegeben zu Punkten und Strichen werden. Iambic A und B senden abwechselnd Punkte und Striche, solange beide Paddle-Kontakte gehalten werden; B fügt ein weiteres Element hinzu, wenn ein Squeeze losgelassen wird. Ultimatic sendet den zuletzt gedrückten Kontakt. Einhebel sendet den zuerst gedrückten Kontakt und ignoriert den anderen, bis er losgelassen wird. Bug taktet die Punkte und gibt die Striche von Hand. Handtaste tastet den Ton mit jedem Kontakt.
+setting-speech-cw-keyer-help = Wie die Kontakte einer Paddle-Taste beim Morsegeben zu Punkten und Strichen werden. Iambic A und B senden abwechselnd Punkte und Striche, solange beide Paddle-Kontakte gehalten werden; B fügt ein weiteres Element hinzu, wenn ein Squeeze losgelassen wird. Ultimatic sendet den zuletzt gedrückten Kontakt. Einhebel sendet den zuerst gedrückten Kontakt und ignoriert den anderen, bis er losgelassen wird. Bug taktet die Punkte und gibt die Striche von Hand. Handtaste tastet den Ton mit jedem Kontakt. Beim Tippgeben ohne Wirkung.
 setting-speech-cw-keying-wpm = CW-Gebetempo
 
 setting-speech-cw-keying-wpm-help = Das Tempo der Punkte und Striche des Keyers beim Morsegeben. Der Decoder erwartet es zunächst. Die erste Stufe, wie das Zeichentempo, gibt im CW-Zeichentempo, sodass Sie so schnell geben, wie Sie hören; eine Zahl lässt Sie in einem Tempo geben und in einem anderen hören.
 
 setting-speech-cw-keying-speed-from-hand = CW-Paddle-Tempo folgt meiner Handtaste
 
-setting-speech-cw-keying-speed-from-hand-help = Für eine Station mit Handtaste und Paddle. Das Gebetempo der Paddles wechselt auf das an Ihrer Handtaste gemessene Tempo, nach 8 ihrer Töne, ab 2 Wörtern pro Minute Unterschied, höchstens einmal in 5 Sekunden. Eine eigene Zahl für das CW-Gebetempo ist der Startwert, und das Tempo wird dort gespeichert, wenn das Morsegeben ausgeschaltet wird; wie das Zeichentempo startet jedes Mal vom CW-Zeichentempo.
+setting-speech-cw-keying-speed-from-hand-help = Für eine Station mit Handtaste und Paddle. Das Gebetempo der Paddles wechselt auf das an Ihrer Handtaste gemessene Tempo, nach 8 ihrer Töne, ab 2 Wörtern pro Minute Unterschied, höchstens einmal in 5 Sekunden. Eine eigene Zahl für das CW-Gebetempo ist der Startwert, und das Tempo wird dort gespeichert, wenn das Morsegeben ausgeschaltet wird; wie das Zeichentempo startet jedes Mal vom CW-Zeichentempo. Beim Tippgeben ohne Wirkung.
 
 setting-speech-cw-keyer-dah = Länge des CW-Strichs beim Morsegeben
 
@@ -381,17 +381,17 @@ setting-speech-cw-keyer-dah-help = Wie lang ein Strich ist, in Punkten. 3 ist St
 
 setting-speech-cw-repeat-pause-ms = Wiederholpause beim CW-Morsegeben
 
-setting-speech-cw-repeat-pause-ms-help = Eine zusätzliche Wartezeit, bevor sich ein gehaltenes Paddle wiederholt, einmal je Halten. Gibt Zeit zum Loslassen nach einem Punkt oder Strich. 0 ist normales Morsegeben. Es ist eine Lernhilfe: Die Pause ist zu hören, auch in Buchstaben, und der Decoder zählt sie nicht.
+setting-speech-cw-repeat-pause-ms-help = Eine zusätzliche Wartezeit, bevor sich ein gehaltenes Paddle wiederholt, einmal je Halten. Gibt Zeit zum Loslassen nach einem Punkt oder Strich. 0 ist normales Morsegeben. Es ist eine Lernhilfe: Die Pause ist zu hören, auch in Buchstaben, und der Decoder zählt sie nicht. Beim Tippgeben ohne Wirkung.
 
 setting-speech-cw-keyer-memory = CW-Punkt- und Strichspeicher
 
-setting-speech-cw-keyer-memory-help = Welches Paddle, das während des Tons des anderen angetippt wird, gemerkt und als Nächstes gesendet wird. Ohne Speicher wird ein am Ende noch gehaltenes Paddle trotzdem gesendet. Ein Bug nutzt nur den Punktspeicher.
+setting-speech-cw-keyer-memory-help = Welches Paddle, das während des Tons des anderen angetippt wird, gemerkt und als Nächstes gesendet wird. Ohne Speicher wird ein am Ende noch gehaltenes Paddle trotzdem gesendet. Ein Bug nutzt nur den Punktspeicher. Beim Tippgeben ohne Wirkung.
 setting-speech-cw-keyer-weight = CW-Keyer-Gewichtung
 setting-speech-cw-keyer-weight-help = Wie viel von einem Punkt und der Pause danach Ton ist. 50 ist Standard. Höher macht jeden Punkt und Strich länger und jede Pause um dieselbe Zeit kürzer; niedriger das Gegenteil. Das Tempo ändert sich nicht, und was Sie geben, wird gleich gelesen.
 
 setting-speech-cw-contact-filter-ms = CW-Kontaktfilter beim Morsegeben
 
-setting-speech-cw-contact-filter-ms-help = Ignoriert das Prellen eines Kontakts so viele Millisekunden nach einer Änderung. Für Tasten und Schalter, die verirrte Punkte senden. 0 ist aus. Er verzögert keinen Druck, und eine einzelne kürzere Berührung sendet trotzdem ein Element. Wirksam nie mehr als ein halber Punkt im Gebetempo.
+setting-speech-cw-contact-filter-ms-help = Ignoriert das Prellen eines Kontakts so viele Millisekunden nach einer Änderung. Für Tasten und Schalter, die verirrte Punkte senden. 0 ist aus. Er verzögert keinen Druck, und eine einzelne kürzere Berührung sendet trotzdem ein Element. Wirksam nie mehr als ein halber Punkt im Gebetempo. Beim Tippgeben ohne Wirkung.
 
 setting-speech-cw-letter-gap = CW-Buchstabenabstand beim Morsegeben
 
@@ -439,6 +439,12 @@ setting-speech-cw-keys-dah = Eigene Strichtaste
 setting-speech-cw-keys-dah-help = Die Strichtaste, wenn die Tastaturtasten auf die unten gewählten Tasten eingestellt sind. Geben Sie eine physische Taste mit ihrem Standardnamen an, etwa KeyZ, Space, Comma oder ControlLeft. Der Name folgt dem Platz der Taste auf einer US-Tastatur, gleich welches Layout gilt. Keine gibt dem Strich keine Taste.
 setting-speech-cw-keys-straight = Eigene Handtaste
 setting-speech-cw-keys-straight-help = Die Handtaste, wenn die Tastaturtasten auf die unten gewählten Tasten eingestellt sind. Geben Sie eine physische Taste mit ihrem Standardnamen an, etwa KeyZ, Space, Comma oder ControlLeft. Der Name folgt dem Platz der Taste auf einer US-Tastatur, gleich welches Layout gilt. Keine gibt der Handtaste keine Taste. Ein einzelner Schalter, der Leertaste oder Eingabetaste sendet, kann auf diese Weise eine Handtaste sein.
+setting-speech-cw-keys-dit-action = Aktion der Punkttaste
+setting-speech-cw-keys-dit-action-help = Was ein Druck auf die Punkttaste der Tastatur beim CW-Morsegeben tut. Halten gibt, solange die Taste gedrückt ist, wie ein Paddle. Tippen sendet je Druck einen Punkt, für Tasten, die Drücken und Loslassen zugleich senden, wie viele Seitenwender; es gibt auch in einem Terminal, das kein Loslassen meldet. Der Keyer, seine Speicher, die Wiederholpause und der Kontaktfilter wirken nicht auf eine Tipptaste. Eine Handtaste kann nicht tippen.
+setting-speech-cw-keys-dah-action = Aktion der Strichtaste
+setting-speech-cw-keys-dah-action-help = Was ein Druck auf die Strichtaste der Tastatur beim CW-Morsegeben tut. Halten gibt, solange die Taste gedrückt ist, wie ein Paddle. Tippen sendet je Druck einen Strich, für Tasten, die Drücken und Loslassen zugleich senden, wie viele Seitenwender; es gibt auch in einem Terminal, das kein Loslassen meldet. Der Keyer, seine Speicher, die Wiederholpause und der Kontaktfilter wirken nicht auf eine Tipptaste. Eine Handtaste kann nicht tippen.
+setting-speech-cw-tap-letter-pause-ms = CW-Buchstabenpause beim Tippen
+setting-speech-cw-tap-letter-pause-ms-help = Wie lange eine Stille einen Buchstaben beendet, solange eine Taste tippt. Tippen lässt sich nicht wie eine Hand am Paddle messen, also wartet der Decoder so lange; eine Wortlücke ist noch länger. Erhöhen, wenn Buchstaben zerfallen, senken, wenn sie zusammenlaufen. Ohne Wirkung, solange keine Taste tippt.
 setting-speech-cw-mouse-keying = Maustasten als Morsetaste
 setting-speech-cw-mouse-keying-help = Solange CW-Morsegeben an ist, wirken die Maustasten als Morsetaste. Links ist der Punkt, rechts der Strich und die Mitte eine Handtaste. CW-Paddles tauschen vertauscht links und rechts. In der { -brand }-App gibt dann jeder Klick Morsecode und tut nichts anderes; schalten Sie es daher mit der Tastatur aus. Im Terminal-Reader ist die eigene Auswahl des Terminals mit der Maus aus, solange die Tasten geben. Halten Sie den Zeiger über { -brand }: Ein Klick außerhalb geht an das, was dort ist.
 setting-speech-cw-midi-input-help = Der MIDI-Eingang, auf den das Morsegeben hört. Automatisch nutzt einen bekannten Tastenadapter (CTR2, TinyMIDI, Vail oder HaliKey), wenn einer verbunden ist, sonst jeden MIDI-Eingang. Mit einem gewählten Eingang gibt nur dieser. Aus hört auf keinen MIDI-Eingang, sodass nur Tasten oder die Maus geben.

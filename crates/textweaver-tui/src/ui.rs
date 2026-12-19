@@ -612,7 +612,8 @@ impl Tui {
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER)
             && self.cw.judge.verdict() == Releases::Unproven
             && self.cw.can.is_some_and(|c| c.release_events)
-            && crate::cw_terminal::key_name(k.code).is_some_and(|n| self.app.cw_key_chosen(n))
+            && crate::cw_terminal::key_name(k.code)
+                .is_some_and(|n| self.app.cw_key_chosen(n) && !self.app.cw_key_taps(n))
     }
 
     fn handle_event_read(&mut self, event: &Event, followed: bool, waited: bool, at: Instant) {
@@ -796,10 +797,11 @@ impl Tui {
             return;
         }
         if now == Some(Releases::NotReal) {
+            // Keys that tap key without releases (R4): never refused.
             self.cw.refused = KeyName::all()
                 .iter()
                 .copied()
-                .filter(|k| self.app.cw_key_chosen(*k))
+                .filter(|k| self.app.cw_key_chosen(*k) && !self.app.cw_key_taps(*k))
                 .collect();
         }
         self.cw_declare();
@@ -863,10 +865,13 @@ impl Tui {
         {
             self.cw.down.retain(|d| *d != n);
         }
+        // A key that taps: its press alone keys, on a path that does not
+        // go through the release judge (tap keying, R4).
         if k.kind == KeyEventKind::Press
             && let Some(n) = name
             && !shortcut
             && self.app.cw_key_chosen(n)
+            && !self.app.cw_key_taps(n)
         {
             // Presumed protocol, not yet proven: a second press with no
             // release between shows that no releases come.
@@ -927,6 +932,7 @@ impl Tui {
             && phase == KeyPhase::Release
             && !waited
             && let Some(n) = name
+            && !self.app.cw_key_taps(n)
         {
             let at_ms = self.cw.ms(at);
             self.cw.judge.release(n, at_ms);

@@ -199,6 +199,7 @@ pub mod cw_midi;
 mod cw_practice;
 mod cw_setup;
 pub mod cw_source;
+pub mod cw_tap;
 mod cw_tree;
 mod cw_tree_model;
 mod cw_typing;

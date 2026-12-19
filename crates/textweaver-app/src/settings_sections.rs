@@ -275,6 +275,18 @@ pub const SECTIONS: &[Section] = &[
             "speech.cw.profiles",
         ],
     },
+    // Tap keying (beta 8): what a press of each named keyboard key does,
+    // and the pause that ends a tapped letter. A section of its own, since
+    // the keys section holds the most rows a section may.
+    Section {
+        id: "morse-tap",
+        title: "Morse code: tap keying",
+        paths: &[
+            "speech.cw.keys_dit_action",
+            "speech.cw.keys_dah_action",
+            "speech.cw.tap_letter_pause_ms",
+        ],
+    },
     // What keyed Morse code types, then how the decoder reads the hand:
     // the gaps, its patience, and the paddle speed it takes from a
     // straight key.

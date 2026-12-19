@@ -366,14 +366,14 @@ setting-speech-cw-practice-groups-help = Le nombre de groupes d’une série. Ap
 setting-speech-cw-practice-delay-ms = Entraînement CW : délai avant l’envoi
 setting-speech-cw-practice-delay-ms-help = Le silence avant l’envoi de chaque groupe. Il suit le temps que les messages parlés de { -brand } devraient prendre.
 setting-speech-cw-keyer = Manipulateur CW
-setting-speech-cw-keyer-help = Comment les contacts d'une palette deviennent des dit et des dah en manipulant le morse. Iambique A et B envoient dit et dah à tour de rôle tant que les deux palettes sont tenues ; B ajoute un élément de plus quand on relâche la pression des deux. Ultimatic envoie la palette pressée en dernier. Levier simple envoie la palette pressée en premier et ignore l'autre jusqu'à son relâchement. Bug cadence les dit et manipule les dah à la main. Pioche manipule la tonalité avec n'importe quel contact.
+setting-speech-cw-keyer-help = Comment les contacts d'une palette deviennent des dit et des dah en manipulant le morse. Iambique A et B envoient dit et dah à tour de rôle tant que les deux palettes sont tenues ; B ajoute un élément de plus quand on relâche la pression des deux. Ultimatic envoie la palette pressée en dernier. Levier simple envoie la palette pressée en premier et ignore l'autre jusqu'à son relâchement. Bug cadence les dit et manipule les dah à la main. Pioche manipule la tonalité avec n'importe quel contact. Sans effet avec la manipulation par appuis brefs.
 setting-speech-cw-keying-wpm = Vitesse de manipulation CW
 
 setting-speech-cw-keying-wpm-help = La vitesse des points et des traits du manipulateur en manipulant le morse. Le décodeur l’attend au début. Son premier cran, comme la vitesse des caractères, manipule à la vitesse des caractères CW, de sorte que vous manipulez à la vitesse où vous écoutez ; un nombre permet de manipuler à une vitesse et d’écouter à une autre.
 
 setting-speech-cw-keying-speed-from-hand = La vitesse des palettes CW suit ma pioche
 
-setting-speech-cw-keying-speed-from-hand-help = Pour une station avec une pioche et des palettes. La vitesse de manipulation des palettes passe à la vitesse mesurée sur votre pioche, après 8 de ses tonalités, à partir de 2 mots par minute d’écart, au plus une fois toutes les 5 secondes. Un nombre propre à la vitesse de manipulation CW est le point de départ, et la vitesse y est enregistrée quand la manipulation s’arrête ; comme la vitesse des caractères repart chaque fois de la vitesse des caractères CW.
+setting-speech-cw-keying-speed-from-hand-help = Pour une station avec une pioche et des palettes. La vitesse de manipulation des palettes passe à la vitesse mesurée sur votre pioche, après 8 de ses tonalités, à partir de 2 mots par minute d’écart, au plus une fois toutes les 5 secondes. Un nombre propre à la vitesse de manipulation CW est le point de départ, et la vitesse y est enregistrée quand la manipulation s’arrête ; comme la vitesse des caractères repart chaque fois de la vitesse des caractères CW. Sans effet avec la manipulation par appuis brefs.
 
 setting-speech-cw-keyer-dah = Durée du trait en manipulation CW
 
@@ -381,17 +381,17 @@ setting-speech-cw-keyer-dah-help = La durée d’un trait, en points. 3 est la n
 
 setting-speech-cw-repeat-pause-ms = Pause de répétition en manipulation CW
 
-setting-speech-cw-repeat-pause-ms-help = Une attente supplémentaire avant qu’une palette maintenue se répète, une fois par maintien. Laisse le temps de relâcher après un point ou un trait. 0 est la manipulation normale. C’est une aide à l’apprentissage : la pause s’entend, même dans les lettres, et le décodeur ne la compte pas.
+setting-speech-cw-repeat-pause-ms-help = Une attente supplémentaire avant qu’une palette maintenue se répète, une fois par maintien. Laisse le temps de relâcher après un point ou un trait. 0 est la manipulation normale. C’est une aide à l’apprentissage : la pause s’entend, même dans les lettres, et le décodeur ne la compte pas. Sans effet avec la manipulation par appuis brefs.
 
 setting-speech-cw-keyer-memory = Mémoire des points et des traits CW
 
-setting-speech-cw-keyer-memory-help = Quelle palette, effleurée pendant le son de l’autre, est retenue et envoyée ensuite. Sans mémoire, une palette encore tenue à la fin est quand même envoyée. Un bug n’utilise que la mémoire du point.
+setting-speech-cw-keyer-memory-help = Quelle palette, effleurée pendant le son de l’autre, est retenue et envoyée ensuite. Sans mémoire, une palette encore tenue à la fin est quand même envoyée. Un bug n’utilise que la mémoire du point. Sans effet avec la manipulation par appuis brefs.
 setting-speech-cw-keyer-weight = Pondération du manipulateur CW
 setting-speech-cw-keyer-weight-help = La part de tonalité dans un point et dans le silence qui le suit. 50 est la norme. Plus haut, chaque point et chaque trait s’allonge et chaque silence raccourcit d’autant ; plus bas, c’est l’inverse. La vitesse ne change pas, et ce que vous manipulez se lit pareil.
 
 setting-speech-cw-contact-filter-ms = Filtre de contact en manipulation CW
 
-setting-speech-cw-contact-filter-ms-help = Ignore les rebonds d’un contact pendant ce nombre de millisecondes après un changement. Pour les clés et interrupteurs qui envoient des points parasites. 0 est désactivé. Il n’ajoute aucun délai à un appui, et un simple effleurement plus court envoie quand même un élément. En vigueur jamais plus d’un demi-point à la vitesse de manipulation.
+setting-speech-cw-contact-filter-ms-help = Ignore les rebonds d’un contact pendant ce nombre de millisecondes après un changement. Pour les clés et interrupteurs qui envoient des points parasites. 0 est désactivé. Il n’ajoute aucun délai à un appui, et un simple effleurement plus court envoie quand même un élément. En vigueur jamais plus d’un demi-point à la vitesse de manipulation. Sans effet avec la manipulation par appuis brefs.
 
 setting-speech-cw-letter-gap = Espace entre lettres en manipulation CW
 
@@ -439,6 +439,12 @@ setting-speech-cw-keys-dah = Touche personnelle du trait
 setting-speech-cw-keys-dah-help = La touche du trait quand les touches du clavier sont réglées sur les touches choisies ci-dessous. Donnez une touche physique par son nom standard, comme KeyZ, Space, Comma ou ControlLeft. Le nom suit la place de la touche sur un clavier américain, quelle que soit la disposition utilisée. Aucune laisse le trait sans touche.
 setting-speech-cw-keys-straight = Pioche personnelle
 setting-speech-cw-keys-straight-help = La pioche quand les touches du clavier sont réglées sur les touches choisies ci-dessous. Donnez une touche physique par son nom standard, comme KeyZ, Space, Comma ou ControlLeft. Le nom suit la place de la touche sur un clavier américain, quelle que soit la disposition utilisée. Aucune laisse la pioche sans touche. Un simple commutateur qui envoie Space ou Enter peut ainsi servir de pioche.
+setting-speech-cw-keys-dit-action = Action de la touche du point
+setting-speech-cw-keys-dit-action-help = Ce que fait un appui sur la touche du point du clavier pendant la manipulation CW. Maintien manipule tant que la touche est enfoncée, comme une palette. Appui bref envoie un point par appui, pour les touches qui envoient l’appui et le relâchement ensemble, comme beaucoup de tourne-pages ; il manipule aussi dans un terminal qui n’envoie aucun relâchement de touche. Le manipulateur, ses mémoires, la pause de répétition et le filtre de contact n’agissent pas sur une touche à appuis brefs. Une pioche ne peut pas faire d’appuis brefs.
+setting-speech-cw-keys-dah-action = Action de la touche du trait
+setting-speech-cw-keys-dah-action-help = Ce que fait un appui sur la touche du trait du clavier pendant la manipulation CW. Maintien manipule tant que la touche est enfoncée, comme une palette. Appui bref envoie un trait par appui, pour les touches qui envoient l’appui et le relâchement ensemble, comme beaucoup de tourne-pages ; il manipule aussi dans un terminal qui n’envoie aucun relâchement de touche. Le manipulateur, ses mémoires, la pause de répétition et le filtre de contact n’agissent pas sur une touche à appuis brefs. Une pioche ne peut pas faire d’appuis brefs.
+setting-speech-cw-tap-letter-pause-ms = Pause de lettre en appuis brefs CW
+setting-speech-cw-tap-letter-pause-ms-help = Avec une touche à appuis brefs, la durée de silence qui termine une lettre. Les appuis brefs ne se mesurent pas comme une main sur une palette, alors le décodeur attend ce temps ; un espace entre mots est plus long encore. Augmentez-la si les lettres se coupent, baissez-la si elles se collent. Sans effet si aucune touche ne fait d’appuis brefs.
 setting-speech-cw-mouse-keying = Boutons de la souris comme clé Morse
 setting-speech-cw-mouse-keying-help = Tant que la manipulation CW est activée, les boutons de la souris servent de clé Morse. Gauche est le point, droit est le trait et central est une pioche. Inverser les palettes CW échange gauche et droit. Dans l’application { -brand }, chaque clic manipule alors et ne fait rien d’autre : désactivez cela au clavier. Dans le lecteur en terminal, la sélection à la souris du terminal est désactivée tant que les boutons manipulent. Gardez le pointeur sur { -brand } : un clic en dehors va à ce qui s’y trouve.
 setting-speech-cw-midi-input-help = L’entrée MIDI qu’écoute la manipulation. Automatique utilise un adaptateur de clé connu (CTR2, TinyMIDI, Vail ou HaliKey) quand il y en a un de connecté, et toutes les entrées MIDI sinon. Avec une entrée choisie, elle seule manipule. Désactivée n’écoute aucune entrée MIDI : seules les touches ou la souris manipulent.

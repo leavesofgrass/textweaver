@@ -685,3 +685,28 @@ cw-setup-any-stopped = Se dejó de escuchar. No se eligió ninguna tecla.
 
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = Pruebe ahora la prueba de comodidad de la llave Morse. Ajusta la manipulación a su mano, en Herramientas, Código Morse.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] Cola de toques llena. 1 perdido.
+       *[other] Cola de toques llena. { $count } perdidos.
+    }
+cw-tap-hold-suits = Esta tecla quizá vaya mejor sostenida.
+cw-tap-terminal-only = Aquí solo manipulan las teclas de toque: este terminal no envía liberaciones de tecla. Use los botones del ratón o una llave MIDI para las demás.
+cw-setup-any-warn-arrows = Al manipular, no se mueve. Listas y texto quedan quietos. { $key } desactiva la manipulación.
+cw-setup-any-warn-pages = Al manipular, no pasa página. Los botones de zoom del árbol siguen ampliando. { $key } desactiva la manipulación.
+cw-setup-tap-ask = Manipulación por toques. ¿Esta tecla envía la pulsación y la suelta a la vez, como muchos pasapáginas? Las filas siguientes responden.
+cw-setup-tap-row-check = Compruébelo por mí
+cw-setup-tap-row-checking = Comprobando: una pulsación cada vez
+cw-setup-tap-row-yes = Sí, usar manipulación por toques: Intro guarda
+cw-setup-tap-row-no = No: Intro guarda como teclas sostenidas
+cw-setup-tap-check-press = Pulse la tecla { $count } veces. Una pulsación cada vez.
+cw-setup-tap-found-instant = Instantánea. Toques activados.
+cw-setup-tap-found-holds = Mide la duración. Se queda sostenida.
+cw-setup-tap-straight-refused = Rechazado: el vertical no usa toques.
+cw-setup-saved-tap-keys = Guardado: teclas de toque. Punto { $dit }, raya { $dah }.
+cw-comfort-offer-tap-dit = Activar toques en esta tecla. La de punto; Intro la fija.
+cw-comfort-offer-tap-dah = Activar toques en esta tecla. La de raya; Intro la fija.
+cw-comfort-change-tap-dit = manipulación por toques en la tecla de punto
+cw-comfort-change-tap-dah = manipulación por toques en la tecla de raya

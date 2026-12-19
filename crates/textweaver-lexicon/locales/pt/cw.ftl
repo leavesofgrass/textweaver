@@ -685,3 +685,28 @@ cw-setup-any-stopped = Escuta encerrada. Nenhuma tecla escolhida.
 
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = Experimente em seguida o teste de conforto da chave Morse. Ele ajusta a manipulação à sua mão, em Ferramentas, Código Morse.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] Fila de toques cheia. 1 perdido.
+       *[other] Fila de toques cheia. { $count } perdidos.
+    }
+cw-tap-hold-suits = Manter pode servir melhor a esta tecla.
+cw-tap-terminal-only = Aqui só as teclas de toque manipulam: este terminal não envia a soltura das teclas. Use os botões do mouse ou uma chave MIDI para as outras.
+cw-setup-any-warn-arrows = Manipulando, ela não move mais. Listas e texto ficam parados. { $key } desliga a manipulação.
+cw-setup-any-warn-pages = Manipulando, ela não vira páginas. Os botões de zoom da árvore continuam ampliando. { $key } desliga a manipulação.
+cw-setup-tap-ask = Manipulação por toques. Esta tecla envia a pressão e a soltura juntas, como muitos passadores de página? As próximas linhas respondem.
+cw-setup-tap-row-check = Verifique para mim
+cw-setup-tap-row-checking = Verificando: uma pressão de cada vez
+cw-setup-tap-row-yes = Sim, usar manipulação por toques: Enter salva
+cw-setup-tap-row-no = Não: Enter salva como teclas mantidas
+cw-setup-tap-check-press = Pressione a tecla { $count } vezes. Uma pressão de cada vez.
+cw-setup-tap-found-instant = Instantânea. Toques ativados.
+cw-setup-tap-found-holds = Mede a duração. Fica mantida.
+cw-setup-tap-straight-refused = Recusado: o vertical não usa toques.
+cw-setup-saved-tap-keys = Salvo: teclas de toque. Ponto { $dit }, traço { $dah }.
+cw-comfort-offer-tap-dit = Ligar toques nesta tecla. A do ponto; Enter define.
+cw-comfort-offer-tap-dah = Ligar toques nesta tecla. A do traço; Enter define.
+cw-comfort-change-tap-dit = manipulação por toques na tecla do ponto
+cw-comfort-change-tap-dah = manipulação por toques na tecla do traço

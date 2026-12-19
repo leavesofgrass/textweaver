@@ -415,6 +415,54 @@ fn a_key_that_sends_press_and_release_together_is_said_so() {
     assert!(!rows.iter().any(|x| x.contains("too uneven")), "{rows:?}");
 }
 
+/// C2, R7: an instant key is offered tap keying, a row for each side;
+/// Enter turns it on for that key only, and "Apply all" never does.
+#[test]
+fn an_instant_key_is_offered_tap_keying() {
+    let mut r = rig(at_20());
+    r.act(ActionId::CwComfortCheck);
+    r.ten(DIT, 0, 500);
+    r.ten(DAH, 0, 500);
+    let rows = r.rows();
+    meaning_first(&rows);
+    let dit = r.row_starting("Turn on tap keying for this key. The dit key");
+    r.row_starting("Turn on tap keying for this key. The dah key");
+    assert!(!rows.iter().any(|x| x.starts_with("Apply all")), "{rows:?}");
+    r.enter(dit);
+    let cw = &r.app.settings().speech.cw;
+    assert_eq!(cw.keys_dit_action, textweaver_app::store::CwKeyAction::Tap);
+    assert_eq!(cw.keys_dah_action, textweaver_app::store::CwKeyAction::Hold);
+    assert!(
+        r.rows()
+            .iter()
+            .any(|x| x == "Set: tap keying for the dit key."),
+        "{:?}",
+        r.rows()
+    );
+}
+
+/// R7: a key that taps already is measured too, and not offered again.
+#[test]
+fn tapped_presses_are_measured_and_not_offered_again() {
+    let mut s = at_20();
+    s.speech.cw.keys_preset = CwKeys::Brackets;
+    s.speech.cw.keys_dit_action = textweaver_app::store::CwKeyAction::Tap;
+    s.speech.cw.keys_dah_action = textweaver_app::store::CwKeyAction::Tap;
+    let mut r = rig(s);
+    r.act(ActionId::CwComfortCheck);
+    r.ten(DIT, 0, 500);
+    r.ten(DAH, 0, 500);
+    let rows = r.rows();
+    assert!(
+        rows.contains(&"Dits: instant. The key sends press and release together.".to_owned()),
+        "{rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|x| x.starts_with("Turn on tap keying")),
+        "{rows:?}"
+    );
+}
+
 /// With no source that can key, the check says so and does not open.
 #[test]
 fn no_key_set_up_says_so_and_opens_nothing() {

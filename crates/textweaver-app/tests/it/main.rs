@@ -31,6 +31,7 @@ mod cw_learning;
 mod cw_practice;
 mod cw_practice_ways;
 mod cw_setup;
+mod cw_tap;
 mod cw_tree;
 mod cw_typing;
 mod details;

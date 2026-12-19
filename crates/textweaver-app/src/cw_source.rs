@@ -455,6 +455,8 @@ pub(crate) struct CwInput {
     /// The key in use whose settings are in effect, while settings per
     /// key are on (D9); `None` until it is known.
     pub(crate) profile_key: Option<String>,
+    /// Tap keying's state (crate::cw_tap).
+    pub(crate) tap: crate::cw_tap::TapState,
 }
 
 impl CwInput {
@@ -528,7 +530,14 @@ pub(crate) fn key_map(settings: &Settings, frontend: CwFrontend) -> KeyChoice {
         let dropped = chosen.has_control() && without.is_empty();
         (without, dropped)
     };
-    let map = (frontend.key_releases != Releases::NotReal && !live.is_empty()).then_some(live);
+    // Where key releases are not real, only keys that tap key: a press
+    // alone is all they need (crate::cw_tap, R4).
+    let live = if frontend.key_releases == Releases::NotReal {
+        crate::cw_tap::tapping_only(settings, &live)
+    } else {
+        live
+    };
+    let map = (!live.is_empty()).then_some(live);
     KeyChoice {
         map,
         faults,
@@ -559,6 +568,10 @@ impl App {
     pub fn cw_keys_refused_line(&mut self) -> Option<String> {
         if std::mem::replace(&mut self.cw_input.said_none, true) {
             return None;
+        }
+        // Keys that tap still key there (crate::cw_tap).
+        if self.cw_key_choice().map.is_some() {
+            return Some(self.msg("cw-tap-terminal-only"));
         }
         Some(self.msg("cw-keys-terminal-none"))
     }
@@ -591,7 +604,15 @@ impl App {
         if let Some(v) = self.cw_setup_key(key, phase, mods, at) {
             return v;
         }
+        // A key that taps never reaches the contact path (crate::cw_tap).
+        if let Some(v) = self.cw_tap_key(key, phase, mods, at) {
+            self.cw_keying_step(at);
+            return v;
+        }
         let (verdict, change) = self.cw_input.keys.event(key, phase, mods);
+        if let Some((input, true)) = change {
+            self.cw_comfort_key_seen(input);
+        }
         if let (Some((input, down)), Some(k)) = (change, self.cw_keying.as_ref()) {
             k.keys.contact(input, down, at);
         }
@@ -636,6 +657,8 @@ impl App {
             k.keys.release_all(at);
             k.mouse.release_all(at);
         }
+        // Nothing tapped sounds after the focus went (R3).
+        self.cw_tap_flush(at);
         self.cw_keying_step(at);
     }
 
@@ -655,6 +678,7 @@ impl App {
         let Some(k) = self.cw_keying.as_ref() else {
             self.cw_input.keys.set_map(None);
             self.cw_input.mouse.set_on(None);
+            self.cw_tap_follow(at, false);
             return None;
         };
         let choice = self.cw_key_choice();
@@ -663,6 +687,8 @@ impl App {
             k.keys.release_all(at);
             self.cw_input.keys.set_map(choice.map);
         }
+        self.cw_tap_follow(at, true);
+        let k = self.cw_keying.as_ref()?;
         let mouse = mouse_choice(&self.settings, frontend);
         let was = self.cw_input.mouse.live();
         if self.cw_input.mouse.on() != mouse {

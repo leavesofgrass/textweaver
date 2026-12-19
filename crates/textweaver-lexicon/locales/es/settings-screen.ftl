@@ -267,6 +267,7 @@ section-documents = Documentos
 section-math = Matemáticas
 section-morse = Código Morse
 section-morse-keys = Código Morse: teclas
+section-morse-tap = Código Morse: manipulación por toques
 section-morse-typing = Código Morse: escritura
 section-morse-practice = Código Morse: aprendizaje
 

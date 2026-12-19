@@ -255,6 +255,7 @@ section-documents = Dokumente
 section-math = Mathematik
 section-morse = Morsecode
 section-morse-keys = Morsecode: Tasten
+section-morse-tap = Morsecode: Tippgeben
 section-morse-typing = Morsecode: Schreiben
 section-morse-practice = Morsecode: Lernen
 

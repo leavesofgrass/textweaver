@@ -538,6 +538,10 @@ pub(crate) enum Offer {
     Dah(f64),
     /// A contact filter, in milliseconds.
     Filter(u8),
+    /// Tap keying for the named dah key (true) or dit key (false), for a
+    /// keyboard key found to send press and release together
+    /// (crate::cw_tap, R7). Never part of "Apply all".
+    Tap(bool),
 }
 
 impl Offer {
@@ -548,6 +552,8 @@ impl Offer {
             Offer::Pause(p) => ("speech.cw.repeat_pause_ms", Value::from(p)),
             Offer::Dah(d) => ("speech.cw.keyer_dah", Value::from(d)),
             Offer::Filter(f) => ("speech.cw.contact_filter_ms", Value::from(f)),
+            Offer::Tap(false) => ("speech.cw.keys_dit_action", Value::from("tap")),
+            Offer::Tap(true) => ("speech.cw.keys_dah_action", Value::from("tap")),
         }
     }
 }
@@ -700,6 +706,9 @@ pub(crate) struct ComfortCheck {
     last_ms: f64,
     /// The row Enter chose, for the focus when the list shows again.
     chosen: Option<usize>,
+    /// A keyboard key keyed the dit contact (0) or the dah contact (1)
+    /// while the check measured: only then is tap keying offered.
+    keyboard: [bool; 2],
 }
 
 /// The measuring list's rows.
@@ -747,6 +756,7 @@ impl App {
             kind,
             last_ms: start,
             chosen: None,
+            keyboard: [false; 2],
             phase: Phase::Measuring {
                 step: Step::First,
                 starts: [start, f64::INFINITY],
@@ -770,6 +780,56 @@ impl App {
             && self.keying_midi_inputs().is_some();
         midi || self.cw_key_choice().map.is_some()
             || crate::cw_source::mouse_choice(&self.settings, self.cw_input.frontend()).is_some()
+    }
+
+    /// A keyboard key pressed `input` while the check measures.
+    pub(crate) fn cw_comfort_key_seen(&mut self, input: Input) {
+        if let Some(c) = self.cw_comfort.as_mut()
+            && matches!(c.phase, Phase::Measuring { .. })
+        {
+            match input {
+                Input::Dit => c.keyboard[0] = true,
+                Input::Dah => c.keyboard[1] = true,
+                Input::Straight => {}
+            }
+        }
+    }
+
+    /// Tap keying offered for each step a keyboard key keyed instantly
+    /// (R7): the named key's side, unless it taps already. Never for a
+    /// straight key, which cannot tap.
+    fn comfort_tap_offers(
+        &self,
+        found: &[Finding],
+        kind: KeyKind,
+        keyboard: [bool; 2],
+    ) -> Vec<Offer> {
+        if kind == KeyKind::Straight {
+            return Vec::new();
+        }
+        let cw = &self.settings.speech.cw;
+        let mut out = Vec::new();
+        for f in found {
+            let Finding::Instant(step) = f else {
+                continue;
+            };
+            let contact = usize::from(*step == Step::Second);
+            if !keyboard[contact] {
+                continue;
+            }
+            // The dah contact comes from the named dit keys when swapped.
+            let dah_named = (contact == 1) != cw.swap_paddles;
+            let action = if dah_named {
+                cw.keys_dah_action
+            } else {
+                cw.keys_dit_action
+            };
+            let offer = Offer::Tap(dah_named);
+            if action == textweaver_store::CwKeyAction::Hold && !out.contains(&offer) {
+                out.push(offer);
+            }
+        }
+        out
     }
 
     /// The message that asks for a step.
@@ -860,12 +920,15 @@ impl App {
             Offer::Pause(_) => k.pause_ms.to_string(),
             Offer::Dah(_) => format!("{:.1}", k.dah),
             Offer::Filter(_) => k.filter_ms.to_string(),
+            Offer::Tap(false) => return self.msg("cw-comfort-offer-tap-dit"),
+            Offer::Tap(true) => return self.msg("cw-comfort-offer-tap-dah"),
         };
         let (id, value) = match o {
             Offer::Speed(w) => ("cw-comfort-offer-speed", w.to_string()),
             Offer::Pause(p) => ("cw-comfort-offer-pause", p.to_string()),
             Offer::Dah(d) => ("cw-comfort-offer-dah", format!("{d:.1}")),
             Offer::Filter(f) => ("cw-comfort-offer-filter", f.to_string()),
+            Offer::Tap(_) => return self.comfort_change(o),
         };
         self.msg_args(id, &args!["value" => value, "now" => now])
     }
@@ -877,6 +940,8 @@ impl App {
             Offer::Pause(p) => ("cw-comfort-change-pause", p.to_string()),
             Offer::Dah(d) => ("cw-comfort-change-dah", format!("{d:.1}")),
             Offer::Filter(f) => ("cw-comfort-change-filter", f.to_string()),
+            Offer::Tap(false) => return self.msg("cw-comfort-change-tap-dit"),
+            Offer::Tap(true) => return self.msg("cw-comfort-change-tap-dah"),
         };
         self.msg_args(id, &args!["value" => value])
     }
@@ -1113,10 +1178,12 @@ impl App {
     /// The measuring ends: keying put back, the record measured and let
     /// go, the findings shown.
     fn cw_comfort_finish(&mut self) -> Vec<Effect> {
-        let Some((was_on, kind, starts)) = self.cw_comfort.as_ref().and_then(|c| match c.phase {
-            Phase::Measuring { starts, .. } => Some((c.was_on, c.kind, starts)),
-            Phase::Results { .. } => None,
-        }) else {
+        let Some((was_on, kind, starts, keyboard)) =
+            self.cw_comfort.as_ref().and_then(|c| match c.phase {
+                Phase::Measuring { starts, .. } => Some((c.was_on, c.kind, starts, c.keyboard)),
+                Phase::Results { .. } => None,
+            })
+        else {
             return vec![Effect::Redraw];
         };
         let record = self.comfort_take_record();
@@ -1131,19 +1198,23 @@ impl App {
         let results = measure(&record, kind, starts);
         drop(record);
         self.comfort_put_keying_back(was_on);
-        let mut rows: Vec<Row> = findings(&results, &keyer)
+        let found = findings(&results, &keyer);
+        let taps = self.comfort_tap_offers(&found, kind, keyboard);
+        let mut rows: Vec<Row> = found
             .into_iter()
             .map(|f| Row::Finding(self.comfort_finding(f, kind)))
             .collect();
         let offered = offers(&results, &keyer);
-        if offered.is_empty() {
+        if offered.is_empty() && taps.is_empty() {
             rows.push(Row::Finding(self.msg("cw-comfort-none-suggested")));
         }
+        rows.extend(taps.iter().map(|o| Row::Offer(*o, false)));
         rows.extend(offered.iter().map(|o| Row::Offer(*o, false)));
         if !offered.is_empty() {
             rows.push(Row::All);
         }
         rows.push(Row::Close);
+        let offered: Vec<Offer> = taps.into_iter().chain(offered).collect();
         let first_offer = rows.iter().position(|r| matches!(r, Row::Offer(..)));
         if let Some(c) = self.cw_comfort.as_mut() {
             c.phase = Phase::Results {

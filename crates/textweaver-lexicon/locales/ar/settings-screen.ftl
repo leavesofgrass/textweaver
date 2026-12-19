@@ -329,6 +329,7 @@ section-documents = المستندات
 section-math = الرياضيات
 section-morse = شفرة مورس
 section-morse-keys = شفرة مورس: المفاتيح
+section-morse-tap = شفرة مورس: الإبراق بالنقر
 section-morse-typing = شفرة مورس: الكتابة
 section-morse-practice = شفرة مورس: التعلم
 

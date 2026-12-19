@@ -40,6 +40,7 @@ use crate::device_lists::ListRead;
 use crate::list_model::ListKey;
 
 mod any_key;
+mod tap_question;
 
 /// The first listing of the MIDI inputs.
 pub const LISTING_LIMIT: Duration = Duration::from_secs(10);
@@ -123,6 +124,11 @@ enum RowKey {
     Speed,
     /// "Press any key" (beta 7, Part E): hears the next key of any kind.
     AnyKey,
+    /// The tap question and its answers (beta 8, cw_setup::tap_question).
+    TapAsk,
+    TapCheck,
+    TapYes,
+    TapNo,
 }
 
 /// A note heard from a MIDI input: the channel, the note, and the contact
@@ -153,6 +159,8 @@ struct Learn {
     from: LearnFrom,
     dit: Option<Got>,
     dah: Option<Got>,
+    /// "Check it for me" listening (beta 8).
+    check: Option<tap_question::Checking>,
 }
 
 /// An input opened because the user pressed Enter on its row (R18).
@@ -802,8 +810,10 @@ impl App {
         if l.from == LearnFrom::Keys && l.dah.is_none() && self.setup_keys_offered() {
             rows.push(self.setup_any_key_row(l.dit.is_some()));
         }
+        rows.push((RowKey::LearnSave, save));
+        // The tap question, after the save row (beta 8).
+        rows.extend(self.setup_tap_rows());
         rows.extend([
-            (RowKey::LearnSave, save),
             (RowKey::LearnAgain, self.msg("cw-setup-learn-again")),
             (RowKey::LearnBack, self.msg("cw-setup-learn-back")),
             (RowKey::Close, self.msg("cw-setup-row-close")),
@@ -1982,6 +1992,9 @@ impl App {
             if !s.taken_keys.contains(&k) {
                 return None;
             }
+            if phase == KeyPhase::Release && self.setup_tap_checking() {
+                let _ = self.setup_tap_check_event(k, false, at);
+            }
             if phase == KeyPhase::Release
                 && let Some(s) = self.cw_setup.run.as_mut()
             {
@@ -2043,6 +2056,9 @@ impl App {
                 if !keys {
                     let msg = self.msg("cw-setup-learn-other-midi");
                     self.tell(&msg);
+                } else if self.setup_tap_checking() {
+                    // "Check it for me" hears the learned keys (beta 8).
+                    let _ = self.setup_tap_check_event(k, true, at);
                 } else if !repeat {
                     self.setup_learn_got(Got::Key(k));
                 }
@@ -2692,6 +2708,7 @@ impl App {
                 from,
                 dit: Some(dit),
                 dah: None,
+                check: None,
             });
             s.learn_moved = false;
             s.listening = true;
@@ -2764,14 +2781,18 @@ impl App {
                 self.setup_show(now, true)
             }
             RowKey::LearnDah if dit.is_some() && dah.is_none() => {
-                self.setup_learn_save(from, dit, None, now)
+                self.setup_learn_save(from, dit, None, false, now)
             }
-            RowKey::LearnSave if dit.is_some() => self.setup_learn_save(from, dit, dah, now),
+            RowKey::LearnSave if dit.is_some() => self.setup_learn_save(from, dit, dah, false, now),
+            RowKey::TapAsk | RowKey::TapCheck | RowKey::TapYes | RowKey::TapNo => {
+                self.setup_tap_enter(key, now)
+            }
             RowKey::LearnAgain => {
                 if let Some(s) = self.cw_setup.run.as_mut() {
                     if let Some(l) = s.learn.as_mut() {
                         l.dit = None;
                         l.dah = None;
+                        l.check = None;
                     }
                     s.any_key = any_key::AnyKey::default();
                     s.focus_to = Some(RowKey::LearnDit);
@@ -2793,12 +2814,15 @@ impl App {
         }
     }
 
-    /// Saves what the learn step heard (R33, R40, R43).
+    /// Saves what the learn step heard (R33, R40, R43); keyboard keys as
+    /// tap keys when `tap` (beta 8). A key that tapped before and is saved
+    /// as held is set back to hold.
     fn setup_learn_save(
         &mut self,
         from: LearnFrom,
         dit: Option<Got>,
         dah: Option<Got>,
+        tap: bool,
         now: Instant,
     ) -> Vec<Effect> {
         let swap = self.settings.speech.cw.swap_paddles;
@@ -2870,8 +2894,20 @@ impl App {
                             calls.push(("speech.cw.keys_straight", Value::from("")));
                             calls.push(("speech.cw.keys_preset", Value::from("custom")));
                         }
+                        let cw = &self.settings.speech.cw;
+                        let tapped = cw.keys_dit_action == textweaver_store::CwKeyAction::Tap
+                            || cw.keys_dah_action == textweaver_store::CwKeyAction::Tap;
+                        if tap || tapped {
+                            let action = if tap { "tap" } else { "hold" };
+                            calls.push(("speech.cw.keys_dit_action", Value::from(action)));
+                            calls.push(("speech.cw.keys_dah_action", Value::from(action)));
+                        }
                         self.msg_args(
-                            "cw-setup-saved-keys",
+                            if tap {
+                                "cw-setup-saved-tap-keys"
+                            } else {
+                                "cw-setup-saved-keys"
+                            },
                             &args!["dit" => self.key_said(d), "dah" => self.key_said(a)],
                         )
                     }

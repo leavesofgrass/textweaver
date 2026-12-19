@@ -48,6 +48,8 @@ use textweaver_store::{
     CW_CONTACT_FILTER_MS, CW_DAH_RANGE, CW_LETTER_GAP_RANGE, CW_REPEAT_PAUSE_MS, CW_SAME,
     CW_SIDETONE_EDGE_MS,
 };
+// Tap keying (beta 8).
+use textweaver_store::CW_TAP_LETTER_PAUSE_MS;
 
 use crate::app::{App, ListKind};
 use crate::command::{Effect, PromptPurpose};
@@ -681,7 +683,7 @@ pub const INFO: &[Info] = &[
     choice(
         "speech.cw.keyer",
         "CW keyer",
-        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Iambic A sends nothing more after a squeeze is let go, and is the calmer one to learn on. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact.",
+        "How a paddle's contacts become dits and dahs when keying Morse code. Iambic A and B send dits and dahs in turn while both paddles are held; B adds one more element when a squeeze is let go. Iambic A sends nothing more after a squeeze is let go, and is the calmer one to learn on. Ultimatic sends the paddle pressed last. Single lever sends the paddle pressed first and ignores the other until it is let go. Bug times the dits and keys the dahs by hand. Straight key keys the tone from any contact. Not used with tap keying.",
         &[
             ("iambic_b", "iambic B"),
             ("iambic_a", "iambic A"),
@@ -702,7 +704,7 @@ pub const INFO: &[Info] = &[
     toggle(
         "speech.cw.keying_speed_from_hand",
         "CW paddle speed follows my straight key",
-        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. A number of its own for CW keying speed is where it starts, and the speed is saved there when keying turns off; same as character speed starts from CW character speed each time.",
+        "For a station with a straight key and a paddle. The paddles' keying speed moves to the speed measured from your straight key, after 8 of its tones, by 2 words per minute or more, at most once in 5 seconds. A number of its own for CW keying speed is where it starts, and the speed is saved there when keying turns off; same as character speed starts from CW character speed each time. Not used with tap keying.",
     ),
     number(
         "speech.cw.keyer_dah",
@@ -714,7 +716,7 @@ pub const INFO: &[Info] = &[
     number(
         "speech.cw.repeat_pause_ms",
         "CW keying repeat pause",
-        "An extra wait before a held paddle repeats, once per hold. Gives time to let go after one dit or dah. 0 is standard keying. It is a learning aid: the pause is heard, inside letters too, and the decoder does not count it.",
+        "An extra wait before a held paddle repeats, once per hold. Gives time to let go after one dit or dah. 0 is standard keying. It is a learning aid: the pause is heard, inside letters too, and the decoder does not count it. Not used with tap keying.",
         (
             0.0,
             CW_REPEAT_PAUSE_MS.0 as f64,
@@ -725,7 +727,7 @@ pub const INFO: &[Info] = &[
     choice(
         "speech.cw.keyer_memory",
         "CW dit and dah memory",
-        "Which paddle tapped during the other's sound is remembered and sent next. Without memory, a paddle still held at the end is still sent. A bug uses dit memory only.",
+        "Which paddle tapped during the other's sound is remembered and sent next. Without memory, a paddle still held at the end is still sent. A bug uses dit memory only. Not used with tap keying.",
         &[
             ("both", "both"),
             ("dit", "dit only"),
@@ -743,7 +745,7 @@ pub const INFO: &[Info] = &[
     number(
         "speech.cw.contact_filter_ms",
         "CW keying contact filter",
-        "Ignores a contact's chatter for this many milliseconds after it changes. For keys and switches that send stray dits. 0 is off. It adds no delay to a press, and a single touch shorter than it still sends one element. In effect never more than half a dit at the keying speed.",
+        "Ignores a contact's chatter for this many milliseconds after it changes. For keys and switches that send stray dits. 0 is off. It adds no delay to a press, and a single touch shorter than it still sends one element. In effect never more than half a dit at the keying speed. Not used with tap keying.",
         (0.0, CW_CONTACT_FILTER_MS as f64, 1.0),
         "milliseconds",
     ),
@@ -856,6 +858,30 @@ pub const INFO: &[Info] = &[
         "Own straight key",
         "The straight key when the keyboard keys are set to the keys chosen below. Give one physical key by its standard name, such as KeyZ, Space, Comma or ControlLeft. The name follows the key's place on a United States keyboard, whatever layout is in use. None gives the straight key no key. A single switch that sends Space or Enter can be a straight key this way.",
         CW_KEY_CHOICES,
+    ),
+    // Tap keying (beta 8): what a press of each named key does.
+    choice(
+        "speech.cw.keys_dit_action",
+        "Dit key action",
+        "What a press of the keyboard's dit key does while CW keying is on. Hold keys while the key is down, as a paddle does. Tap sends one dit for each press, for keys that send press and release together, as many page turners do; it also keys in a terminal that sends no key releases. The keyer, its memories, the repeat pause and the contact filter do not act on a tapped key. A straight key cannot tap.",
+        &[("hold", "hold"), ("tap", "tap")],
+    ),
+    choice(
+        "speech.cw.keys_dah_action",
+        "Dah key action",
+        "What a press of the keyboard's dah key does while CW keying is on. Hold keys while the key is down, as a paddle does. Tap sends one dah for each press, for keys that send press and release together, as many page turners do; it also keys in a terminal that sends no key releases. The keyer, its memories, the repeat pause and the contact filter do not act on a tapped key. A straight key cannot tap.",
+        &[("hold", "hold"), ("tap", "tap")],
+    ),
+    number(
+        "speech.cw.tap_letter_pause_ms",
+        "CW tap letter pause",
+        "While a key taps, how long a silence ends a letter. Taps cannot be timed like a hand on a paddle, so the decoder waits this long instead; a word gap is longer still. Raise it if letters break apart, lower it if they run together. Not used while no key taps.",
+        (
+            CW_TAP_LETTER_PAUSE_MS.0 as f64,
+            CW_TAP_LETTER_PAUSE_MS.1 as f64,
+            CW_TAP_LETTER_PAUSE_MS.2 as f64,
+        ),
+        "milliseconds",
     ),
     toggle(
         "speech.cw.mouse_keying",

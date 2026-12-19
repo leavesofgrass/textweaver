@@ -685,3 +685,28 @@ cw-setup-any-stopped = Écoute arrêtée. Aucune touche choisie.
 
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = Essayez ensuite le test de confort de la clé Morse. Il ajuste la manipulation à votre main, dans Outils, Code Morse.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] File d’appuis pleine. 1 perdu.
+       *[other] File d’appuis pleine. { $count } perdus.
+    }
+cw-tap-hold-suits = Cette touche irait mieux maintenue.
+cw-tap-terminal-only = Ici seules les touches à appuis brefs manipulent : ce terminal n’envoie aucun relâchement de touche. Utilisez les boutons de la souris ou une clé MIDI pour les autres.
+cw-setup-any-warn-arrows = En manipulation, elle ne déplace plus. Listes et texte restent en place. { $key } arrête la manipulation.
+cw-setup-any-warn-pages = En manipulation, elle ne pagine plus. Les boutons de zoom de l’arbre zooment toujours. { $key } arrête la manipulation.
+cw-setup-tap-ask = Manipulation par appuis brefs. Cette touche envoie-t-elle l’appui et le relâchement ensemble, comme beaucoup de tourne-pages ? Les lignes suivantes répondent.
+cw-setup-tap-row-check = Vérifiez pour moi
+cw-setup-tap-row-checking = Vérification : un appui à la fois
+cw-setup-tap-row-yes = Oui, manipulation par appuis brefs : Entrée enregistre
+cw-setup-tap-row-no = Non : Entrée enregistre en touches maintenues
+cw-setup-tap-check-press = Appuyez { $count } fois sur la touche. Un appui à la fois.
+cw-setup-tap-found-instant = Instantané. Appuis brefs activés.
+cw-setup-tap-found-holds = Durée mesurée. Maintien conservé.
+cw-setup-tap-straight-refused = Refusé : pas d’appuis brefs en pioche.
+cw-setup-saved-tap-keys = Enregistré : touches à appuis brefs. Point { $dit }, trait { $dah }.
+cw-comfort-offer-tap-dit = Appuis brefs pour cette touche. Celle du point ; Entrée l’applique.
+cw-comfort-offer-tap-dah = Appuis brefs pour cette touche. Celle du trait ; Entrée l’applique.
+cw-comfort-change-tap-dit = manipulation par appuis brefs pour la touche du point
+cw-comfort-change-tap-dah = manipulation par appuis brefs pour la touche du trait

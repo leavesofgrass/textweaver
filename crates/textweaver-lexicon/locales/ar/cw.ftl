@@ -720,3 +720,31 @@ cw-setup-any-stopped = توقف الاستماع. لم يُختر مفتاح.
 
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = جرّب بعد ذلك فحص راحة مفتاح مورس. يلائم الإبراق يدك، في أدوات، شفرة مورس.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] طابور النقر ممتلئ. سقطت ضغطة.
+        [two] طابور النقر ممتلئ. سقطت ضغطتان.
+        [few] طابور النقر ممتلئ. سقطت { $count } ضغطات.
+        [many] طابور النقر ممتلئ. سقطت { $count } ضغطة.
+       *[other] طابور النقر ممتلئ. سقطت { $count } ضغطة.
+    }
+cw-tap-hold-suits = قد يناسب الضغط المستمر هذا المفتاح.
+cw-tap-terminal-only = لا تُبرق هنا إلا مفاتيح النقر: هذه الطرفية لا ترسل تحرير المفاتيح. استخدم أزرار الفأرة أو مفتاح MIDI للبقية.
+cw-setup-any-warn-arrows = أثناء الإبراق لا يتحرك. تبقى القوائم والنص في مكانها. { $key } يوقف الإبراق.
+cw-setup-any-warn-pages = أثناء الإبراق لا يقلّب الصفحات. تبقى أزرار التكبير في شجرة الشفرة تكبّرها. { $key } يوقف الإبراق.
+cw-setup-tap-ask = الإبراق بالنقر. هل يرسل هذا المفتاح الضغط والرفع معًا، كما تفعل كثير من مقلّبات الصفحات؟ الصفوف التالية تجيب.
+cw-setup-tap-row-check = افحصه عني
+cw-setup-tap-row-checking = جارٍ الفحص: ضغطة بعد ضغطة
+cw-setup-tap-row-yes = نعم، استخدم الإبراق بالنقر: Enter يحفظ
+cw-setup-tap-row-no = لا: Enter يحفظ مفاتيح ضغط مستمر
+cw-setup-tap-check-press = اضغط المفتاح { $count } مرات. ضغطة بعد ضغطة.
+cw-setup-tap-found-instant = فوري. شُغّل الإبراق بالنقر.
+cw-setup-tap-found-holds = يقيس مدة الضغط. بقي الضغط المستمر.
+cw-setup-tap-straight-refused = رُفض: المفتاح المستقيم لا ينقر.
+cw-setup-saved-tap-keys = حُفظت مفاتيح النقر. النقطة { $dit }، والشرطة { $dah }.
+cw-comfort-offer-tap-dit = شغّل الإبراق بالنقر لهذا المفتاح. مفتاح النقطة؛ يضبطه Enter.
+cw-comfort-offer-tap-dah = شغّل الإبراق بالنقر لهذا المفتاح. مفتاح الشرطة؛ يضبطه Enter.
+cw-comfort-change-tap-dit = الإبراق بالنقر لمفتاح النقطة
+cw-comfort-change-tap-dah = الإبراق بالنقر لمفتاح الشرطة

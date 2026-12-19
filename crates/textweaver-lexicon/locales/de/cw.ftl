@@ -685,3 +685,28 @@ cw-setup-any-stopped = Zuhören beendet. Keine Taste gewählt.
 
 # After a Morse key is saved in the setup.
 cw-setup-comfort-hint = Probieren Sie als Nächstes die Komfortprüfung der Morsetaste. Sie passt das Morsegeben an Ihre Hand an, unter Extras, Morsecode.
+
+# Tap keying (beta 8): keys that send press and release together.
+cw-tap-dropped =
+    { $count ->
+        [one] Tipp-Warteschlange voll. 1 verloren.
+       *[other] Tipp-Warteschlange voll. { $count } verloren.
+    }
+cw-tap-hold-suits = Halten passt wohl besser zur Taste.
+cw-tap-terminal-only = Hier geben nur Tipptasten: Dieses Terminal meldet kein Loslassen von Tasten. Nutzen Sie für die anderen Maustasten oder eine MIDI-Taste.
+cw-setup-any-warn-arrows = Beim Morsegeben bewegt sie nicht mehr. Listen und Text bleiben stehen. { $key } schaltet das Morsegeben aus.
+cw-setup-any-warn-pages = Beim Morsegeben blättert sie nicht mehr. Die Zoom-Schaltflächen des Codebaums zoomen weiter. { $key } schaltet das Morsegeben aus.
+cw-setup-tap-ask = Tippgeben. Sendet diese Taste Drücken und Loslassen zugleich, wie viele Seitenwender? Die nächsten Zeilen antworten.
+cw-setup-tap-row-check = Für mich prüfen
+cw-setup-tap-row-checking = Prüfung: einmal nach dem anderen
+cw-setup-tap-row-yes = Ja, Tippgeben nutzen: Eingabetaste speichert
+cw-setup-tap-row-no = Nein: Eingabetaste speichert als gehaltene Tasten
+cw-setup-tap-check-press = Drücken Sie die Taste { $count } Mal. Einmal nach dem anderen.
+cw-setup-tap-found-instant = Sofort. Tippgeben ist eingeschaltet.
+cw-setup-tap-found-holds = Taste meldet Halten. Halten bleibt.
+cw-setup-tap-straight-refused = Abgelehnt: Handtaste kann nicht tippen.
+cw-setup-saved-tap-keys = Gespeichert: Tipptasten. Punkt { $dit }, Strich { $dah }.
+cw-comfort-offer-tap-dit = Tippgeben für diese Taste einschalten. Punkttaste; Eingabetaste setzt es.
+cw-comfort-offer-tap-dah = Tippgeben für diese Taste einschalten. Strichtaste; Eingabetaste setzt es.
+cw-comfort-change-tap-dit = Tippgeben für die Punkttaste
+cw-comfort-change-tap-dah = Tippgeben für die Strichtaste
