@@ -7,6 +7,14 @@
 //! between characters, and between three and seven units). Both gaps are
 //! options ([`DecoderOptions`]), and word spaces can be turned off.
 //!
+//! **Tapped keys** ([`DecoderOptions::tap_letter_pause_ms`]): a key that
+//! sends press and release together, such as a Bluetooth page turner,
+//! arrives in bursts, so at speed the letter gap in units is too tight
+//! for it. A tap letter pause in milliseconds, when on and longer than
+//! the letter gap, is the silence that ends a character instead, and the
+//! word gap in effect grows by the same number of milliseconds
+//! ([`Decoder::gaps_in_effect_ms`]).
+//!
 //! **It adapts to the operator's speed.** A straight key's elements are
 //! as long as the hand makes them, so the decoder keeps the lengths of
 //! the last [`HISTORY`] tones and splits them where two neighbors, in
@@ -244,7 +252,25 @@ pub struct DecoderOptions {
     pub auto_space: bool,
     /// How the decoder follows the hand: normal by default.
     pub patience: Patience,
+    /// The tap letter pause, in milliseconds, for keys that send press
+    /// and release together ([`crate::keyer::Keyer::tap`]): off (`None`)
+    /// by default; [`DEFAULT_TAP_LETTER_PAUSE_MS`] when in use, within
+    /// [`TAP_LETTER_PAUSE_RANGE_MS`]. While it is longer than the letter
+    /// gap in milliseconds, a character ends only after this much
+    /// silence, and the word gap in effect is longer by the same number
+    /// of milliseconds, so a tapped letter is never followed at once by a
+    /// word space ([`Decoder::gaps_in_effect_ms`]). Off, the decoder is
+    /// unchanged.
+    pub tap_letter_pause_ms: Option<f64>,
 }
+
+/// The tap letter pause when in use and not given, in milliseconds
+/// ([`DecoderOptions::tap_letter_pause_ms`]).
+pub const DEFAULT_TAP_LETTER_PAUSE_MS: f64 = 400.0;
+
+/// The shortest and longest tap letter pause, in milliseconds
+/// ([`DecoderOptions::tap_letter_pause_ms`]).
+pub const TAP_LETTER_PAUSE_RANGE_MS: (f64, f64) = (150.0, 1500.0);
 
 impl Default for DecoderOptions {
     fn default() -> Self {
@@ -254,6 +280,7 @@ impl Default for DecoderOptions {
             word_gap_units: 5.0,
             auto_space: true,
             patience: Patience::Normal,
+            tap_letter_pause_ms: None,
         }
     }
 }
@@ -263,7 +290,8 @@ impl DecoderOptions {
     /// becomes 60 ms, any other is kept within 20 to 300 ms; the character
     /// gap within 1.5 to 6 units (2 if not a number); the word gap within 4
     /// to 20 units (5 if not a number), and at least the character gap
-    /// plus one.
+    /// plus one; a tap letter pause, when on, within 150 to 1500 ms (400
+    /// if not a number).
     #[must_use]
     pub fn checked(self) -> Self {
         let start_unit_ms = if self.start_unit_ms.is_finite() && self.start_unit_ms > 0.0 {
@@ -282,12 +310,20 @@ impl DecoderOptions {
             5.0
         }
         .max(char_gap_units + 1.0);
+        let tap_letter_pause_ms = self.tap_letter_pause_ms.map(|ms| {
+            if ms.is_finite() {
+                ms.clamp(TAP_LETTER_PAUSE_RANGE_MS.0, TAP_LETTER_PAUSE_RANGE_MS.1)
+            } else {
+                DEFAULT_TAP_LETTER_PAUSE_MS
+            }
+        });
         DecoderOptions {
             start_unit_ms,
             char_gap_units,
             word_gap_units,
             auto_space: self.auto_space,
             patience: self.patience,
+            tap_letter_pause_ms,
         }
     }
 }
@@ -507,7 +543,8 @@ impl Decoder {
             return;
         };
         let silent = now_ms - off;
-        if !self.pending.is_empty() && silent >= self.options.char_gap_units * self.unit_ms {
+        let (letter_gap, word_gap) = self.gaps_in_effect_ms();
+        if !self.pending.is_empty() && silent >= letter_gap {
             let pattern: String = self
                 .pending
                 .drain(..)
@@ -516,23 +553,35 @@ impl Decoder {
             self.out.push(Decoded::Char(decode(&pattern)));
             self.in_word = true;
         }
-        if self.pending.is_empty()
-            && self.in_word
-            && self.options.auto_space
-            && silent >= self.options.word_gap_units * self.unit_ms
+        if self.pending.is_empty() && self.in_word && self.options.auto_space && silent >= word_gap
         {
             self.in_word = false;
             self.out.push(Decoded::WordSpace);
         }
     }
 
+    /// The silences that end a character and a word now, in
+    /// milliseconds: the gaps in units at the unit learned, or, while the
+    /// tap letter pause ([`DecoderOptions::tap_letter_pause_ms`]) is
+    /// longer than the letter gap, that pause and the word gap lengthened
+    /// by the same number of milliseconds.
+    pub fn gaps_in_effect_ms(&self) -> (f64, f64) {
+        let letter = self.options.char_gap_units * self.unit_ms;
+        let word = self.options.word_gap_units * self.unit_ms;
+        match self.options.tap_letter_pause_ms {
+            Some(pause) if pause > letter => (pause, word + (pause - letter)),
+            _ => (letter, word),
+        }
+    }
+
     /// When silence next ends a character or a word, if it will.
     pub fn next_deadline(&self) -> Option<f64> {
         let off = self.off_since?;
+        let (letter_gap, word_gap) = self.gaps_in_effect_ms();
         if !self.pending.is_empty() {
-            Some(off + self.options.char_gap_units * self.unit_ms)
+            Some(off + letter_gap)
         } else if self.in_word && self.options.auto_space {
-            Some(off + self.options.word_gap_units * self.unit_ms)
+            Some(off + word_gap)
         } else {
             None
         }
@@ -944,6 +993,7 @@ mod tests {
             word_gap_units: f64::INFINITY,
             auto_space: false,
             patience: Patience::Loose,
+            tap_letter_pause_ms: None,
         }
         .checked();
         assert_eq!(o.patience, Patience::Loose);
@@ -962,6 +1012,7 @@ mod tests {
             word_gap_units: 4.0,
             auto_space: true,
             patience: Patience::Normal,
+            tap_letter_pause_ms: None,
         }
         .checked();
         assert_eq!(o.start_unit_ms, 300.0);
@@ -972,6 +1023,7 @@ mod tests {
             word_gap_units: 100.0,
             auto_space: true,
             patience: Patience::Steady,
+            tap_letter_pause_ms: None,
         }
         .checked();
         assert_eq!(
@@ -1331,5 +1383,70 @@ mod tests {
         assert_eq!(l.parent().map(Code::elements), Some(31));
         assert!(l.is_dah(31));
         assert_eq!(l.to_string(), "-".repeat(32));
+    }
+
+    /// A decoder at the default 60 ms unit with a tap letter pause.
+    fn tapped(pause_ms: Option<f64>) -> Decoder {
+        Decoder::with_options(DecoderOptions {
+            tap_letter_pause_ms: pause_ms,
+            ..DecoderOptions::default()
+        })
+    }
+
+    #[test]
+    fn the_tap_letter_pause_is_kept_in_range() {
+        let pause = |ms: Option<f64>| {
+            DecoderOptions {
+                tap_letter_pause_ms: ms,
+                ..DecoderOptions::default()
+            }
+            .checked()
+            .tap_letter_pause_ms
+        };
+        assert_eq!(pause(None), None);
+        assert_eq!(pause(Some(10.0)), Some(150.0));
+        assert_eq!(pause(Some(5000.0)), Some(1500.0));
+        assert_eq!(pause(Some(400.0)), Some(400.0));
+        assert_eq!(pause(Some(f64::NAN)), Some(DEFAULT_TAP_LETTER_PAUSE_MS));
+        assert_eq!(DecoderOptions::default().tap_letter_pause_ms, None);
+    }
+
+    #[test]
+    fn the_tap_letter_pause_lengthens_both_gaps_by_the_same_time() {
+        // Off: the gaps in units, as before.
+        assert_eq!(tapped(None).gaps_in_effect_ms(), (120.0, 300.0));
+        // 400 ms over a letter gap of 120: the word gap grows by 280.
+        assert_eq!(tapped(Some(400.0)).gaps_in_effect_ms(), (400.0, 580.0));
+        // 150 ms: the word gap grows by 30.
+        assert_eq!(tapped(Some(150.0)).gaps_in_effect_ms(), (150.0, 330.0));
+        // A pause no longer than the letter gap (480 ms at a unit of 240)
+        // changes nothing.
+        let slow = Decoder::with_options(DecoderOptions {
+            start_unit_ms: 240.0,
+            tap_letter_pause_ms: Some(400.0),
+            ..DecoderOptions::default()
+        });
+        assert_eq!(slow.gaps_in_effect_ms(), (480.0, 1200.0));
+    }
+
+    #[test]
+    fn a_letter_ends_after_the_tap_letter_pause_with_no_space_at_once() {
+        let mut d = tapped(Some(400.0));
+        let t = key(&mut d, 0.0, &[1.0, 3.0, 1.0]);
+        assert_eq!(d.next_deadline(), Some(t + 400.0));
+        d.advance(t + 399.0);
+        assert!(d.take().is_empty());
+        d.advance(t + 400.0);
+        assert_eq!(d.take(), [Decoded::Char(Keyed::Text("r"))]);
+        // The word space comes 580 ms after the tone, not at once.
+        assert_eq!(d.next_deadline(), Some(t + 580.0));
+        d.advance(t + 579.0);
+        assert!(d.take().is_empty());
+        d.advance(t + 580.0);
+        assert_eq!(d.take(), [Decoded::WordSpace]);
+        // Off, the same tones end the letter at two units.
+        let mut d = tapped(None);
+        let t = key(&mut d, 0.0, &[1.0, 3.0, 1.0]);
+        assert_eq!(d.next_deadline(), Some(t + 120.0));
     }
 }
