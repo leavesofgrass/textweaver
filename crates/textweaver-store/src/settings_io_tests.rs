@@ -116,6 +116,8 @@ fn everything_changed() -> Settings {
         practice_group: 4,
         practice_groups: 5,
         practice_delay_ms: 2000,
+        features: true,
+        features_explicit: true,
         learning: true,
         learning_explicit: true,
         practice_mode: crate::CwPracticeModeChoice::Echo,

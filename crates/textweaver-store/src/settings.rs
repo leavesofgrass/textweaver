@@ -513,6 +513,18 @@ pub struct CwSettings {
     /// Keying: what Shift types before a sign, pairs as in
     /// `code_shift_figures`.
     pub code_shift_signs: String,
+    /// The one switch for every Morse code feature (beta 8): CW as a
+    /// speech engine, keying, the key setup, practice and the code tree
+    /// are shown in both apps only while it is on. Off by default; the
+    /// `tw cw` commands run either way. Nothing here is erased when it is
+    /// off.
+    pub features: bool,
+    /// The user set `features`, or textweaver turned it on once for a
+    /// reader whose settings or records showed Morse use
+    /// (`textweaver_app`). While this is false, that rule is tried at each
+    /// start; once true, the stored value of `features` stands. Written
+    /// with `features`, not by hand.
+    pub features_explicit: bool,
     /// Learning: the Morse code learning tools (the practice drills,
     /// practice progress and the code tree) are in the menus and the
     /// command palette. Off by default; keying does not need it.
@@ -960,6 +972,8 @@ impl Default for CwSettings {
             code_palette: CW_CODE_PALETTE.into(),
             code_shift_figures: CW_SHIFT_FIGURES.into(),
             code_shift_signs: CW_SHIFT_SIGNS.into(),
+            features: false,
+            features_explicit: false,
             learning: false,
             learning_explicit: false,
             practice_threshold: 90,
