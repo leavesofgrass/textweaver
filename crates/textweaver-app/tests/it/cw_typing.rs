@@ -10,7 +10,7 @@ use textweaver_app::cw_source::CwFrontend;
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CwTypingIn, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::{
     App, AppConfig, CW_QUEUE_LIMIT, Command, CwStep, CwTarget, CwTyped, FieldEdit, PromptKey,
     PromptPurpose, SharedCode,
@@ -28,8 +28,10 @@ fn rig(settings: Settings, edit: bool) -> (App, Said) {
 }
 
 /// [`rig`], with `shows` false for a frontend that has said neither that
-/// it shows the app core's text nor that it has fields of its own.
-fn rig_with(settings: Settings, edit: bool, shows: bool) -> (App, Said) {
+/// it shows the app core's text nor that it has fields of its own. Morse
+/// code features are on.
+fn rig_with(mut settings: Settings, edit: bool, shows: bool) -> (App, Said) {
+    morse_features_on(&mut settings);
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {

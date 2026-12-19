@@ -971,7 +971,7 @@ impl App {
 
     /// Ends the check with nothing said: the recording dropped, keying
     /// put back, the list left as it is.
-    fn cw_comfort_end(&mut self) {
+    pub(crate) fn cw_comfort_end(&mut self) {
         let Some((was_on, measuring)) = self
             .cw_comfort
             .as_ref()

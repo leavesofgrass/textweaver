@@ -313,10 +313,13 @@ impl App {
         self.device_lists.generation
     }
 
-    /// Asks for a new reading of the lists.
+    /// Asks for a new reading of the lists. The MIDI list is read only
+    /// while Morse code features are on: off, no MIDI is reached (beta 8).
     pub fn refresh_device_lists(&self) {
-        let wake = self.wake.clone();
-        self.device_lists.midi.refresh(move || wake.wake());
+        if self.morse_features_shown() {
+            let wake = self.wake.clone();
+            self.device_lists.midi.refresh(move || wake.wake());
+        }
         let wake = self.wake.clone();
         self.device_lists.output.refresh(move || wake.wake());
     }

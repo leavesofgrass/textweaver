@@ -192,6 +192,7 @@ mod command_list;
 pub mod components;
 mod cw;
 mod cw_comfort;
+pub mod cw_features;
 mod cw_keying;
 mod cw_learning;
 pub mod cw_midi;

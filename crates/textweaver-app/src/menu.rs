@@ -1083,7 +1083,12 @@ static RESERVED_LETTERS: LazyLock<Vec<char>> = LazyLock::new(|| {
 /// not all the settings, so a rate key does not rebuild the menus.
 pub fn menu_setting_paths() -> &'static [&'static str] {
     static PATHS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-        let mut out = vec!["interface.language", "display.theme"];
+        // Morse code features hide a menu and its commands (beta 8).
+        let mut out = vec![
+            "interface.language",
+            "display.theme",
+            crate::settings_sections::MORSE_SWITCH,
+        ];
         for a in ActionId::ALL {
             if let Some(p) = bound_setting(*a)
                 && !out.contains(&p)
@@ -1183,9 +1188,11 @@ impl App {
 
     /// True when `action` can run: a registered command that works in this
     /// build, or any command but a pending one ([`PENDING`]); a Morse
-    /// learning tool ([`LEARNING`]) only while the tools are on.
+    /// learning tool ([`LEARNING`]) only while the tools are on; a Morse
+    /// code command ([`crate::cw_features::MORSE`]) only while Morse code
+    /// features are on.
     pub fn is_available(&self, action: ActionId) -> bool {
-        if self.learning_hidden(action) {
+        if self.morse_hidden(action) || self.learning_hidden(action) {
             return false;
         }
         match self.menu.handlers.iter().find(|(a, _, _)| *a == action) {
@@ -1280,6 +1287,9 @@ impl App {
             match *entry {
                 Do(a) if self.is_available(a) => items.push(self.action_item(a)),
                 Do(_) => {}
+                // Tools, Morse code is gone while Morse code features are
+                // off (beta 8, part I).
+                Sub(MenuId::Morse) if !self.morse_features_shown() => {}
                 Sub(m) => items.push(MenuItem {
                     kind: MenuItemKind::Submenu(m),
                     label: menu_label(c, m),
@@ -1749,8 +1759,11 @@ impl App {
                 &args!["name" => name, "help" => help, "keys" => keys],
             ),
         };
-        // A learning tool hidden now says so (beta 7 learning spec, R7).
-        let msg = if self.learning_hidden(action) {
+        // A Morse command hidden now says so (beta 8, part I6), and so
+        // does a learning tool (beta 7 learning spec, R7).
+        let msg = if self.morse_hidden(action) {
+            c.fmt("cw-features-described", &args!["described" => msg])
+        } else if self.learning_hidden(action) {
             c.fmt("cw-learning-described", &args!["described" => msg])
         } else {
             msg
@@ -1899,10 +1912,11 @@ mod tests {
     /// spec, B3).
     const NOT_YET_AVAILABLE: &[ActionId] = &[];
 
-    /// An app as `for_tests` makes it, with the Morse learning tools on
-    /// or off.
+    /// An app as `for_tests` makes it, with Morse code features on and
+    /// the Morse learning tools on or off.
     fn app_with_learning(on: bool) -> App {
         let mut config = crate::AppConfig::for_tests();
+        crate::testing::morse_features_on(&mut config.settings);
         if on {
             crate::testing::learning_tools_on(&mut config.settings);
         }
@@ -2034,6 +2048,69 @@ mod tests {
                 "",
                 "Morse code tree",
             ]
+        );
+    }
+
+    /// The twin with Morse code features off, as a new install has them
+    /// (beta 8, part I7): exactly every Morse command is hidden besides
+    /// the pending ones, Tools has no Morse code menu, and every Morse
+    /// command run by name says the features are off and does nothing.
+    #[test]
+    fn every_action_is_in_a_menu_with_morse_code_features_off() {
+        let mut app = App::new(crate::AppConfig::for_tests());
+        assert!(!app.morse_features_shown(), "off for a new reader");
+        let hidden = hidden_in_menus(&app);
+        let expected: Vec<ActionId> = ActionId::ALL
+            .iter()
+            .copied()
+            .filter(|a| {
+                (PENDING.contains(a) && !app.is_available(*a))
+                    || NOT_YET_AVAILABLE.contains(a)
+                    || crate::cw_features::MORSE.contains(a)
+            })
+            .collect();
+        assert_eq!(hidden, expected);
+        let tools: Vec<MenuItemKind> = app
+            .menu_view(MenuId::Tools)
+            .items
+            .into_iter()
+            .map(|i| i.kind)
+            .collect();
+        assert!(!tools.contains(&MenuItemKind::Submenu(MenuId::Morse)));
+        let c = Catalog::english();
+        for &a in crate::cw_features::MORSE {
+            assert!(!app.is_available(a), "{a:?}");
+            assert!(
+                app.palette_candidates(&action_name(&c, a))
+                    .iter()
+                    .all(|(x, _)| *x != a)
+            );
+            app.dispatch(Command::Action(a));
+            assert!(
+                app.status_text()
+                    .starts_with("Morse code features are off."),
+                "{a:?}: {}",
+                app.status_text()
+            );
+            assert!(!app.cw_keying_active(), "{a:?} started keying");
+            assert!(app.list.is_none() && !app.mode.is_prompt(), "{a:?} opened");
+        }
+        // On again: the Morse code menu is back as it was.
+        app.set_setting("speech.cw.features", serde_json::json!(true))
+            .unwrap();
+        let hidden = hidden_in_menus(&app);
+        assert!(
+            hidden
+                .iter()
+                .all(|a| PENDING.contains(a) || LEARNING.contains(a)),
+            "{hidden:?}"
+        );
+        assert!(!hidden.contains(&A::CwKeying) && !hidden.contains(&A::CwLearning));
+        assert!(
+            app.menu_view(MenuId::Tools)
+                .items
+                .iter()
+                .any(|i| i.kind == MenuItemKind::Submenu(MenuId::Morse))
         );
     }
 

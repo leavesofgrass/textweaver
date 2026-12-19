@@ -62,6 +62,15 @@ cw-learning-off = Morse learning tools off.
 cw-learning-hidden = Morse learning tools are off. Turn them on in Tools, Morse code.
 # $described is a menu-key-described or menu-key-described-no-menu sentence.
 cw-learning-described = { $described } Off: Morse learning tools are off.
+
+## Beta 8: the one switch for every Morse code feature, and what a Morse
+## command says while the features are off.
+
+cw-features-hidden = Morse code features are off. Turn on Morse code features in Settings, Voice and speech.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-features-described = { $described } Off: Morse code features are off.
+cw-features-turned-on = Morse code features on. Your settings show Morse code use. Turn them off in Settings, Voice and speech.
+cw-features-engine-moved = Speech left CW for the default engine.
 edit-line-continues = line continues
 announce-level-changed = Interface announcements { $level }.
 announce-level-off = off

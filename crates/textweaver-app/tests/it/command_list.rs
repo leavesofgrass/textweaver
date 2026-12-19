@@ -44,6 +44,15 @@ fn app_with(keymap: Option<Keymap>) -> (App, Said) {
     (App::new(config), said)
 }
 
+/// How many commands the keyboard list holds with Morse code features
+/// off: every command that is not a Morse one.
+fn shown_total() -> usize {
+    ActionId::ALL
+        .iter()
+        .filter(|a| !textweaver_app::cw_features::MORSE.contains(a))
+        .count()
+}
+
 fn keys_list() -> (App, Said) {
     let (mut app, said) = app_with(None);
     app.dispatch(Command::Action(ActionId::KeyboardHelp));
@@ -61,7 +70,9 @@ fn rows_are_the_short_name_then_the_key() {
     let (app, said) = keys_list();
     assert!(said.any("Type to filter."), "{}", said.last());
     let l = app.list_model().expect("the keyboard list");
-    assert_eq!(l.items.len(), ActionId::ALL.len());
+    // Every command but the Morse ones, hidden while Morse code features
+    // are off, as they are for a new reader (beta 8).
+    assert_eq!(l.items.len(), shown_total());
     assert_eq!(l.columns.len(), l.items.len());
     assert_eq!(l.descriptions.len(), l.items.len());
     let find = ActionId::FindNext;
@@ -98,7 +109,7 @@ fn f1_on_a_row_says_what_it_does() {
 #[test]
 fn the_keyboard_list_filters_by_name_key_and_menu_and_says_k_of_n() {
     let (mut app, said) = keys_list();
-    let total = ActionId::ALL.len();
+    let total = shown_total();
     typed(&mut app, "bookmark");
     let n = app.list_model().map_or(0, |l| l.items.len());
     assert!(n > 1 && n < total, "{n}");

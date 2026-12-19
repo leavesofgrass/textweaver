@@ -14,7 +14,9 @@ use textweaver_app::rpc::{self, Server};
 use textweaver_app::speech::Caps;
 use textweaver_app::store::cw_practice::CwPractice;
 use textweaver_app::store::{Paths, Settings, SettingsStore};
-use textweaver_app::testing::{learning_tools_on, recording_service, recording_service_with};
+use textweaver_app::testing::{
+    learning_tools_on, morse_features_on, recording_service, recording_service_with,
+};
 use textweaver_app::{App, AppConfig, Command, Effect, ListKey, Mode, PromptPurpose};
 
 /// What a hidden learning tool says.
@@ -40,9 +42,12 @@ fn app_at(settings: Settings, paths: Option<Paths>) -> (App, Said) {
     (app, said)
 }
 
-/// An app as a new install has it: the tools off.
+/// An app with Morse code features on and the learning tools off, as a
+/// new install that turned the features on has it.
 fn off_app() -> (App, Said) {
-    app_at(Settings::default(), None)
+    let mut s = Settings::default();
+    morse_features_on(&mut s);
+    app_at(s, None)
 }
 
 fn said_texts(s: &Said) -> Vec<String> {
@@ -192,10 +197,13 @@ fn a_hidden_tool_run_any_way_says_the_tools_are_off() {
     // By JSON-RPC.
     let (speech, _log) = recording_service().unwrap();
     let (announcer, queue) = rpc::announcer();
+    let mut settings = Settings::default();
+    morse_features_on(&mut settings);
     let app = App::new(AppConfig {
         speech,
         announcer,
         backend_name: "test-recording".into(),
+        settings,
         ..AppConfig::for_tests()
     });
     let mut server = Server::new(app, queue);
@@ -294,7 +302,7 @@ fn the_koch_lesson_is_available_and_asks_for_a_lesson() {
     assert_eq!(app.status_text(), "Koch lesson, 1 to 40:");
     assert_eq!(app.prompt_model().unwrap().text(), "1");
     // Off, it is refused as every learning tool is.
-    let (mut app, _said) = app_at(Settings::default(), None);
+    let (mut app, _said) = off_app();
     app.dispatch(Command::Action(ActionId::CwPracticeLesson));
     assert!(app.prompt_model().is_none());
     assert_eq!(
@@ -469,6 +477,7 @@ fn sync_carries_the_users_choice_and_puts_a_round_away() {
 #[test]
 fn a_toolbar_button_for_a_hidden_tool_says_the_tools_are_off() {
     let mut s = Settings::default();
+    morse_features_on(&mut s);
     s.gui.toolbar_buttons.push("cw_tree".into());
     let (mut app, _said) = app_at(s, None);
     assert!(

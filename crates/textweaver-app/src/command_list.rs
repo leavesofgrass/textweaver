@@ -90,7 +90,10 @@ impl App {
     /// name and key; typing filters.
     pub(crate) fn keyboard_help(&mut self) -> Vec<Effect> {
         self.keys_filter.clear();
-        let msg = self.msg_args("help-shortcuts-intro", &args!["n" => ActionId::ALL.len()]);
+        let msg = self.msg_args(
+            "help-shortcuts-intro",
+            &args!["n" => self.keys_list_total()],
+        );
         self.tell(&msg);
         self.show_keys_list()
     }
@@ -98,9 +101,11 @@ impl App {
     /// The keyboard shortcuts list as the filter leaves it.
     fn show_keys_list(&mut self) -> Vec<Effect> {
         let filter = self.keys_filter.clone();
+        // Morse code commands are not listed while Morse code features
+        // are off (beta 8, part I2).
         let actions: Vec<ActionId> = help_order()
             .into_iter()
-            .filter(|&a| self.command_matches(a, &filter))
+            .filter(|&a| !self.morse_hidden(a) && self.command_matches(a, &filter))
             .collect();
         let c = self.cat();
         // The key is marked: the list shows "Ctrl+O", the voice says
@@ -156,11 +161,21 @@ impl App {
         } else {
             self.msg_args(
                 "help-shortcuts-filter-match",
-                &args!["n" => n, "total" => ActionId::ALL.len()],
+                &args!["n" => n, "total" => self.keys_list_total()],
             )
         };
         self.tell(&msg);
         effects
+    }
+
+    /// How many commands the keyboard shortcuts list holds unfiltered:
+    /// every command, but the Morse code commands while Morse code
+    /// features are off.
+    fn keys_list_total(&self) -> usize {
+        ActionId::ALL
+            .iter()
+            .filter(|a| !self.morse_hidden(**a))
+            .count()
     }
 
     /// The name and key columns and the descriptions of the rows of a

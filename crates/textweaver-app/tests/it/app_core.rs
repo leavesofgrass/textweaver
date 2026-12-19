@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use textweaver_app::a11y::{Announcer, Priority};
 use textweaver_app::core::{CharPos, CharRange};
 use textweaver_app::keymap::ActionId;
-use textweaver_app::store::{DocKey, Paths, SettingsStore};
+use textweaver_app::store::{DocKey, Paths, Settings, SettingsStore};
 use textweaver_app::testing::recording_service;
 use textweaver_app::text::Document;
 use textweaver_app::{
@@ -40,12 +40,17 @@ impl Announcer for Said {
 }
 
 fn app_with(paths: Option<Paths>) -> (App, Said) {
+    app_with_settings(paths, Settings::default())
+}
+
+fn app_with_settings(paths: Option<Paths>, settings: Settings) -> (App, Said) {
     let said = Said::default();
     let (speech, _log) = recording_service().unwrap();
     let app = App::new(AppConfig {
         speech,
         announcer: Box::new(said.clone()),
         paths,
+        settings,
         backend_name: "test-recording".into(),
         ..AppConfig::for_tests()
     });
@@ -54,6 +59,19 @@ fn app_with(paths: Option<Paths>) -> (App, Said) {
 
 fn app(text: &str) -> (App, Said) {
     let (mut app, said) = app_with(None);
+    app.open_document(
+        Document::from_plain_text(text),
+        DocKey::untitled(1),
+        "Test".into(),
+    );
+    (app, said)
+}
+
+/// [`app`], with Morse code features on (beta 8).
+fn morse_app(text: &str) -> (App, Said) {
+    let mut settings = Settings::default();
+    textweaver_app::testing::morse_features_on(&mut settings);
+    let (mut app, said) = app_with_settings(None, settings);
     app.open_document(
         Document::from_plain_text(text),
         DocKey::untitled(1),
@@ -393,7 +411,7 @@ fn the_settings_screen_changes_values_with_the_arrows() {
 /// smallest value; an empty entry chooses it; a number leaves it.
 #[test]
 fn a_named_first_step_reads_and_steps_on_the_settings_screen() {
-    let (mut app, said) = app("Text.");
+    let (mut app, said) = morse_app("Text.");
     app.dispatch(Command::Action(ActionId::Settings));
     for c in "cw keying speed".chars() {
         list_key(&mut app, ListKey::Char(c));
@@ -461,7 +479,7 @@ fn a_named_first_step_reads_and_steps_on_the_settings_screen() {
 #[test]
 fn forgetting_the_settings_saved_per_key_asks_first() {
     use textweaver_app::{Confirm, DestructiveVerb};
-    let (mut app, said) = app("Text.");
+    let (mut app, said) = morse_app("Text.");
     app.set_setting("speech.cw.profile_per_input", serde_json::json!(true))
         .unwrap();
     app.set_setting("speech.cw.keyer_weight", serde_json::json!(60))
@@ -549,7 +567,7 @@ fn choosing_a_setting_keeps_the_list_in_place() {
 /// why it does not apply now.
 #[test]
 fn settings_sections_follow_the_engine_and_search_finds_the_rest() {
-    let (mut app, said) = app("Text.");
+    let (mut app, said) = morse_app("Text.");
     app.dispatch(Command::Action(ActionId::Settings));
     let sections = app.list_model().unwrap().items.clone();
     let voice = sections

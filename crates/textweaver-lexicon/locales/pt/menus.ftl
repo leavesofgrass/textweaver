@@ -62,6 +62,15 @@ cw-learning-off = Ferramentas Morse desligadas.
 cw-learning-hidden = Ferramentas Morse desligadas. Ligue-as em Ferramentas, Código Morse.
 # $described is a menu-key-described or menu-key-described-no-menu sentence.
 cw-learning-described = { $described } Desligadas: ferramentas Morse.
+
+## Beta 8: the one switch for every Morse code feature, and what a Morse
+## command says while the features are off.
+
+cw-features-hidden = Funções de código Morse desligadas. Ligue Funções de código Morse em Configurações, Voz e fala.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-features-described = { $described } Desligadas: funções de código Morse.
+cw-features-turned-on = Funções de código Morse ligadas. As suas configurações mostram uso de código Morse. Desligue-as em Configurações, Voz e fala.
+cw-features-engine-moved = A fala passou do CW para o motor padrão.
 edit-line-continues = a linha continua
 announce-level-changed = Avisos da interface: { $level }.
 announce-level-off = desativados

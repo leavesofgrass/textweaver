@@ -11,7 +11,7 @@ use textweaver_app::cw_source::{CwFrontend, KeyMods, KeyName, KeyPhase};
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CW_MIDI_OFF, CwKeyer, CwKeys, CwOrSame, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::{App, AppConfig, Command, ListKey};
 
 type Said = Shared<LogAnnouncer>;
@@ -24,8 +24,9 @@ struct Rig {
 }
 
 /// An app in edit mode over a one-line document, keying stepped, with the
-/// textweaver app's frontend.
-fn rig(settings: Settings) -> Rig {
+/// textweaver app's frontend, with Morse code features on.
+fn rig(mut settings: Settings) -> Rig {
+    morse_features_on(&mut settings);
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {

@@ -1146,6 +1146,13 @@ impl App {
         self.cw_setup.fail_at = Some((path.to_owned(), undo_fails));
     }
 
+    /// Ends setup with nothing said, for Morse code features turned off
+    /// (crate::cw_features); keying is turned on again if it was on, and
+    /// the caller stops it.
+    pub(crate) fn cw_setup_drop(&mut self) {
+        let _ = self.cw_setup_end();
+    }
+
     /// The one way out (R6): drops the listener, releases the mouse, drops
     /// the state, and turns keying on again if and only if it was on.
     fn cw_setup_end(&mut self) -> Option<Ended> {

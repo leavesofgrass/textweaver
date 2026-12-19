@@ -56,6 +56,19 @@ pub const KEYS_SECTION: &str = "morse-keys";
 /// (`App::settings_schema`) gives it its words.
 pub const KEYING_NOW: &str = "speech.cw.keying_now";
 
+/// The one switch for every Morse code feature (beta 8, "Morse code
+/// features"): in Voice and speech, so it is listed while every Morse code
+/// section is hidden.
+pub const MORSE_SWITCH: &str = "speech.cw.features";
+
+/// True for a Morse code setting that is hidden while Morse code features
+/// are off: every `speech.cw` setting and the row "Keying now", but the
+/// switch itself (`App::settings_schema` marks them as kept by textweaver,
+/// so no settings screen, search or help lists them).
+pub fn morse_row(path: &str) -> bool {
+    path.starts_with("speech.cw.") && path != MORSE_SWITCH
+}
+
 /// The sound of Morse code: listed in Morse code, and at the top of Voice
 /// and speech instead while CW is the speech engine.
 pub const CW_SOUND: &[&str] = &[
@@ -95,6 +108,10 @@ pub const SECTIONS: &[Section] = &[
             "speech.voices_by_language",
             "speech.voice_params",
             "speech.output_device",
+            // Beta 8: the one switch for every Morse code feature. It is
+            // here, not in a Morse code section, so it is listed and found
+            // by a search while those sections are hidden.
+            MORSE_SWITCH,
         ],
     },
     Section {
@@ -611,6 +628,11 @@ pub struct SettingsContext {
     /// Whether the Morse learning tools are on (`[speech.cw] learning`);
     /// `None` when not known, and their settings then apply.
     pub learning: Option<bool>,
+    /// Whether Morse code features are on (`[speech.cw] features`, beta
+    /// 8); `None` when not known. A frontend that keeps a copy of the
+    /// schema takes it again when this changes, since the Morse settings
+    /// are kept as textweaver's own while the features are off.
+    pub morse: Option<bool>,
 }
 
 impl SettingsContext {
@@ -620,6 +642,7 @@ impl SettingsContext {
             engine: None,
             os: None,
             learning: None,
+            morse: None,
         }
     }
 
@@ -629,6 +652,7 @@ impl SettingsContext {
             engine: Some(engine.to_owned()),
             os: Some(Os::current()),
             learning: None,
+            morse: None,
         }
     }
 
@@ -638,6 +662,7 @@ impl SettingsContext {
             engine: Some(engine.to_owned()),
             os: Some(os),
             learning: None,
+            morse: None,
         }
     }
 
@@ -645,6 +670,14 @@ impl SettingsContext {
     pub fn with_learning(self, on: bool) -> Self {
         SettingsContext {
             learning: Some(on),
+            ..self
+        }
+    }
+
+    /// This context with Morse code features on or off.
+    pub fn with_morse(self, on: bool) -> Self {
+        SettingsContext {
+            morse: Some(on),
             ..self
         }
     }

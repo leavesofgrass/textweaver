@@ -650,6 +650,9 @@ impl App {
         // access mode, theme, and highlight colours.
         self.settings_changed(&old, "speech");
         self.settings_changed(&old, "highlight");
+        // Morse code features turned off by the profile moved speech off
+        // CW.
+        self.tell_features_note();
         let id = if self.settings.speech.backend == backend_before {
             "profile-switched"
         } else {

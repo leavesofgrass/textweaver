@@ -586,6 +586,8 @@ impl App {
             for path in &applied.settings_paths {
                 self.settings_changed(&old, path);
             }
+            // Morse code features turned off here moved speech off CW.
+            self.tell_features_note();
             self.settings_dirty = true;
             if let Err(e) = self.save_settings() {
                 log::warn!("cannot save settings: {e}");
