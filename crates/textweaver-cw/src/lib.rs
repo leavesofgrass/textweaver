@@ -32,7 +32,8 @@
 //!   the merge that lets several sources hold one contact.
 //! - [`keyer`]: a keyer of six types (iambic A and B, ultimatic, single
 //!   lever, bug and straight), with dot and dash memory and weighting,
-//!   on a virtual clock.
+//!   and a tap queue for keys that send press and release together, on
+//!   a virtual clock.
 //! - [`mod@decode`]: tone timing to characters and word spaces, adapting to
 //!   the operator's speed.
 //! - [`mod@sidetone`]: the tone heard while keying, made sample by sample.
@@ -51,13 +52,18 @@ pub mod table;
 pub mod timing;
 pub mod training;
 
-pub use decode::{Code, Decoded, Decoder, DecoderOptions, Keyed, Patience, ToneLengths, decode};
+pub use decode::{
+    Code, DEFAULT_TAP_LETTER_PAUSE_MS, Decoded, Decoder, DecoderOptions, Keyed, Patience,
+    TAP_LETTER_PAUSE_RANGE_MS, ToneLengths, decode,
+};
 pub use input::{
     ContactMerge, Expired, Held, KeyAdapter, KeyMap, KeyMods, KeyName, KeyNameError, KeyPhase,
     KeyVerdict, MidiMap, MouseAdapter, MouseButton, PAIR_MS, PAIRS_TO_REFUSE, QUIET_MS,
     ReleaseJudge, Releases, SourceId, SourceKind, mouse_contact,
 };
-pub use keyer::{Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, ToneEdge, ToneMade};
+pub use keyer::{
+    Element, Input, Keyer, KeyerMode, KeyerOptions, MAX_KEYING_WPM, MAX_TAPS, ToneEdge, ToneMade,
+};
 pub use keying::KeyingCore;
 pub use render::{RenderOptions, render, to_samples};
 pub use schedule::{Options, Schedule, SentChar, SentWord, Tone, schedule};

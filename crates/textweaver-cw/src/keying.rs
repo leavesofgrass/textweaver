@@ -8,7 +8,7 @@
 //! thread hands it one time for each pass.
 
 use crate::decode::{Decoded, Decoder, DecoderOptions};
-use crate::keyer::{Input, Keyer, KeyerOptions, ToneEdge, ToneMade};
+use crate::keyer::{Element, Input, Keyer, KeyerOptions, ToneEdge, ToneMade};
 
 /// The keyer and the decoder on one virtual clock (see the module docs).
 ///
@@ -55,9 +55,7 @@ impl KeyingCore {
     /// speed taken from the decoder's own measure, which must not chase
     /// itself.
     pub fn set_options_keeping_learning(&mut self, keyer: KeyerOptions, decoder: DecoderOptions) {
-        if keyer.mode != self.keyer.options().mode {
-            self.reset(self.keyer.clock_ms());
-        }
+        self.before_keyer_options(keyer);
         self.keyer.set_options(keyer);
         self.decoder.set_options_keeping_learning(DecoderOptions {
             start_unit_ms: self.keyer.options().unit_ms,
@@ -81,16 +79,29 @@ impl KeyingCore {
 
     /// New options for both. A change of keyer type first resets the core
     /// at the keyer's clock. The decoder starts from the keyer's unit and
-    /// learns again only when that unit changes.
+    /// learns again only when that unit changes. Any other change of the
+    /// keyer's options empties the tap queue first
+    /// ([`KeyingCore::flush_taps`]).
     pub fn set_options(&mut self, keyer: KeyerOptions, decoder: DecoderOptions) {
-        if keyer.mode != self.keyer.options().mode {
-            self.reset(self.keyer.clock_ms());
-        }
+        self.before_keyer_options(keyer);
         self.keyer.set_options(keyer);
         self.decoder.set_options(DecoderOptions {
             start_unit_ms: self.keyer.options().unit_ms,
             ..decoder
         });
+    }
+
+    /// Before the keyer is given `keyer`: a change of type resets the
+    /// core, and any other change flushes the taps, each at the keyer's
+    /// clock, so what is cut reaches the decoder as at a reset.
+    fn before_keyer_options(&mut self, keyer: KeyerOptions) {
+        let keyer = keyer.checked();
+        let now = self.keyer.clock_ms();
+        if keyer.mode != self.keyer.options().mode {
+            self.reset(now);
+        } else if keyer != self.keyer.options() {
+            self.flush_taps(now);
+        }
     }
 
     /// The keyer.
@@ -107,6 +118,38 @@ impl KeyingCore {
     pub fn input(&mut self, input: Input, down: bool, at_ms: f64) {
         self.keyer.input(input, down, at_ms);
         self.settle();
+    }
+
+    /// One tap at `at_ms`, as [`Keyer::tap`]: true when it was taken,
+    /// false when it was dropped and counted.
+    pub fn tap(&mut self, element: Element, at_ms: f64) -> bool {
+        let taken = self.keyer.tap(element, at_ms);
+        self.settle();
+        taken
+    }
+
+    /// Empties the tap queue at `now_ms`, as [`Keyer::flush_taps`]. A
+    /// tapped tone cut short goes to the sidetone, not to the decoder,
+    /// and the character under way is then forgotten, as at
+    /// [`KeyingCore::reset`]; a flush that cuts nothing leaves the
+    /// decoder alone.
+    pub fn flush_taps(&mut self, now_ms: f64) {
+        self.keyer.advance(now_ms);
+        self.settle();
+        self.keyer.flush_taps(now_ms);
+        let edges = self.keyer.take_edges();
+        let cut = edges.iter().any(|e| !e.on);
+        self.edges.extend(edges);
+        if cut {
+            self.out.extend(self.decoder.take());
+            self.decoder.clear();
+        }
+    }
+
+    /// How many taps were dropped since the count was last taken, and
+    /// starts the count again from 0 ([`Keyer::take_taps_dropped`]).
+    pub fn take_taps_dropped(&mut self) -> u64 {
+        self.keyer.take_taps_dropped()
     }
 
     /// Runs both up to `now_ms`.
@@ -544,5 +587,131 @@ mod tests {
         let (a, b) = (one.take(), many.take());
         assert_eq!(a, b);
         assert_eq!(text(&a), "c a ");
+    }
+
+    // Taps.
+
+    /// A core at `wpm` with the tap letter pause `pause_ms`.
+    fn tap_core(wpm: u16, pause_ms: Option<f64>) -> KeyingCore {
+        KeyingCore::new(
+            KeyerOptions::at_wpm(KeyerMode::IambicB, wpm),
+            DecoderOptions {
+                tap_letter_pause_ms: pause_ms,
+                ..DecoderOptions::default()
+            },
+        )
+    }
+
+    /// Taps `pattern` (dots and dashes) on `k`, spread evenly over
+    /// `within` ms from `at`.
+    fn tap(k: &mut KeyingCore, pattern: &str, at: f64, within: f64) {
+        let step = within / pattern.len().max(1) as f64;
+        for (i, c) in pattern.chars().enumerate() {
+            let e = if c == '-' { Element::Dah } else { Element::Dit };
+            assert!(k.tap(e, at + i as f64 * step), "{pattern} at {i}");
+        }
+    }
+
+    #[test]
+    fn dit_dah_dit_tapped_in_20_ms_is_r_with_no_space_after_it() {
+        for wpm in [12, 25, 40] {
+            let mut k = tap_core(wpm, Some(400.0));
+            let u = k.keyer().options().unit_ms;
+            tap(&mut k, ".-.", 0.0, 20.0);
+            // The last tone ends at 7 units; the letter 400 ms later.
+            let end = 7.0 * u;
+            k.advance(end + 399.0);
+            assert!(k.take().is_empty(), "{wpm}");
+            k.advance(end + 400.0);
+            assert_eq!(text(&k.take()), "r", "{wpm}");
+            // A second R tapped 450 ms after the first one's last tone,
+            // past the letter pause: still the same word, no space.
+            tap(&mut k, ".-.", end + 450.0, 20.0);
+            k.advance(end + 10_000.0);
+            assert_eq!(text(&k.take()), "r ", "{wpm}");
+            assert!(!k.keyer().tone(), "{wpm}");
+        }
+    }
+
+    #[test]
+    fn the_tap_letter_pause_joins_or_splits_two_letters() {
+        // At 20 words per minute a dit tone ends at 60 ms.
+        for (apart, want) in [(300.0, "a "), (500.0, "et ")] {
+            let mut k = tap_core(20, Some(400.0));
+            tap(&mut k, ".", 0.0, 1.0);
+            tap(&mut k, "-", 60.0 + apart, 1.0);
+            k.advance(10_000.0);
+            assert_eq!(text(&k.take()), want, "{apart} ms apart");
+        }
+    }
+
+    #[test]
+    fn the_hh_prosign_tapped_at_once_is_the_error_sign() {
+        let mut k = tap_core(20, Some(400.0));
+        tap(&mut k, "........", 0.0, 8.0);
+        assert_eq!(k.take_taps_dropped(), 0);
+        k.advance(10_000.0);
+        assert_eq!(text(&k.take()), "# ");
+    }
+
+    #[test]
+    fn a_flush_mid_element_leaves_no_tone_and_decodes_nothing() {
+        let mut k = tap_core(20, Some(400.0));
+        tap(&mut k, "...", 0.0, 3.0);
+        // The second dit sounds from 120 to 180 ms.
+        k.advance(150.0);
+        assert!(k.keyer().tone());
+        k.flush_taps(150.0);
+        assert!(!k.keyer().tone());
+        let edges = k.take_edges();
+        assert_eq!(edges.last().map(|e| (e.on, e.at_ms)), Some((false, 150.0)));
+        k.advance(10_000.0);
+        assert!(k.take_edges().is_empty());
+        assert!(k.take().is_empty());
+        assert_eq!(k.next_deadline(), None);
+    }
+
+    #[test]
+    fn a_change_of_options_or_type_empties_the_tap_queue() {
+        let decoder = DecoderOptions {
+            tap_letter_pause_ms: Some(400.0),
+            ..DecoderOptions::default()
+        };
+        let changes = [
+            KeyerOptions {
+                weight: 60,
+                ..KeyerOptions::at_wpm(KeyerMode::IambicB, 20)
+            },
+            KeyerOptions::at_wpm(KeyerMode::IambicA, 20),
+        ];
+        for change in changes {
+            for keep_learning in [false, true] {
+                let mut k = tap_core(20, Some(400.0));
+                tap(&mut k, "---", 0.0, 3.0);
+                k.advance(30.0);
+                if keep_learning {
+                    k.set_options_keeping_learning(change, decoder);
+                } else {
+                    k.set_options(change, decoder);
+                }
+                assert!(!k.keyer().tone(), "{change:?}");
+                assert_eq!(k.keyer().taps_pending(), 0, "{change:?}");
+                k.advance(10_000.0);
+                assert!(k.take().is_empty(), "{change:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_key_and_a_hold_key_together_follow_the_queue_first_rule() {
+        // The dah paddle held through two dahs while a page turner taps
+        // two dits: dah, dit, dit, dah, one letter (the X has a code of
+        // its own: dah dit dit dah).
+        let mut k = tap_core(20, Some(400.0));
+        k.input(Input::Dah, true, 0.0);
+        tap(&mut k, "..", 10.0, 2.0);
+        k.input(Input::Dah, false, 9.0 * 60.0);
+        k.advance(10_000.0);
+        assert_eq!(text(&k.take()), "x ");
     }
 }

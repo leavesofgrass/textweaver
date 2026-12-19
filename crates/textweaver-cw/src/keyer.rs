@@ -57,6 +57,30 @@
 //! element remembered from a tap, or on a bug or a straight key. The
 //! sidetone follows real time, so the pause is heard as a longer silence.
 //!
+//! **Taps** ([`Keyer::tap`]): for a key that sends its press and release
+//! together, such as a Bluetooth page turner, where only the order of the
+//! presses is known. Each tap adds one element, a dit or a dah, to a
+//! queue, and the keyer sends the queue in the order tapped at its speed,
+//! each element followed by one element space, with the dah length and the
+//! weighting of the options. A tap never passes through the contacts: the
+//! keyer type, the dot and dash memories and the repeat pause do not act
+//! on it, and it is timed in every type, a straight key's included. At
+//! most [`MAX_TAPS`] tapped elements are waiting or sounding at once (the
+//! HH prosign, eight dits, fits exactly); a tap beyond that is dropped,
+//! never sent late, and counted ([`Keyer::taps_dropped`],
+//! [`Keyer::take_taps_dropped`]). [`Keyer::flush_taps`] empties the queue
+//! and cuts a tapped element that is sounding; [`Keyer::reset`] does too,
+//! and so does [`Keyer::set_options`] when the options change.
+//!
+//! **Taps and held contacts in one keyer** (one key may tap while another
+//! holds): a tap waits behind the element or the hand-keyed tone under
+//! way, whatever made it. At each decision point the queue is served
+//! first, one element at a time, in order; held contacts and the memories
+//! are served only when the queue is empty, by the rules of the type, as
+//! if the tapped elements had been keyed on them. A tap that arrives while
+//! the keyer is idle, or pausing before a repeat, starts at once and ends
+//! the pause, as pressing the other paddle does.
+//!
 //! **Decoder time** ([`Keyer::decoder_clock_ms`]): the time a decoder is
 //! given is the caller's time less what the keyer added that a decoder
 //! must not hear: every repeat pause so far, and each timed dah's length
@@ -73,6 +97,8 @@
 //! its time, and no edge goes back. Options are checked when they are
 //! given ([`KeyerOptions::checked`]), so no value can hang the keyer, and
 //! one call starts at most [`MAX_CATCH_UP`] elements.
+
+use std::collections::VecDeque;
 
 /// The fastest keying speed, in words per minute: a unit of 20 ms, the
 /// shortest the decoder believes.
@@ -104,6 +130,10 @@ pub const STANDARD_DAH_UNITS: f64 = 3.0;
 
 /// The longest repeat pause, in milliseconds.
 pub const MAX_REPEAT_PAUSE_MS: f64 = 300.0;
+
+/// The most tapped elements waiting or sounding at once
+/// ([`Keyer::tap`]): enough for the HH prosign, eight dits.
+pub const MAX_TAPS: usize = 8;
 
 /// A contact of a key or paddle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -367,8 +397,11 @@ struct Progress {
     /// Both timed contacts were down at some time during it (iambic B).
     squeezed: bool,
     /// The press number of the element's contact when it started: the
-    /// same number later means the contact stayed down since.
+    /// same number later means the contact stayed down since. 0 for a
+    /// tapped element, which no contact made.
     press: u64,
+    /// The element came from the tap queue.
+    tapped: bool,
 }
 
 /// A repeat pause under way (see the module docs): the keyer is pausing.
@@ -417,6 +450,11 @@ pub struct Keyer {
     /// A repeat pause has happened in this hold (until both paddles are
     /// up).
     paused_in_hold: bool,
+    /// Tapped elements waiting, in the order tapped (see the module
+    /// docs); a tapped element sounding is not in it.
+    taps: VecDeque<Element>,
+    /// Taps dropped since the count was last taken.
+    taps_dropped: u64,
 }
 
 impl Keyer {
@@ -441,6 +479,8 @@ impl Keyer {
             hold: f64::NEG_INFINITY,
             pause: None,
             paused_in_hold: false,
+            taps: VecDeque::with_capacity(MAX_TAPS),
+            taps_dropped: 0,
         }
     }
 
@@ -451,10 +491,16 @@ impl Keyer {
 
     /// New options, checked, from the next element on. A change of type
     /// lets go of everything; a memory turned off forgets what it held.
+    /// Any other change empties the tap queue and cuts a tapped element
+    /// that is sounding ([`Keyer::flush_taps`]), so no tap is sent at a
+    /// speed or weight it was not tapped for; the same options given
+    /// again change nothing.
     pub fn set_options(&mut self, options: KeyerOptions) {
         let options = options.checked();
         if options.mode != self.options.mode {
             self.reset(self.clock);
+        } else if options != self.options {
+            self.flush_taps(self.clock);
         }
         self.memory.retain(|e| options.remembers(*e));
         self.options = options;
@@ -602,6 +648,7 @@ impl Keyer {
     /// not remembered, and no pause yet in this hold.
     fn pauses_before(&self, p: &Progress, e: Element) -> bool {
         self.options.pauses()
+            && !p.tapped
             && !self.paused_in_hold
             && p.element == Some(e)
             && p.press == self.pressed[e.index()]
@@ -674,28 +721,45 @@ impl Keyer {
             return;
         }
         self.set_tone(false, at, given, ToneMade::Keyer);
-        if self.held(Element::Dit) || self.held(Element::Dah) {
-            let space = self.options.unit_ms - self.options.weight_ms();
-            self.progress = Some(Progress {
-                element: None,
-                tone_end: at,
-                decode_end: self.decoder_time(at),
-                decision: at + space,
-                ended: true,
-                squeezed: false,
-                press: 0,
-            });
+        if self.held(Element::Dit) || self.held(Element::Dah) || !self.taps.is_empty() {
+            self.bare_space(at);
         }
     }
 
-    /// Starts `e` at `at`, with its times fixed now. False, having started
-    /// nothing, when it would pass [`MAX_CATCH_UP`] in this call.
+    /// A bare space from `at`: one element space of silence, after which
+    /// the next element is chosen.
+    fn bare_space(&mut self, at: f64) {
+        let space = self.options.unit_ms - self.options.weight_ms();
+        self.progress = Some(Progress {
+            element: None,
+            tone_end: at,
+            decode_end: self.decoder_time(at),
+            decision: at + space,
+            ended: true,
+            squeezed: false,
+            press: 0,
+            tapped: false,
+        });
+    }
+
+    /// Starts `e` at `at`, from a contact, with its times fixed now.
+    /// False, having started nothing, when it would pass [`MAX_CATCH_UP`]
+    /// in this call.
     fn start(&mut self, e: Element, at: f64) -> bool {
+        self.start_element(e, at, false)
+    }
+
+    /// Starts `e` at `at`, from a contact or (`tapped`) from the tap
+    /// queue. A tapped element leaves the memories alone. False, having
+    /// started nothing, when it would pass [`MAX_CATCH_UP`] in this call.
+    fn start_element(&mut self, e: Element, at: f64, tapped: bool) -> bool {
         if self.started >= MAX_CATCH_UP {
             return false;
         }
         self.started += 1;
-        self.memory.retain(|m| *m != e);
+        if !tapped {
+            self.memory.retain(|m| *m != e);
+        }
         let unit = self.options.unit_ms;
         let d = self.options.weight_ms();
         let sounded = self.options.sounded_units(e);
@@ -707,8 +771,9 @@ impl Keyer {
             decode_end: decode_start + e.units() * unit,
             decision: sound_end + unit,
             ended: false,
-            squeezed: self.down[0] && self.down[1],
-            press: self.pressed[e.index()],
+            squeezed: !tapped && self.down[0] && self.down[1],
+            press: if tapped { 0 } else { self.pressed[e.index()] },
+            tapped,
         });
         self.set_tone(true, at, decode_start, ToneMade::Keyer);
         // A dah longer or shorter than three units: the decoder does not
@@ -800,6 +865,14 @@ impl Keyer {
                 return true;
             }
             self.progress = None;
+            // The tap queue is served first (see the module docs).
+            if let Some(e) = self.taps.pop_front() {
+                if !self.start_element(e, p.decision, true) {
+                    self.reset(now);
+                    return false;
+                }
+                continue;
+            }
             match self.pick(&p) {
                 Some(e) if self.pauses_before(&p, e) => {
                     let wait = self.options.repeat_pause_ms;
@@ -849,15 +922,79 @@ impl Keyer {
         std::mem::take(&mut self.edges)
     }
 
+    /// Tapped elements waiting or sounding: at most [`MAX_TAPS`].
+    pub fn taps_pending(&self) -> usize {
+        self.taps.len() + usize::from(self.progress.is_some_and(|p| p.tapped))
+    }
+
+    /// One tap at `at_ms` (see the module docs): `element` is sent after
+    /// the taps before it, at once when the keyer is idle or pausing. True
+    /// when it was taken; false when it was dropped and counted, because
+    /// [`MAX_TAPS`] tapped elements are already waiting or sounding (or,
+    /// as for a contact, the keyer let go at [`MAX_CATCH_UP`] in this
+    /// call). A tap never passes through the contacts, the memories or
+    /// the repeat pause.
+    pub fn tap(&mut self, element: Element, at_ms: f64) -> bool {
+        self.started = 0;
+        if !self.run_to(at_ms) || self.taps_pending() >= MAX_TAPS {
+            self.taps_dropped = self.taps_dropped.saturating_add(1);
+            return false;
+        }
+        let at = self.clock;
+        if self.progress.is_some() || self.manual_down() {
+            self.taps.push_back(element);
+        } else {
+            // Idle or pausing: a tap ends the pause and starts now.
+            self.end_pause(at);
+            let started = self.start_element(element, at, true);
+            debug_assert!(started, "a tap from idle was refused");
+        }
+        true
+    }
+
+    /// Empties the tap queue at `at_ms` and cuts a tapped element that
+    /// is sounding: its tone goes off at once and nothing tapped sounds
+    /// after. An element from a held contact is left to finish, and a
+    /// held contact goes on after one element space. The dropped count
+    /// stays.
+    pub fn flush_taps(&mut self, at_ms: f64) {
+        self.started = 0;
+        self.run_to(at_ms);
+        let at = self.clock;
+        self.taps.clear();
+        if !self.progress.is_some_and(|p| p.tapped && !p.ended) {
+            return;
+        }
+        self.progress = None;
+        let decode = self.decoder_time(at);
+        self.set_tone(false, at, decode, ToneMade::Keyer);
+        if self.held(Element::Dit) || self.held(Element::Dah) || self.manual_down() {
+            self.bare_space(at);
+        }
+    }
+
+    /// How many taps were dropped since the count was last taken.
+    pub fn taps_dropped(&self) -> u64 {
+        self.taps_dropped
+    }
+
+    /// How many taps were dropped since the count was last taken, and
+    /// starts the count again from 0.
+    pub fn take_taps_dropped(&mut self) -> u64 {
+        std::mem::take(&mut self.taps_dropped)
+    }
+
     /// Lets go of every contact and stops at once: no element is
-    /// finished, nothing is remembered, no contact owns the lever. The
-    /// clock and the press count stay.
+    /// finished, nothing is remembered, no contact owns the lever, and
+    /// the tap queue is empty. The clock, the press count and the count
+    /// of dropped taps stay.
     pub fn reset(&mut self, at_ms: f64) {
         let at = self.time(at_ms);
         self.end_pause(at);
         self.paused_in_hold = false;
         self.down = [false; 3];
         self.memory.clear();
+        self.taps.clear();
         self.owner = None;
         self.progress = None;
         let decode = self.decoder_time(at);
@@ -2233,5 +2370,252 @@ mod tests {
             (edges[1].at_ms, edges[1].decode_ms),
             (100.0 + 3.0 * U, 100.0 + 3.0 * U)
         );
+    }
+
+    // Taps.
+
+    /// Taps `elements` (dots and dashes) on `k`, the first at `at` units
+    /// and each next one millisecond later; gives what each tap returned.
+    fn tap_all(k: &mut Keyer, elements: &str, at: f64) -> Vec<bool> {
+        elements
+            .chars()
+            .enumerate()
+            .map(|(i, c)| {
+                let e = if c == '-' { Element::Dah } else { Element::Dit };
+                k.tap(e, at * U + i as f64)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ten_taps_inside_one_dit_send_eight_and_count_two_dropped() {
+        let mut k = keyer(IambicB);
+        let taken = tap_all(&mut k, "..........", 0.0);
+        assert_eq!(
+            taken,
+            [true, true, true, true, true, true, true, true, false, false]
+        );
+        assert_eq!(k.taps_pending(), MAX_TAPS);
+        assert_eq!(k.taps_dropped(), 2);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, "........");
+        assert_eq!(starts, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
+        // Nothing sounds after the queue is empty.
+        assert!(!k.tone());
+        assert_eq!(k.taps_pending(), 0);
+        assert_eq!(k.next_deadline(), None);
+        k.advance(5000.0 * U);
+        assert!(k.take_edges().is_empty());
+        // The count is read, then taken and cleared.
+        assert_eq!(k.take_taps_dropped(), 2);
+        assert_eq!(k.taps_dropped(), 0);
+    }
+
+    #[test]
+    fn the_hh_prosign_fits_the_tap_queue() {
+        let mut k = keyer(IambicB);
+        assert!(tap_all(&mut k, "........", 0.0).iter().all(|t| *t));
+        assert_eq!(k.taps_dropped(), 0);
+        assert_eq!(run_with(&mut k, &[]).0, "........");
+        // The queue frees as elements end: a ninth tap after the first
+        // dit's space is taken.
+        let mut k = keyer(IambicB);
+        tap_all(&mut k, "........", 0.0);
+        assert!(k.tap(Element::Dah, 2.0 * U));
+        assert_eq!(run_with(&mut k, &[]).0, "........-");
+    }
+
+    #[test]
+    fn taps_are_sent_in_the_order_tapped() {
+        let (code, starts) = run_with(&mut keyer(IambicB), &[]);
+        assert!(code.is_empty() && starts.is_empty());
+        let mut k = keyer(IambicB);
+        tap_all(&mut k, "-.-.", 0.0);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, "-.-.");
+        assert_eq!(starts, [0.0, 4.0, 6.0, 10.0]);
+        // Two dits then a dah, where iambic memory would alternate.
+        let mut k = keyer(IambicB);
+        tap_all(&mut k, "..-", 0.0);
+        assert_eq!(run_with(&mut k, &[]).0, "..-");
+    }
+
+    #[test]
+    fn taps_keep_the_dah_length_and_the_weighting() {
+        let mut k = Keyer::new(KeyerOptions {
+            dah_units: 4.0,
+            weight: 60,
+            ..opts(IambicB)
+        });
+        tap_all(&mut k, "-.", 0.0);
+        let tones = tones_of(&mut k, &[]);
+        // Weighting adds 0.2 units to each tone; the dah sounds 4 units;
+        // each element is followed by one unit less the weighting.
+        let want = [(0.0, 4.2), (5.0, 6.2)];
+        assert_eq!(tones.len(), want.len());
+        for (got, want) in tones.iter().zip(want) {
+            assert!(
+                (got.0 - want.0).abs() < 1e-9 && (got.1 - want.1).abs() < 1e-9,
+                "{tones:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn taps_pass_by_the_type_the_memories_and_the_repeat_pause() {
+        for mode in [
+            IambicA,
+            IambicB,
+            Ultimatic,
+            SingleLever,
+            Bug,
+            KeyerMode::Straight,
+        ] {
+            let mut k = Keyer::new(KeyerOptions {
+                dit_memory: false,
+                dah_memory: false,
+                ..pausing(mode, 300.0)
+            });
+            tap_all(&mut k, "...-", 0.0);
+            let (code, starts) = run_with(&mut k, &[]);
+            assert_eq!(code, "...-", "{mode:?}");
+            assert_eq!(starts, [0.0, 2.0, 4.0, 6.0], "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_tap_waits_behind_a_held_element_and_comes_before_the_hold_goes_on() {
+        // The dah contact held from 0 to 9 units, two dits tapped during
+        // the first dah: the dah, the two tapped dits, then the held dah.
+        let mut k = keyer(IambicB);
+        k.input(Dah, true, 0.0);
+        tap_all(&mut k, "..", 0.1);
+        k.input(Dah, false, 9.0 * U);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, "-..-");
+        assert_eq!(starts, [0.0, 4.0, 6.0, 8.0]);
+    }
+
+    #[test]
+    fn a_tap_does_not_touch_a_remembered_element() {
+        // A dit tapped and a dit contact tapped during a dah: the tapped
+        // dit is sent, and the dit memory still sends its own.
+        let mut k = keyer(IambicB);
+        k.input(Dah, true, 0.0);
+        k.input(Dah, false, 0.1 * U);
+        k.input(Dit, true, 0.5 * U);
+        k.input(Dit, false, 0.6 * U);
+        tap_all(&mut k, ".", 0.7);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, "-..");
+        assert_eq!(starts, [0.0, 4.0, 6.0]);
+    }
+
+    #[test]
+    fn a_tap_waits_behind_a_hand_keyed_tone() {
+        let mut k = keyer(IambicB);
+        k.input(Straight, true, 0.0);
+        tap_all(&mut k, ".", 0.5);
+        k.input(Straight, false, 3.0 * U);
+        assert_eq!(tones_of(&mut k, &[]), [(0.0, 3.0), (4.0, 5.0)]);
+    }
+
+    #[test]
+    fn a_tap_ends_a_repeat_pause_and_starts_at_once() {
+        // A held dit pauses 5 units after its first dit; a dah tapped
+        // in the pause starts then, and the held dit follows it.
+        let mut k = Keyer::new(pausing(IambicB, 300.0));
+        k.input(Dit, true, 0.0);
+        k.advance(3.0 * U);
+        assert!(k.tap(Element::Dah, 3.0 * U));
+        k.input(Dit, false, 7.5 * U);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, ".-.");
+        assert_eq!(starts, [0.0, 3.0, 7.0]);
+    }
+
+    #[test]
+    fn a_flush_or_a_reset_mid_element_leaves_no_tone_on() {
+        for reset in [false, true] {
+            let mut k = keyer(IambicB);
+            tap_all(&mut k, "-..", 0.0);
+            k.advance(1.5 * U);
+            assert!(k.tone());
+            if reset {
+                k.reset(1.5 * U);
+            } else {
+                k.flush_taps(1.5 * U);
+            }
+            assert!(!k.tone(), "reset {reset}");
+            assert_eq!(k.taps_pending(), 0, "reset {reset}");
+            let edges = k.take_edges();
+            assert_eq!(edges.len(), 2, "reset {reset}");
+            assert!(!edges[1].on && edges[1].at_ms == 1.5 * U, "reset {reset}");
+            k.advance(1000.0 * U);
+            assert!(k.take_edges().is_empty(), "reset {reset}");
+            assert_eq!(k.next_deadline(), None, "reset {reset}");
+        }
+    }
+
+    #[test]
+    fn a_flush_leaves_a_held_contact_alone() {
+        // The dit contact held, a dah tapped and flushed before it was
+        // sent: the held dits go on as if nothing was tapped.
+        let mut k = keyer(IambicB);
+        k.input(Dit, true, 0.0);
+        tap_all(&mut k, "-", 0.5);
+        k.flush_taps(0.7 * U);
+        k.input(Dit, false, 2.5 * U);
+        let (code, starts) = run_with(&mut k, &[]);
+        assert_eq!(code, "..");
+        assert_eq!(starts, [0.0, 2.0]);
+        // A tapped element cut while the dit is held: one element space,
+        // then the held dits.
+        let mut k = keyer(IambicB);
+        tap_all(&mut k, "-", 0.0);
+        k.input(Dit, true, 1.0 * U);
+        k.flush_taps(2.0 * U);
+        k.input(Dit, false, 3.5 * U);
+        assert_eq!(tones_of(&mut k, &[]), [(0.0, 2.0), (3.0, 4.0)]);
+    }
+
+    #[test]
+    fn a_change_of_options_or_type_empties_the_tap_queue() {
+        let changes = [
+            KeyerOptions {
+                weight: 60,
+                ..opts(IambicB)
+            },
+            KeyerOptions {
+                unit_ms: 2.0 * U,
+                ..opts(IambicB)
+            },
+            opts(IambicA),
+        ];
+        for change in changes {
+            let mut k = keyer(IambicB);
+            tap_all(&mut k, "---", 0.0);
+            k.advance(1.0 * U);
+            k.set_options(change);
+            assert!(!k.tone(), "{change:?}");
+            assert_eq!(k.taps_pending(), 0, "{change:?}");
+            assert_eq!(tones_of(&mut k, &[]), [(0.0, 1.0)], "{change:?}");
+        }
+        // The same options again change nothing.
+        let mut k = keyer(IambicB);
+        tap_all(&mut k, "---", 0.0);
+        k.advance(1.0 * U);
+        k.set_options(opts(IambicB));
+        assert_eq!(k.taps_pending(), 3);
+        assert_eq!(run_with(&mut k, &[]).0, "---");
+    }
+
+    #[test]
+    fn hold_keying_with_no_taps_counts_nothing() {
+        let mut k = keyer(IambicB);
+        let (code, _) = run_with(&mut k, &[(Dit, true, 0.0), (Dit, false, 5.5)]);
+        assert_eq!(code, "...");
+        assert_eq!(k.taps_pending(), 0);
+        assert_eq!(k.taps_dropped(), 0);
     }
 }
