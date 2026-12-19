@@ -138,6 +138,8 @@ pub use settings::{
     CW_REPEAT_PAUSE_MS, CW_SAME, CW_SIDETONE_EDGE_MS, CwKeyProfile, CwMemory, CwOrSame, CwPatience,
     cw_stepped, migrate_keyer_memory, migrate_keying_follows,
 };
+// Tap keying (beta 8), kept on a line of its own.
+pub use settings::{CW_TAP_LETTER_PAUSE_MS, CwKeyAction};
 pub use settings_io::{
     Applied, Change, ChangeArea, ExportFormat, ExportOptions, ImportMode, ImportPlan,
     SettingsIoError,

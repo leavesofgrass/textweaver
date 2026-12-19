@@ -130,6 +130,10 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.keys_dit", Machine),
     ("speech.cw.keys_dah", Machine),
     ("speech.cw.keys_straight", Machine),
+    // Tap keying (beta 8): how this computer's keys report presses.
+    ("speech.cw.keys_dit_action", Machine),
+    ("speech.cw.keys_dah_action", Machine),
+    ("speech.cw.tap_letter_pause_ms", Machine),
     ("speech.cw.mouse_keying", Machine),
     // The key adapter's notes: the adapter plugged into this computer.
     ("speech.cw.dit_note", Machine),

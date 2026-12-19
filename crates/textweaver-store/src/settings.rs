@@ -474,6 +474,15 @@ pub struct CwSettings {
     pub keys_dah: String,
     /// Keying: the straight key when `keys_preset` is `custom`.
     pub keys_straight: String,
+    /// Keying: what a press of the dit key does (beta 8, tap keying):
+    /// held as a contact, or one dit per press for a key that sends press
+    /// and release together. The key's own, never in a key's profile.
+    pub keys_dit_action: CwKeyAction,
+    /// Keying: what a press of the dah key does.
+    pub keys_dah_action: CwKeyAction,
+    /// Keying: the pause after the last tapped element that ends a letter,
+    /// in milliseconds, 150 to 1500 in steps of 50.
+    pub tap_letter_pause_ms: u16,
     /// Keying: the mouse buttons act as a Morse key while keying is on.
     pub mouse_keying: bool,
     /// Keying: the MIDI note of the dit contact, 0 to 127.
@@ -954,6 +963,9 @@ impl Default for CwSettings {
             keys_dit: "BracketLeft".into(),
             keys_dah: "BracketRight".into(),
             keys_straight: "none".into(),
+            keys_dit_action: CwKeyAction::Hold,
+            keys_dah_action: CwKeyAction::Hold,
+            tap_letter_pause_ms: CW_TAP_LETTER_PAUSE_MS.3,
             mouse_keying: false,
             // The N6ARA TinyMIDI's and the CTR2 MIDI's documented notes.
             dit_note: 20,
@@ -1039,6 +1051,24 @@ pub enum CwKeys {
     /// No keyboard key is a Morse key.
     Off,
 }
+
+/// `[speech.cw] keys_dit_action` and `keys_dah_action`: what a press of
+/// a keyboard Morse key does (beta 8, tap keying).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CwKeyAction {
+    /// The key is a contact, closed while held. The default.
+    #[default]
+    Hold,
+    /// Each press sends one element, whatever its length: for keys that
+    /// send press and release together, as many page turners do.
+    Tap,
+}
+
+/// The tap letter pause, in milliseconds (`[speech.cw]
+/// tap_letter_pause_ms`): the shortest, the longest, the step and the
+/// default.
+pub const CW_TAP_LETTER_PAUSE_MS: (u16, u16, u16, u16) = (150, 1500, 50, 400);
 
 /// `[speech.cw] typing_in`: where Morse code from a key is typed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -3534,6 +3564,25 @@ impl Settings {
             );
             cw.repeat_pause_ms = pause;
         }
+        let (lo, hi, step, _) = CW_TAP_LETTER_PAUSE_MS;
+        let tap = (cw
+            .tap_letter_pause_ms
+            .clamp(lo, hi)
+            .saturating_add(step / 2)
+            / step
+            * step)
+            .clamp(lo, hi);
+        if tap != cw.tap_letter_pause_ms {
+            fix(
+                "speech.cw.tap_letter_pause_ms".into(),
+                format!(
+                    "{} is not {lo} to {hi} milliseconds in steps of {step}",
+                    cw.tap_letter_pause_ms
+                ),
+                tap.to_string(),
+            );
+            cw.tap_letter_pause_ms = tap;
+        }
         for (key, value, (lo, hi, default), step, unit) in [
             ("keyer_dah", &mut cw.keyer_dah, CW_DAH_RANGE, 0.1, "dits"),
             (
@@ -5621,6 +5670,43 @@ shape = \"brackets\"
         assert_eq!(s.speech.cw.decoder_patience, CwPatience::Loose);
         assert_eq!(cw_stepped(f64::NAN, CW_DAH_RANGE, 0.1), 3.0);
         assert_eq!(cw_stepped(2.0, CW_DAH_RANGE, 0.1), 2.5);
+    }
+
+    /// Tap keying (beta 8): both keys hold by default, the pause is 400
+    /// milliseconds, values off their steps or out of range are fixed and
+    /// said, and the actions are read and written by name.
+    #[test]
+    fn tap_keying_values_are_read_and_corrected() {
+        let cw = CwSettings::default();
+        assert_eq!(
+            (cw.keys_dit_action, cw.keys_dah_action),
+            (CwKeyAction::Hold, CwKeyAction::Hold)
+        );
+        assert_eq!(cw.tap_letter_pause_ms, 400);
+        let (s, w) = Settings::from_table(
+            "[speech.cw]\nkeys_dit_action = \"tap\"\ntap_letter_pause_ms = 1490\n"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(s.speech.cw.keys_dit_action, CwKeyAction::Tap);
+        assert_eq!(s.speech.cw.keys_dah_action, CwKeyAction::Hold);
+        assert_eq!(s.speech.cw.tap_letter_pause_ms, 1500);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("speech.cw.tap_letter_pause_ms 1490"),
+            "{w:?}"
+        );
+        for (written, want) in [(10, 150), (5000, 1500), (420, 400), (425, 450), (650, 650)] {
+            let (s, _) = Settings::from_table(
+                format!("[speech.cw]\ntap_letter_pause_ms = {written}\n")
+                    .parse()
+                    .unwrap(),
+            );
+            assert_eq!(s.speech.cw.tap_letter_pause_ms, want, "{written}");
+        }
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("keys_dit_action = \"tap\""), "{text}");
+        assert!(text.contains("keys_dah_action = \"hold\""), "{text}");
     }
 
     /// `[speech.cw.profiles]` round-trips, and a profile missing fields
