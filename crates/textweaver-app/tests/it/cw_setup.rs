@@ -19,7 +19,7 @@ use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::lexicon::i18n::{Arg, Catalog};
 use textweaver_app::store::{CwKeys, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::{App, AppConfig, Command, ListKey};
 
 type Said = Shared<LogAnnouncer>;
@@ -62,7 +62,9 @@ struct Rig {
     inputs: Arc<MidiInputs>,
 }
 
-fn app_with(settings: Settings) -> (App, Said) {
+/// An app over a one-line document, with Morse code features on.
+fn app_with(mut settings: Settings) -> (App, Said) {
+    morse_features_on(&mut settings);
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {

@@ -62,6 +62,15 @@ cw-learning-off = أدوات تعلم مورس متوقفة.
 cw-learning-hidden = أدوات تعلم مورس متوقفة. شغّلها من أدوات، شفرة مورس.
 # $described is a menu-key-described or menu-key-described-no-menu sentence.
 cw-learning-described = { $described } متوقفة: أدوات تعلم مورس.
+
+## Beta 8: the one switch for every Morse code feature, and what a Morse
+## command says while the features are off.
+
+cw-features-hidden = ميزات شفرة مورس متوقفة. شغّل ميزات شفرة مورس من الإعدادات، الصوت والكلام.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-features-described = { $described } متوقفة: ميزات شفرة مورس.
+cw-features-turned-on = ميزات شفرة مورس تعمل. إعداداتك تُظهر استخدام شفرة مورس. أوقفها من الإعدادات، الصوت والكلام.
+cw-features-engine-moved = انتقل الكلام من CW إلى المحرك الافتراضي.
 edit-line-continues = يستمر السطر
 announce-level-changed = إعلانات الواجهة: { $level }.
 announce-level-off = متوقفة

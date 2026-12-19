@@ -401,6 +401,9 @@ pub struct App {
     /// The Morse learning tools are on only by the record rule
     /// (crate::cw_learning): that "on" is never saved or synced.
     pub(crate) learning_from_record: bool,
+    /// What turning Morse code features off did to the speech engine, said
+    /// with the change (crate::cw_features).
+    pub(crate) features_note: Option<String>,
     /// "Settings changed outside textweaver were kept." was said this
     /// session.
     pub(crate) settings_outside_said: bool,
@@ -713,6 +716,11 @@ impl App {
         // record rule turns on below is never written: it is decided again
         // at every start (crate::cw_learning).
         let settings_loaded = config.settings.clone();
+        // Morse code features, turned on once for a reader whose settings
+        // or records show Morse use; that "on" is saved and said
+        // (crate::cw_features).
+        let features_from_rule =
+            crate::cw_features::features_on_load(&mut config.settings, config.paths.as_ref());
         let learning_from_record =
             crate::cw_learning::learning_on_load(&mut config.settings, config.paths.as_ref());
         let speech_caps = config.speech.capabilities();
@@ -737,6 +745,7 @@ impl App {
             keymap,
             settings_loaded,
             learning_from_record,
+            features_note: None,
             settings_outside_said: false,
             settings: config.settings,
             settings_dirty: false,
@@ -900,6 +909,10 @@ impl App {
         // loses the consents given for the old one.
         #[cfg(feature = "catalogs")]
         app.catalog_check_origins();
+        if features_from_rule {
+            app.settings_dirty = true;
+            app.say_features_turned_on();
+        }
         app
     }
 
@@ -2609,7 +2622,11 @@ impl App {
         // A Morse learning tool while the tools are off (a bound key,
         // JSON-RPC, a recent row, an exact id in the palette) says so and
         // does nothing else, before an open prompt is left (beta 7 learning
-        // spec, R5).
+        // spec, R5). Any Morse command while Morse code features are off
+        // does the same, first (beta 8, part I6).
+        if self.morse_hidden(a) {
+            return self.morse_refused();
+        }
         if self.learning_hidden(a) {
             return self.learning_refused();
         }

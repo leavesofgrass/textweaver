@@ -148,7 +148,7 @@ impl App {
     /// the progress list.
     /// Keying is left as it was, except that a sending round gives back
     /// keying it turned on, as it always does.
-    fn cw_learning_put_away(&mut self) {
+    pub(crate) fn cw_learning_put_away(&mut self) {
         if self.cw_practice_running() {
             // The round's prompt goes with it. A command run over the
             // prompt has already left it (run_action), so its purpose is

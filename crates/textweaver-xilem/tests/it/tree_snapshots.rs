@@ -415,7 +415,9 @@ fn the_comfort_check_list_matches_its_tree_snapshot() {
 #[test]
 fn settings_sections_match_their_tree_snapshots() {
     let dir = tempfile::tempdir().unwrap();
-    let app = app(dir.path());
+    let mut app = app(dir.path());
+    // Morse code features on (beta 8), so the Morse code section is there.
+    let _ = app.update_settings(textweaver_app::testing::morse_features_on);
     let p = Palette::galaxy();
     let form = SettingsForm::for_window(&app);
     // Morse code (beta 7, wave 4): its sidetone level is a number row at

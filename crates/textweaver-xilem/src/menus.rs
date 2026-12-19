@@ -1059,13 +1059,15 @@ mod tests {
         out
     }
 
-    /// [`app`] with the Morse learning tools on or off.
+    /// [`app`] with Morse code features on and the Morse learning tools on
+    /// or off.
     fn app_with_learning(on: bool) -> App {
         let mut config = AppConfig::for_tests();
         config.keymap = textweaver_app::keymap::Keymap::defaults(
             Platform::current(),
             textweaver_app::keymap::Frontend::Gui,
         );
+        textweaver_app::testing::morse_features_on(&mut config.settings);
         if on {
             textweaver_app::testing::learning_tools_on(&mut config.settings);
         }
@@ -1100,6 +1102,34 @@ mod tests {
         for a in textweaver_app::menu::LEARNING {
             assert!(!ours.contains(a), "{a:?} is hidden from the native menus");
         }
+    }
+
+    /// The twin with Morse code features off, as a new install has them
+    /// (beta 8): no Morse command is in the native menus, and Tools has no
+    /// Morse code menu.
+    #[test]
+    fn the_seven_menus_come_from_the_model_with_morse_code_features_off() {
+        let mut config = AppConfig::for_tests();
+        config.keymap = textweaver_app::keymap::Keymap::defaults(
+            Platform::current(),
+            textweaver_app::keymap::Frontend::Gui,
+        );
+        let app = App::new(config);
+        let ours = seven_menus_from_the_model(&app);
+        for a in textweaver_app::cw_features::MORSE {
+            assert!(!ours.contains(a), "{a:?} is hidden from the native menus");
+        }
+        let tools = tree(&app)
+            .into_iter()
+            .find(|m| m.id == MenuId::Tools)
+            .unwrap();
+        let morse = app.menu_view(MenuId::Morse).title;
+        assert!(
+            !items(&tools.entries).iter().any(
+                |e| matches!(e, Entry::Submenu { label, .. } if label.replace('&', "") == morse)
+            ),
+            "no Morse code menu"
+        );
     }
 
     /// The seven menus come from the model: every command its menus offer

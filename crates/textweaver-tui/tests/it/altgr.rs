@@ -87,7 +87,9 @@ fn altgr_types_and_does_not_key_while_keying() {
     use textweaver_app::cw_source::Input;
     use textweaver_tui::cw_terminal::TermCan;
 
-    let mut app = App::new(AppConfig::for_tests());
+    let mut config = AppConfig::for_tests();
+    textweaver_app::testing::morse_features_on(&mut config.settings);
+    let mut app = App::new(config);
     app.open_document(
         Document::from_plain_text("text\n"),
         DocKey::untitled(1),

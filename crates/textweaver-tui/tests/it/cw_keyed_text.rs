@@ -17,7 +17,7 @@ use ratatui::crossterm::event::{
 use textweaver_app::a11y::{LogAnnouncer, Shared};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CwKeyer, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::text::Document;
 use textweaver_app::theme::ColorSupport;
 use textweaver_app::{App, AppConfig, Mode, PromptPurpose};
@@ -33,9 +33,11 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
-/// A straight key on the middle mouse button, the sidetone off.
+/// A straight key on the middle mouse button, the sidetone off, Morse code
+/// features on.
 fn settings() -> Settings {
     let mut s = Settings::default();
+    morse_features_on(&mut s);
     s.speech.cw.keyer = CwKeyer::Straight;
     s.speech.cw.mouse_keying = true;
     s.speech.cw.sidetone = false;

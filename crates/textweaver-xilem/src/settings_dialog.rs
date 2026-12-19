@@ -338,6 +338,18 @@ impl SettingsForm {
             .map(|s| s.path.clone())
             .collect();
         let sections = self.sections.clone();
+        // Morse code features turned on or off show or hide every Morse
+        // setting (beta 8): the schema is taken again, and so is the
+        // filter's list.
+        if cx.morse != self.cx.morse {
+            self.schema = app.settings_schema();
+            if !self.filter.trim().is_empty() {
+                let filter = self.filter.clone();
+                let c = app.catalog();
+                self.cx = cx.clone();
+                self.set_filter(&filter, &c);
+            }
+        }
         self.cx = cx;
         self.fill_sections();
         let at = id

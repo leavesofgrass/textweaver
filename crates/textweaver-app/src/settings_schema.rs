@@ -623,6 +623,16 @@ pub const INFO: &[Info] = &[
         "Show each character on the status line as it is sent, for a Braille display. Nothing extra is said.",
     ),
     toggle(
+        "speech.cw.features",
+        "Morse code features",
+        "Shows Morse code reading, keying and practice.",
+    ),
+    internal(
+        "speech.cw.features_explicit",
+        "Morse code features set",
+        "Set when you turn Morse code features on or off, or when textweaver turns them on once because your settings show Morse use.",
+    ),
+    toggle(
         "speech.cw.learning",
         "Morse learning tools",
         "Shows the Morse code learning tools in menus and the palette. They are the practice drills, practice progress and the Morse code tree. Keying with a Morse key does not need this.",
@@ -3337,7 +3347,14 @@ impl App {
         themes.sort_by_key(|(meets, _)| !meets);
         let themes: Vec<Choice> = themes.into_iter().map(|(_, c)| c).collect();
         let window = self.uses_window_modes();
+        let morse = self.morse_features_shown();
         for s in &mut schema.settings {
+            // While Morse code features are off, every Morse setting but
+            // the switch is kept as textweaver's own: in no section, search
+            // or help, though still read and set by its path (beta 8).
+            if !morse && sections::morse_row(&s.path) {
+                s.internal = true;
+            }
             if window && s.path == "accessibility.mode" {
                 *s = window_access_mode(s);
             }
@@ -3357,6 +3374,12 @@ impl App {
                         .as_str()
                         .is_none_or(textweaver_speech::backends::exists_on_this_os)
                 });
+                // No CW among the engines while Morse code features are
+                // off (beta 8, part I2).
+                if !morse {
+                    choices
+                        .retain(|c| c.value.as_str() != Some(textweaver_engines::cw::BACKEND_ID));
+                }
             }
             if s.path == MIDI_INPUT
                 && let SettingKind::Choice { choices, .. } = &mut s.kind
@@ -3369,11 +3392,13 @@ impl App {
                 choices.extend(self.output_device_choices());
             }
         }
-        // The row "Keying now", shown and never set, first of the keys.
-        if let Some(at) = schema
-            .settings
-            .iter()
-            .position(|s| s.path == "speech.cw.keys_preset")
+        // The row "Keying now", shown and never set, first of the keys;
+        // not there while Morse code features are off.
+        if morse
+            && let Some(at) = schema
+                .settings
+                .iter()
+                .position(|s| s.path == "speech.cw.keys_preset")
         {
             schema.settings.insert(at, self.keying_now_setting());
         }
@@ -3678,6 +3703,11 @@ impl App {
                 FolderProblem::Name => "catalog-folder-bad-name",
             }));
         }
+        // CW as the speech engine while Morse code features are off says
+        // they are off, and changes nothing (beta 8, part I6).
+        if let Some(why) = self.morse_setting_refused(path, &value) {
+            return Err(why);
+        }
         let mut tree = json(&self.settings);
         set(&mut tree, path, value);
         let mut new: Settings = serde_json::from_value(Value::Object(tree)).map_err(|e| {
@@ -3694,6 +3724,10 @@ impl App {
         if path == crate::cw_learning::LEARNING_PATH {
             self.mark_learning_set();
         }
+        // So is the switch for every Morse code feature (beta 8).
+        if path == crate::cw_features::FEATURES_PATH {
+            self.mark_features_set();
+        }
         self.settings_changed(&old, path);
         self.cw_keying_setting_set(path);
         let now = self.setting_value(path).unwrap_or(Value::Null);
@@ -3707,6 +3741,12 @@ impl App {
         if !clamped.is_empty() {
             said.push(' ');
             said.push_str(&c.tr("settings-clamped"));
+        }
+        // Morse code features turned off moved speech off CW: said with
+        // the change, since speech is never silent without a word.
+        if let Some(note) = self.features_note.take() {
+            said.push(' ');
+            said.push_str(&note);
         }
         // A new engine takes over at once, through Restart speech, rather
         // than after a restart the reader might not know to do.
@@ -3855,6 +3895,9 @@ impl App {
         // The Morse learning tools' switch: off stops a round or closes
         // the tree, from any source (R6).
         self.cw_learning_changed(old, path);
+        // Morse code features' switch: off stops keying, closes Morse
+        // lists and moves speech off CW, from any source (beta 8, I4).
+        self.cw_features_changed(old);
         if self.settings.keyboard.character_keys != old.keyboard.character_keys {
             self.keymap
                 .set_character_keys(self.settings.keyboard.character_keys);
@@ -3962,6 +4005,7 @@ impl App {
             SettingsContext::with_engine(&chosen.to_ascii_lowercase())
         };
         cx.with_learning(self.settings.speech.cw.learning)
+            .with_morse(self.morse_features_shown())
     }
 
     /// Works out the rows of the settings screen. The whole screen lists
@@ -4165,6 +4209,21 @@ impl App {
     /// The list again after a change, when the screen is open.
     fn refresh_settings_screen(&mut self) -> Vec<Effect> {
         if self.settings_screen.is_some() && self.list == Some(ListKind::Settings) {
+            // Morse code features turned on or off show or hide every
+            // Morse setting: the screen's copy of the schema is taken
+            // again when it no longer agrees with the switch.
+            let morse = self.morse_features_shown();
+            let stale = self.settings_screen.as_ref().is_some_and(|s| {
+                s.schema
+                    .get("speech.cw.wpm")
+                    .is_some_and(|w| w.internal == morse)
+            });
+            if stale {
+                let schema = self.settings_schema();
+                if let Some(screen) = self.settings_screen.as_mut() {
+                    screen.schema = schema;
+                }
+            }
             // A change can change what applies (a new speech engine), so
             // an open section is worked out again, and a new count said.
             let before = self.settings_screen.as_ref().map_or(0, |s| s.shown.len());
@@ -4704,7 +4763,9 @@ mod tests {
     /// changes nothing, and it reads "off" while keying is off.
     #[test]
     fn keying_now_is_said_again_and_never_saved() {
-        let mut app = App::new(crate::AppConfig::for_tests());
+        let mut config = crate::AppConfig::for_tests();
+        crate::testing::morse_features_on(&mut config.settings);
+        let mut app = App::new(config);
         let before = app.settings.clone();
         assert_eq!(
             app.setting_value(KEYING_NOW),
@@ -4911,13 +4972,17 @@ mod tests {
                 "speech.cw.prosigns",
                 "speech.cw.status_line",
                 "speech.output_device",
+                sections::MORSE_SWITCH,
             ]
         );
         assert!(!paths(&cw, "morse").contains(&"speech.cw.wpm"));
         let eci = SettingsContext::on("eci", sections::Os::Windows);
         let voice = paths(&eci, "voice");
         assert!(voice.contains(&"speech.voice") && voice.contains(&"speech.eci.library"));
-        assert!(!voice.iter().any(|p| p.starts_with("speech.cw.")));
+        // The one switch for every Morse feature (beta 8) is in Voice and
+        // speech with every engine; no other Morse setting is.
+        assert_eq!(voice.last(), Some(&sections::MORSE_SWITCH));
+        assert!(!voice.iter().any(|p| sections::morse_row(p)));
         assert!(!voice.contains(&"speech.sapi.onecore"));
         assert!(paths(&eci, "morse").contains(&"speech.cw.wpm"));
         let sapi_linux = SettingsContext::on("sapi", sections::Os::Other);

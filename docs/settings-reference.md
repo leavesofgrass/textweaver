@@ -62,6 +62,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 - `speech.voices_by_language`: default none. Voices by language. The voice for each interface language, by language tag, such as es = the voice's id. A language not listed uses the engine's first voice for it. A table of names and values, edited in the file. Applies when CW (Morse code) is not the speech engine. Stays on this computer.
 - `speech.voice_params`: default none. Rate and pitch per voice. The rate and pitch each voice was last used at. Choosing a voice again brings them back. A table of names and values, edited in the file. Applies when CW (Morse code) is not the speech engine. Stays on this computer.
 - `speech.output_device`: default not set. Output device. The sound device speech plays on. The system's default follows the system. A chosen device that is not connected uses the default until it comes back. The keying sidetone follows it too. Any value may be written. Stays on this computer.
+- `speech.cw.features`: default off (`false`). Morse code features. Shows Morse code reading, keying and practice. On or off: `true` or `false`. Syncs between computers.
 
 ## Pauses and verbosity
 
@@ -421,6 +422,7 @@ Only the speech engine's own settings are listed here: the voice, rate and pitch
 
              textweaver writes these itself, such as a question already asked.              They are in the file, but not on the settings screen.
 
+- `speech.cw.features_explicit`: default off (`false`). Morse code features set. Set when you turn Morse code features on or off, or when textweaver turns them on once because your settings show Morse use. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.learning_explicit`: default off (`false`). Morse learning tools set. Set when you turn the Morse learning tools on or off. A practice record then no longer turns them on. On or off: `true` or `false`. Syncs between computers.
 - `speech.cw.midi_input_name`: default empty (`""`). CW MIDI input name. The name of the chosen MIDI input, kept to find it again when its identity changes. Text; empty means not set. Stays on this computer.
 - `display.theme_explicit`: default off (`false`). Theme picked. Set when you pick a theme; it stops following the system. On or off: `true` or `false`. Syncs between computers.

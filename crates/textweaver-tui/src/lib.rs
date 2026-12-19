@@ -337,8 +337,10 @@ pub fn launch(opts: &Options, file: Option<&Path>) -> anyhow::Result<()> {
     // asked only when keying by keys is on in the saved settings, and
     // otherwise the protocol is presumed and proved from the events.
     // Whether key releases are real is found out from the events, never
-    // taken from the system.
-    let keys_on = tui.app().settings().speech.cw.keys_preset != textweaver_app::store::CwKeys::Off;
+    // taken from the system. With Morse code features off, keying by keys
+    // is never on, so nothing is asked.
+    let keys_on = tui.app().morse_features_shown()
+        && tui.app().settings().speech.cw.keys_preset != textweaver_app::store::CwKeys::Off;
     match cw_terminal::TermCan::at_launch(cfg!(windows), keys_on, &mut cw_terminal::TermCan::ask) {
         Some(can) => tui.set_term_can(can),
         None => tui.presume_term_can(),

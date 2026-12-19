@@ -62,6 +62,15 @@ cw-learning-off = Outils du morse désactivés.
 cw-learning-hidden = Outils du morse désactivés. Activez-les dans Outils, Code Morse.
 # $described is a menu-key-described or menu-key-described-no-menu sentence.
 cw-learning-described = { $described } Désactivés : outils du morse.
+
+## Beta 8: the one switch for every Morse code feature, and what a Morse
+## command says while the features are off.
+
+cw-features-hidden = Fonctions du code Morse désactivées. Activez Fonctions du code Morse dans Paramètres, Voix et parole.
+# $described is a menu-key-described or menu-key-described-no-menu sentence.
+cw-features-described = { $described } Désactivées : fonctions du code Morse.
+cw-features-turned-on = Fonctions du code Morse activées. Vos paramètres montrent un usage du code Morse. Désactivez-les dans Paramètres, Voix et parole.
+cw-features-engine-moved = La parole est passée de CW au moteur par défaut.
 edit-line-continues = la ligne continue
 announce-level-changed = Annonces de l'interface : { $level }.
 announce-level-off = désactivées

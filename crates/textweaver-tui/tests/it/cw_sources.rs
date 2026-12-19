@@ -19,7 +19,7 @@ use textweaver_app::keymap::ActionId;
 use textweaver_app::lexicon::args;
 use textweaver_app::lexicon::i18n::Catalog;
 use textweaver_app::store::{CwKeys, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::text::Document;
 use textweaver_app::theme::ColorSupport;
 use textweaver_app::{App, AppConfig, Command, Mode};
@@ -49,8 +49,10 @@ const NO_RELEASES: TermCan = TermCan {
     needs_key_flags: false,
 };
 
-/// A reader over a one-line document, keying stepped, told `can`.
-fn rig(settings: Settings, can: TermCan) -> (Tui, Said) {
+/// A reader over a one-line document, keying stepped, told `can`, with
+/// Morse code features on.
+fn rig(mut settings: Settings, can: TermCan) -> (Tui, Said) {
+    morse_features_on(&mut settings);
     let (speech, _log) = recording_service().unwrap();
     let said = Shared::new(LogAnnouncer::default());
     let mut app = App::new(AppConfig {
@@ -1037,9 +1039,12 @@ fn capturing_the_mouse_says_what_it_changes() {
 #[test]
 fn nothing_keys_until_the_terminal_is_told() {
     let (speech, _log) = recording_service().unwrap();
+    let mut settings = Settings::default();
+    morse_features_on(&mut settings);
     let mut app = App::new(AppConfig {
         speech,
         backend_name: "test-recording".into(),
+        settings,
         ..AppConfig::for_tests()
     });
     app.cw_keying_stepped();

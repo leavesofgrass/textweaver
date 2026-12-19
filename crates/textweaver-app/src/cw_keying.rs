@@ -2134,7 +2134,9 @@ mod tests {
         use crate::cw_source::{
             CwFrontend, Input, KeyMods, KeyName, KeyPhase as Phase, KeyVerdict,
         };
-        let mut app = App::new(crate::AppConfig::for_tests());
+        let mut config = crate::AppConfig::for_tests();
+        crate::testing::morse_features_on(&mut config.settings);
+        let mut app = App::new(config);
         app.cw_keying_stepped();
         app.set_cw_frontend(CwFrontend::app());
         let _ = app.dispatch(crate::command::Command::Action(ActionId::CwKeying));

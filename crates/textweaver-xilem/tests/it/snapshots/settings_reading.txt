@@ -7,7 +7,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
     - GenericContainer
       - GenericContainer
         - ListBox "Sections" [active item "Reading, 9 settings"]
-          - ListBoxOption "Voice and speech, 11 settings"
+          - ListBoxOption "Voice and speech, 12 settings"
           - ListBoxOption "Pauses and verbosity, 8 settings"
           - ListBoxOption "Speaking text, 13 settings"
           - ListBoxOption "Accessibility and announcements, 6 settings"
@@ -35,7 +35,7 @@ Written by tests/it/tree_snapshots.rs; update with TEXTWEAVER_UPDATE_SNAPSHOTS=1
           - ListBoxOption "Catalogs, 10 settings"
           - ListBoxOption "Sync, 15 settings"
           - ListBoxOption "Updates and components, 3 settings"
-          - ListBoxOption "All settings, 287 settings"
+          - ListBoxOption "All settings, 288 settings"
       - Group "Reading settings" description="Up and Down move between settings. Left and Right change one. Enter types a new value. Delete puts the default back. Ctrl+PageDown and Ctrl+PageUp change the section. Type to filter. F1 says the help." [focused, active item "Read on opening"]
         - CheckBox "Read on opening" description="Start reading when a document opens." [not checked, selected]
         - CheckBox "Resume where you left off" description="Go back to the saved position when a document opens." [checked]

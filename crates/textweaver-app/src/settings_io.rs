@@ -215,6 +215,9 @@ impl App {
         // The Morse learning tools: the record rule decides them again for
         // the imported settings, and off puts a round or the tree away.
         self.cw_learning_imported(&old);
+        // Morse code features: the load rule decides them again, and off
+        // puts Morse work away (beta 8).
+        self.cw_features_imported(&old);
         // An imported address that differs from the one saved here loses
         // the consents and the saved password given for the old one.
         #[cfg(feature = "catalogs")]

@@ -36,6 +36,11 @@ use crate::list_model::ListKey;
 
 /// The documentation index's name in the docs folder.
 const INDEX_FILE: &str = "README.md";
+
+/// The guides about Morse code alone, left out of Help's search while
+/// Morse code features are off (beta 8, part I2), relative to the docs
+/// folder.
+const MORSE_GUIDES: &[&str] = &["cw.md"];
 /// The heading of the user section in the index: the guides it links
 /// are the ones every package ships (`cargo xtask dist`).
 const USER_SECTION: &str = "## For users";
@@ -395,7 +400,14 @@ impl App {
         let c = self.catalog();
         let en = textweaver_lexicon::i18n::Catalog::english();
         let mut out: Vec<HelpTopic> = Vec::new();
+        // While Morse code features are off, no Morse command, setting or
+        // guide is found (beta 8, part I2); the settings schema already
+        // keeps the Morse settings as textweaver's own.
+        let morse = self.morse_features_shown();
         for a in crate::help::help_order() {
+            if self.morse_hidden(a) {
+                continue;
+            }
             let mut hay = vec![
                 crate::menu::action_name(&c, a),
                 crate::menu::action_name(&en, a),
@@ -426,6 +438,9 @@ impl App {
         let lower = words.to_lowercase();
         let (mut titled, mut within): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
         for (i, hay) in index.hay.iter().enumerate() {
+            if !morse && MORSE_GUIDES.contains(&index.sections[i].file.as_str()) {
+                continue;
+            }
             if !crate::lists::matches(hay, &lower) {
                 continue;
             }

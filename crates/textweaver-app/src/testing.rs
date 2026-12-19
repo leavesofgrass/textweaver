@@ -244,12 +244,24 @@ impl SpeechBackend for RecordingBackend {
     }
 }
 
+/// Turns Morse code features on in `settings`, as the user would: the
+/// switch on, and marked as set by the user (beta 8). The one helper every
+/// Morse code test's rig shares, so a test of keying, the key setup, CW
+/// speech, practice or the tree reaches it; `AppConfig::for_tests` leaves
+/// the features off, as a new install does.
+pub fn morse_features_on(settings: &mut textweaver_store::Settings) {
+    settings.speech.cw.features = true;
+    settings.speech.cw.features_explicit = true;
+}
+
 /// Turns the Morse code learning tools on in `settings`, as the user
-/// would: the switch on, and marked as set by the user. The one helper the
-/// practice, keyed-practice and code tree rigs share, so a test of a drill
-/// or the tree reaches it; `AppConfig::for_tests` leaves the tools off, as
-/// a new install does.
+/// would: the switch on, and marked as set by the user, under Morse code
+/// features, which it turns on too ([`morse_features_on`]). The one helper
+/// the practice, keyed-practice and code tree rigs share, so a test of a
+/// drill or the tree reaches it; `AppConfig::for_tests` leaves the tools
+/// off, as a new install does.
 pub fn learning_tools_on(settings: &mut textweaver_store::Settings) {
+    morse_features_on(settings);
     settings.speech.cw.learning = true;
     settings.speech.cw.learning_explicit = true;
 }

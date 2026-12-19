@@ -21,8 +21,16 @@ fn port(id: &str, name: &str) -> MidiPort {
     }
 }
 
+/// An app as `for_tests` makes it, with Morse code features on, so the
+/// MIDI input's row and its list are there (beta 8).
+fn morse_app() -> App {
+    let mut config = AppConfig::for_tests();
+    crate::testing::morse_features_on(&mut config.settings);
+    App::new(config)
+}
+
 fn app_with(ports: Vec<MidiPort>) -> App {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     app.set_device_lists(ports);
     app
 }
@@ -162,7 +170,7 @@ fn output_rows(app: &App) -> Vec<(String, String)> {
 /// name, the default one said so, then a saved device not connected.
 #[test]
 fn the_output_device_row_lists_devices_by_name() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     app.set_output_devices(vec![
         output("{0.0.1}", "Speakers", true),
         output("{0.0.2}", "Headphones", false),
@@ -184,7 +192,7 @@ fn the_output_device_row_lists_devices_by_name() {
 /// unset text setting still reads "not set".
 #[test]
 fn null_reads_as_the_systems_default() {
-    let app = App::new(AppConfig::for_tests());
+    let app = morse_app();
     let schema = app.settings_schema();
     let s = schema.get("speech.output_device").unwrap();
     assert_eq!(s.describe(&Value::Null), "the system's default");
@@ -201,7 +209,7 @@ fn null_reads_as_the_systems_default() {
 /// MIDI row does; the test list is fixed, so nothing is read.
 #[test]
 fn choosing_a_sound_device_saves_its_id() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     app.set_output_devices(vec![output("{0.0.2}", "Headphones", false)]);
     app.set_setting("speech.output_device", Value::from("{0.0.2}"))
         .unwrap();
@@ -253,7 +261,7 @@ fn the_prompt_starts_with_the_name() {
 
 #[test]
 fn opening_the_settings_screen_asks_for_one_reading() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     let (waker, woken) = crate::wake::channel_waker();
     app.set_waker(Some(waker));
     let (list, go, calls) = counted();
@@ -273,9 +281,26 @@ fn opening_the_settings_screen_asks_for_one_reading() {
     );
 }
 
+/// With Morse code features off, as a new install has them, opening the
+/// settings screen reads no MIDI list (beta 8).
+#[test]
+fn with_morse_code_features_off_no_midi_list_is_read() {
+    let mut app = App::new(AppConfig::for_tests());
+    let (list, _go, calls) = counted();
+    app.device_lists.midi = list;
+    app.open_settings_screen();
+    app.refresh_device_lists();
+    // A reading asked for is under way at once, on this thread's word.
+    assert_eq!(
+        app.device_lists.midi.state(Instant::now()),
+        crate::device_lists::ListRead::NotAsked
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn changing_another_setting_asks_for_none() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     let (list, _go, _calls) = counted();
     app.device_lists.midi = list;
     app.set_setting("speech.cw.sidetone_hz", Value::from(700))
@@ -292,7 +317,7 @@ fn changing_another_setting_asks_for_none() {
 /// connected, and "not connected" would be false.
 #[test]
 fn a_saved_input_reads_its_name_before_any_list() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     app.settings.speech.cw.midi_input = "usb-1".into();
     app.settings.speech.cw.midi_input_name = "CTR2-MIDI".into();
     assert!(
@@ -306,7 +331,7 @@ fn a_saved_input_reads_its_name_before_any_list() {
 /// when the settings screen opens, not when its row changes.
 #[test]
 fn a_test_app_reaches_no_midi_device() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     assert!(!app.uses_system_devices());
     app.open_settings_screen();
     app.set_setting("speech.cw.midi_input", Value::from("ctr2"))
@@ -317,7 +342,7 @@ fn a_test_app_reaches_no_midi_device() {
 
 #[test]
 fn no_devices_are_read_until_a_frontend_asks() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     app.open_settings_screen();
     app.set_setting("speech.cw.midi_input", Value::from("usb-1"))
         .unwrap();
@@ -330,7 +355,7 @@ fn no_devices_are_read_until_a_frontend_asks() {
 
 #[test]
 fn a_row_changed_before_its_list_is_read_says_so() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     let (list, go, _calls) = counted();
     app.device_lists.midi = list;
     app.refresh_device_lists();
@@ -346,7 +371,7 @@ fn a_row_changed_before_its_list_is_read_says_so() {
 
 #[test]
 fn a_reading_with_no_answer_is_told_once() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     let (list, go, _calls) = counted();
     app.device_lists.midi = list;
     app.open_settings_screen();
@@ -370,7 +395,7 @@ fn a_reading_with_no_answer_is_told_once() {
 /// says it.
 #[test]
 fn no_answer_is_not_told_away_from_the_row() {
-    let mut app = App::new(AppConfig::for_tests());
+    let mut app = morse_app();
     let (list, go, _calls) = counted();
     app.device_lists.midi = list;
     app.refresh_device_lists();

@@ -709,7 +709,13 @@ fn keyboard_help_and_palette_come_from_the_keymap() {
         panic!("{effects:?}");
     };
     assert_eq!(title, "Keyboard shortcuts");
-    assert_eq!(items.len(), ActionId::ALL.len());
+    // Every command but the Morse ones, hidden while Morse code features
+    // are off, as they are for a new reader (beta 8).
+    let morse = textweaver_app::cw_features::MORSE;
+    assert_eq!(
+        items.len(),
+        ActionId::ALL.iter().filter(|a| !morse.contains(a)).count()
+    );
     // Each row is the short name, then the key (the help is on F1).
     let i = items
         .iter()

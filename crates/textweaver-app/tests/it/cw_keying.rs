@@ -17,15 +17,17 @@ use textweaver_app::cw_source::{
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{CwKeyer, CwKeys, CwOrSame, DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::{App, AppConfig, Command};
 
 /// Everything the app said, through its announcer.
 type Said = Shared<LogAnnouncer>;
 
 /// An app over a one-line document, saying everything to `said`; in edit
-/// mode when `edit`. Keying is not stepped: tests of the thread's start.
-fn plain(settings: Settings, edit: bool) -> (App, Said) {
+/// mode when `edit`, with Morse code features on. Keying is not stepped:
+/// tests of the thread's start.
+fn plain(mut settings: Settings, edit: bool) -> (App, Said) {
+    morse_features_on(&mut settings);
     let doc = Registry::with_builtins()
         .load(
             &Source::Bytes {

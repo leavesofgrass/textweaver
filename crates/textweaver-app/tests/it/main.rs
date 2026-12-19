@@ -25,6 +25,7 @@ mod components_registry;
 mod cw;
 mod cw_any_key;
 mod cw_comfort;
+mod cw_features;
 mod cw_keying;
 mod cw_learning;
 mod cw_practice;

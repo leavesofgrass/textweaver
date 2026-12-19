@@ -2621,10 +2621,13 @@ mod tests {
         use textweaver_cw::{Decoded, Keyed};
         let (speech, _log) = crate::testing::recording_service().unwrap();
         let said = Shared::new(LogAnnouncer::default());
+        let mut settings = textweaver_store::Settings::default();
+        crate::testing::morse_features_on(&mut settings);
         let mut app = App::new(crate::AppConfig {
             speech,
             self_voicing: true,
             announcer: Box::new(said.clone()),
+            settings,
             ..crate::AppConfig::for_tests()
         });
         app.cw_keying_stepped();

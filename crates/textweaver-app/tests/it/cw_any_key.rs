@@ -11,7 +11,7 @@ use textweaver_app::cw_source::{CwFrontend, KeyPhase};
 use textweaver_app::formats::{LoadOptions, Registry, Source};
 use textweaver_app::keymap::ActionId;
 use textweaver_app::store::{DocKey, Settings};
-use textweaver_app::testing::recording_service;
+use textweaver_app::testing::{morse_features_on, recording_service};
 use textweaver_app::{App, AppConfig, Command, ListKey};
 
 type Said = Shared<LogAnnouncer>;
@@ -33,12 +33,14 @@ fn rig() -> Rig {
         .unwrap();
     let (speech, _log) = recording_service().unwrap();
     let said = Shared::new(LogAnnouncer::default());
+    let mut settings = Settings::default();
+    morse_features_on(&mut settings);
     let mut app = App::new(AppConfig {
         speech,
         self_voicing: true,
         backend_name: "test-recording".into(),
         announcer: Box::new(said.clone()),
-        settings: Settings::default(),
+        settings,
         ..AppConfig::for_tests()
     });
     app.open_document(doc, DocKey::untitled(1), "T".into());

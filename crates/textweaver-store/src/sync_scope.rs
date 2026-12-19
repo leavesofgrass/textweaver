@@ -150,6 +150,10 @@ pub const SETTING_SCOPES: &[(&str, SettingScope)] = &[
     ("speech.cw.code_palette", Portable),
     ("speech.cw.code_shift_figures", Portable),
     ("speech.cw.code_shift_signs", Portable),
+    // The one switch for every Morse feature (beta 8) is about the reader,
+    // as the learning tools' switch is: it travels with its mark.
+    ("speech.cw.features", Portable),
+    ("speech.cw.features_explicit", Portable),
     // The learning tools' switch, and the mark that the user set it, travel
     // together, as the theme and its mark do.
     ("speech.cw.learning", Portable),
