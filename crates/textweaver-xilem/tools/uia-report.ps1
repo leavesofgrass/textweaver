@@ -949,6 +949,10 @@ try {
         } else { $failures.Add('no Sections list') }
         # A section's option reads "Voice and speech, 9 settings"; its form
         # is named for the title alone ("Voice and speech settings").
+        # The first section may already hold a check box (Voice and speech
+        # ends with "Morse code features"), so the loop below does not stop
+        # at a check box alone: it goes on until a way of choosing a section
+        # has been proven too, and takes its check box from a later section.
         function FormNameOf($opt) { ($opt.Current.Name -replace ', \d+ settings?$', '') + ' settings' }
         $formName = if ($sectionOpts.Count -gt 0) { FormNameOf $sectionOpts[0] } else { '(no first section)' }
         $form = [TwXUia]::Named($window, $formName)
@@ -980,7 +984,7 @@ try {
         $box = [TwXUia]::Find($window, [System.Windows.Automation.ControlType]::CheckBox, $null)
         $route = $null
         $routeLines = @()
-        for ($i = 1; -not $box -and $i -lt $sectionOpts.Count; $i++) {
+        for ($i = 1; (-not $box -or -not $route) -and $i -lt $sectionOpts.Count; $i++) {
             $want = FormNameOf $sectionOpts[$i]
             $tries = if ($route) { @($route) } else { @('select', 'invoke', 'focus') }
             foreach ($r in $tries) {
