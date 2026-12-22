@@ -233,8 +233,10 @@ windows = "0.62"
 lopdf = { version = "0.45", default-features = false, features = ["rayon"] }
 # Character encodings (legacy HTML, Windows-1252 text).
 encoding_rs = "0.8"
-# Hot-folder watch for batch conversion.
-notify = "8"
+# Hot-folder watch for batch conversion. At least 8.2.2: the owner's check
+# of Tuesday, December 22, 2026 reported that 8.2.0 and 8.2.1 can freeze
+# on Windows when a watch stops, so no build may resolve to either.
+notify = "8.2.2"
 # Conversion and rendering (Agents L and M)
 comrak = { version = "0.55", default-features = false }
 minijinja = "2.24"

@@ -1178,8 +1178,8 @@ textweaver is built from these Rust crates. Each licence below lists the crates 
 
 Licences, with the number of crates under each:
 
-- Apache License 2.0: 597
-- MIT License: 200
+- Apache License 2.0: 589
+- MIT License: 199
 - BSD 3-Clause "New" or "Revised" License: 31
 - ISC License: 30
 - Unicode License v3: 27
@@ -3915,23 +3915,14 @@ Used by:
 - windows-numerics 0.3.1, https://github.com/microsoft/windows-rs
 - windows-result 0.4.1, https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1, https://github.com/microsoft/windows-rs
-- windows-sys 0.45.0, https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0, https://github.com/microsoft/windows-rs
-- windows-sys 0.60.2, https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2, https://github.com/microsoft/windows-rs
-- windows-targets 0.42.2, https://github.com/microsoft/windows-rs
 - windows-targets 0.52.6, https://github.com/microsoft/windows-rs
-- windows-targets 0.53.5, https://github.com/microsoft/windows-rs
 - windows-threading 0.2.1, https://github.com/microsoft/windows-rs
 - windows 0.62.2, https://github.com/microsoft/windows-rs
-- windows_i686_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.52.6, https://github.com/microsoft/windows-rs
-- windows_i686_msvc 0.53.1, https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.52.6, https://github.com/microsoft/windows-rs
-- windows_x86_64_gnu 0.53.1, https://github.com/microsoft/windows-rs
-- windows_x86_64_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.52.6, https://github.com/microsoft/windows-rs
-- windows_x86_64_msvc 0.53.1, https://github.com/microsoft/windows-rs
 
 ```text
                                  Apache License
@@ -18459,6 +18450,7 @@ Used by:
 - objc2-core-foundation 0.3.2, https://github.com/madsmtm/objc2
 - objc2-core-graphics 0.3.2, https://github.com/madsmtm/objc2
 - objc2-core-image 0.3.2, https://github.com/madsmtm/objc2
+- objc2-core-services 0.3.2, https://github.com/madsmtm/objc2
 - objc2-core-text 0.3.2, https://github.com/madsmtm/objc2
 - objc2-core-video 0.3.2, https://github.com/madsmtm/objc2
 - objc2-quartz-core 0.3.2, https://github.com/madsmtm/objc2
@@ -20094,7 +20086,7 @@ this CC0 or use of the Work.
 
 Used by:
 
-- notify 8.2.0, https://github.com/notify-rs/notify.git
+- notify 8.2.2, https://github.com/notify-rs/notify.git
 
 ```text
 Creative Commons CC0 1.0 Universal
@@ -24577,38 +24569,6 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
-
-```
-
-### MIT License (MIT)
-
-Used by:
-
-- fsevent-sys 4.1.0, https://github.com/octplane/fsevent-rust/tree/master/fsevent-sys
-
-```text
-The MIT License (MIT)
-
-Copyright (c) 2015 Pierre Baillet
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
 
 ```
 
