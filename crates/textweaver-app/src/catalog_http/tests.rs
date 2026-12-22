@@ -1900,7 +1900,7 @@ impl TestCa {
             params.not_after = rcgen::date_time_ymd(2020, 1, 1);
         }
         let leaf = params.signed_by(&key, &*self.issuer).unwrap();
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = textweaver_mqtt::crypto_provider();
         let config = rustls::ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .unwrap()

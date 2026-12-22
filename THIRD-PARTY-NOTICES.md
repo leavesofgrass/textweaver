@@ -1178,7 +1178,7 @@ textweaver is built from these Rust crates. Each licence below lists the crates 
 
 Licences, with the number of crates under each:
 
-- Apache License 2.0: 596
+- Apache License 2.0: 597
 - MIT License: 200
 - BSD 3-Clause "New" or "Revised" License: 31
 - ISC License: 30
@@ -2537,16 +2537,16 @@ Used by:
 - cmov 0.5.4, https://github.com/RustCrypto/utils
 - codepage 0.1.3, https://github.com/hsivonen/codepage
 - ctutils 0.4.5, https://github.com/RustCrypto/utils
-- encoding_rs 0.8.42, https://github.com/hsivonen/encoding_rs
+- encoding_rs 0.8.44, https://github.com/hsivonen/encoding_rs
 - flacenc 0.5.1, https://github.com/yotarok/flacenc-rs/
-- kurbo 0.13.1, https://github.com/linebender/kurbo
+- kurbo 0.13.2, https://github.com/linebender/kurbo
 - multiversion_no_op 1.0.0, https://github.com/hsivonen/multiversion_no_op
 - polycool 0.4.0, https://github.com/linebender/kurbo
 - qrcode 0.14.1, https://github.com/kennytm/qrcode-rust
 - siphasher 1.0.4, https://github.com/jedisct1/rust-siphash
 - static_assertions 1.1.0, https://github.com/nvzqz/static-assertions-rs
 - tinyvec 1.13.3, https://github.com/Lokathor/tinyvec
-- ureq-proto 0.6.4, https://github.com/algesten/ureq-proto
+- ureq-proto 0.7.2, https://github.com/algesten/ureq-proto
 - utf16_iter 1.0.5, https://github.com/hsivonen/utf16_iter
 - utf8_iter 1.0.4, https://github.com/hsivonen/utf8_iter
 - write16 1.0.0, https://github.com/hsivonen/write16
@@ -3910,6 +3910,7 @@ Used by:
 - windows-future 0.3.2, https://github.com/microsoft/windows-rs
 - windows-implement 0.60.2, https://github.com/microsoft/windows-rs
 - windows-interface 0.59.3, https://github.com/microsoft/windows-rs
+- windows-link 0.101.0, https://github.com/microsoft/windows-rs
 - windows-link 0.2.1, https://github.com/microsoft/windows-rs
 - windows-numerics 0.3.1, https://github.com/microsoft/windows-rs
 - windows-result 0.4.1, https://github.com/microsoft/windows-rs
@@ -5834,7 +5835,7 @@ Used by:
 Used by:
 
 - lzma-rust2 0.21.0, https://github.com/hasenbanck/lzma-rust2/
-- lzma-rust2 0.25.0, https://github.com/hasenbanck/lzma-rust2/
+- lzma-rust2 0.26.1, https://github.com/hasenbanck/lzma-rust2/
 - sevenz-rust2 0.23.0, https://github.com/hasenbanck/sevenz-rust
 - sevenz-rust2 0.23.0, https://github.com/hasenbanck/sevenz-rust
 
@@ -6060,9 +6061,9 @@ Used by:
 - codespan-reporting 0.12.0, https://github.com/brendanzab/codespan
 - cpal 0.17.3, https://github.com/RustAudio/cpal
 - minijinja 2.24.0, https://github.com/mitsuhiko/minijinja
-- ureq 3.4.2, https://github.com/algesten/ureq
-- zune-core 0.5.3, https://github.com/etemesi254/zune-image
-- zune-jpeg 0.5.15, https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+- ureq 3.5.2, https://github.com/algesten/ureq
+- zune-core 0.5.5, https://github.com/etemesi254/zune-image
+- zune-jpeg 0.5.17, https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
 ```text
                                  Apache License
@@ -6484,9 +6485,9 @@ Used by:
 
 Used by:
 
-- clap 4.6.7, https://github.com/clap-rs/clap
-- clap_builder 4.6.7, https://github.com/clap-rs/clap
-- clap_derive 4.6.7, https://github.com/clap-rs/clap
+- clap 4.6.10, https://github.com/clap-rs/clap
+- clap_builder 4.6.10, https://github.com/clap-rs/clap
+- clap_derive 4.6.9, https://github.com/clap-rs/clap
 - clap_lex 1.1.1, https://github.com/clap-rs/clap
 
 ```text
@@ -7122,7 +7123,7 @@ Used by:
 
 Used by:
 
-- ammonia 4.1.9, https://github.com/rust-ammonia/ammonia
+- ammonia 4.1.10, https://github.com/rust-ammonia/ammonia
 - anstream 1.0.0, https://github.com/rust-cli/anstyle.git
 - anstyle-parse 1.0.0, https://github.com/rust-cli/anstyle.git
 - anstyle-query 1.1.5, https://github.com/rust-cli/anstyle.git
@@ -7560,7 +7561,7 @@ Used by:
 
 Used by:
 
-- rubato 5.0.0, https://github.com/HEnquist/rubato
+- rubato 5.1.1, https://github.com/HEnquist/rubato
 
 ```text
                                  Apache License
@@ -9465,7 +9466,7 @@ limitations under the License.
 
 Used by:
 
-- ctrlc 3.5.2, https://github.com/Detegr/rust-ctrlc.git
+- ctrlc 3.5.4, https://github.com/Detegr/rust-ctrlc.git
 
 ```text
                               Apache License
@@ -11582,7 +11583,7 @@ limitations under the License.
 
 Used by:
 
-- rustls-pki-types 1.15.1, https://github.com/rustls/pki-types
+- rustls-pki-types 1.16.0, https://github.com/rustls/pki-types
 
 ```text
                               Apache License
@@ -12426,7 +12427,7 @@ limitations under the License.
 
 Used by:
 
-- two-face 0.5.2+bat-0.26.1, https://codeberg.org/CosmicHarper/two-face
+- two-face 0.5.3+bat-0.27.0, https://codeberg.org/CosmicHarper/two-face
 
 ```text
                               Apache License
@@ -13913,7 +13914,7 @@ Used by:
 - parley 0.11.1, https://github.com/linebender/parley
 - addr2line 0.25.1, https://github.com/gimli-rs/addr2line
 - ahash 0.8.12, https://github.com/tkaitchuck/ahash
-- arrayvec 0.7.8, https://github.com/bluss/arrayvec
+- arrayvec 0.7.9, https://github.com/bluss/arrayvec
 - async-channel 2.5.0, https://github.com/smol-rs/async-channel
 - async-executor 1.14.1, https://github.com/smol-rs/async-executor
 - async-io 2.6.0, https://github.com/smol-rs/async-io
@@ -13958,7 +13959,7 @@ Used by:
 - fastrand 2.5.0, https://github.com/smol-rs/fastrand
 - filetime 0.2.29, https://github.com/alexcrichton/filetime
 - fixedbitset 0.5.7, https://github.com/petgraph/fixedbitset
-- flate2 1.1.10, https://github.com/rust-lang/flate2-rs
+- flate2 1.1.11, https://github.com/rust-lang/flate2-rs
 - fnv 1.0.7, https://github.com/servo/rust-fnv
 - fontique 0.11.1, https://github.com/linebender/parley
 - form_urlencoded 1.2.3, https://github.com/servo/rust-url
@@ -13969,7 +13970,7 @@ Used by:
 - hash32 0.3.1, https://github.com/japaric/hash32
 - hashbrown 0.15.5, https://github.com/rust-lang/hashbrown
 - hashbrown 0.16.1, https://github.com/rust-lang/hashbrown
-- hashbrown 0.17.1, https://github.com/rust-lang/hashbrown
+- hashbrown 0.17.2, https://github.com/rust-lang/hashbrown
 - hashify 0.2.9, https://github.com/stalwartlabs/hashify
 - heapless 0.8.0, https://github.com/rust-embedded/heapless
 - heck 0.5.0, https://github.com/withoutboats/heck
@@ -13987,7 +13988,7 @@ Used by:
 - linux-raw-sys 0.12.1, https://github.com/sunfishcode/linux-raw-sys
 - linux-raw-sys 0.4.15, https://github.com/sunfishcode/linux-raw-sys
 - lock_api 0.4.14, https://github.com/Amanieu/parking_lot
-- log 0.4.34, https://github.com/rust-lang/log
+- log 0.4.35, https://github.com/rust-lang/log
 - mail-parser 0.11.9, https://github.com/stalwartlabs/mail-parser
 - maplit 1.0.2, https://github.com/bluss/maplit
 - markup5ever 0.39.0, https://github.com/servo/html5ever
@@ -14026,19 +14027,19 @@ Used by:
 - rawpointer 0.2.1, https://github.com/bluss/rawpointer/
 - rayon-core 1.13.0, https://github.com/rayon-rs/rayon
 - rayon 1.12.0, https://github.com/rayon-rs/rayon
-- regex-automata 0.4.18, https://github.com/rust-lang/regex
-- regex-syntax 0.8.11, https://github.com/rust-lang/regex
-- regex 1.13.1, https://github.com/rust-lang/regex
+- regex-automata 0.4.19, https://github.com/rust-lang/regex
+- regex-syntax 0.8.12, https://github.com/rust-lang/regex
+- regex 1.13.2, https://github.com/rust-lang/regex
 - renderdoc-sys 1.1.0, https://github.com/ebkalderon/renderdoc-rs
 - ring 0.17.14, https://github.com/briansmith/ring
 - roxmltree 0.20.0, https://github.com/RazrFalcon/roxmltree
-- roxmltree 0.21.1, https://github.com/RazrFalcon/roxmltree
+- roxmltree 0.21.3, https://github.com/RazrFalcon/roxmltree
 - rtrb 0.3.5, https://github.com/mgeier/rtrb
 - rustc-demangle 0.1.28, https://github.com/rust-lang/rustc-demangle
 - rustc-hash 1.1.0, https://github.com/rust-lang-nursery/rustc-hash
 - rustix 0.38.44, https://github.com/bytecodealliance/rustix
 - rustix 1.1.5, https://github.com/bytecodealliance/rustix
-- rustls 0.23.46, https://github.com/rustls/rustls
+- rustls 0.23.49, https://github.com/rustls/rustls
 - scoped-tls 1.0.1, https://github.com/alexcrichton/scoped-tls
 - scopeguard 1.2.0, https://github.com/bluss/scopeguard
 - secret-service 5.2.0, https://github.com/hwchen/secret-service-rs.git
@@ -14049,7 +14050,7 @@ Used by:
 - signal-hook-registry 1.4.8, https://github.com/vorner/signal-hook
 - signal-hook 0.3.18, https://github.com/vorner/signal-hook
 - simplecss 0.2.2, https://github.com/linebender/simplecss
-- smallvec 1.16.2, https://github.com/servo/rust-smallvec
+- smallvec 1.16.7, https://github.com/smallvec/smallvec
 - smol_str 0.2.2, https://github.com/rust-analyzer/smol_str
 - socket2 0.6.5, https://github.com/rust-lang/socket2
 - stable_deref_trait 1.2.1, https://github.com/storyyeller/stable_deref_trait
@@ -14057,7 +14058,7 @@ Used by:
 - string_cache 0.9.0, https://github.com/servo/string-cache
 - svgtypes 0.16.1, https://github.com/linebender/svgtypes
 - syn 0.15.44, https://github.com/dtolnay/syn
-- tar 0.4.46, https://github.com/composefs/tar-rs
+- tar 0.4.47, https://github.com/composefs/tar-rs
 - tempfile 3.27.0, https://github.com/Stebalien/tempfile
 - tendril 0.5.1, https://github.com/servo/html5ever
 - thread_local 1.1.10, https://github.com/Amanieu/thread_local-rs
@@ -14072,10 +14073,10 @@ Used by:
 - unicode-ccc 0.4.0, https://github.com/RazrFalcon/unicode-ccc
 - unicode-normalization 0.1.25, https://github.com/unicode-rs/unicode-normalization
 - unicode-properties 0.1.4, https://github.com/unicode-rs/unicode-properties
-- unicode-segmentation 1.13.3, https://github.com/unicode-rs/unicode-segmentation
+- unicode-segmentation 1.14.0, https://github.com/unicode-rs/unicode-segmentation
 - unicode-truncate 2.0.1, https://github.com/Aetf/unicode-truncate
 - unicode-vo 0.1.0, https://github.com/RazrFalcon/unicode-vo
-- unicode-width 0.2.2, https://github.com/unicode-rs/unicode-width
+- unicode-width 0.2.3, https://github.com/unicode-rs/unicode-width
 - unicode-xid 0.1.0, https://github.com/unicode-rs/unicode-xid
 - unicode-xid 0.2.6, https://github.com/unicode-rs/unicode-xid
 - url 2.5.9, https://github.com/servo/rust-url
@@ -18390,10 +18391,10 @@ Used by:
 - accesskit_winit 0.34.2, https://github.com/AccessKit/accesskit
 - allocator-api2 0.2.21, https://github.com/zakarumych/allocator-api2
 - alsa 0.11.0, https://github.com/diwic/alsa-rs
-- anyhow 1.0.104, https://github.com/dtolnay/anyhow
+- anyhow 1.0.105, https://github.com/dtolnay/anyhow
 - anymap3 1.1.0, https://github.com/reivilibre/anymap3
 - anymore 1.0.0, https://github.com/linebender/anymore
-- arboard 3.6.1, https://github.com/1Password/arboard
+- arboard 3.7.0, https://github.com/1Password/arboard
 - async-trait 0.1.92, https://github.com/dtolnay/async-trait
 - burn-ir 0.19.1, https://github.com/tracel-ai/burn/tree/main/crates/burn-ir
 - burn-nn 0.19.1, https://github.com/tracel-ai/burn/tree/main/crates/burn-nn
@@ -18440,7 +18441,7 @@ Used by:
 - indoc 2.0.7, https://github.com/dtolnay/indoc
 - itoa 1.0.18, https://github.com/dtolnay/itoa
 - krilla 0.8.2, https://github.com/LaurenzV/krilla
-- libc 0.2.189, https://github.com/rust-lang/libc
+- libc 0.2.192, https://github.com/rust-lang/libc
 - linebender_resource_handle 0.1.1, https://github.com/linebender/raw_resource_handle
 - litrs 1.0.0, https://github.com/LukasKalbertodt/litrs
 - mach2 0.5.0, https://github.com/JohnTitor/mach2
@@ -18475,7 +18476,7 @@ Used by:
 - rand_chacha 0.9.0, https://github.com/rust-random/rand
 - range-alloc 0.1.5, https://github.com/gfx-rs/range-alloc
 - raw-window-handle 0.6.2, https://github.com/rust-windowing/raw-window-handle
-- rcgen 0.14.10, https://github.com/rustls/rcgen
+- rcgen 0.14.12, https://github.com/rustls/rcgen
 - resvg 0.47.0, https://github.com/linebender/resvg
 - rodio 0.22.2, https://github.com/RustAudio/rodio
 - rten-base 0.26.0, https://github.com/robertknight/rten
@@ -18510,7 +18511,7 @@ Used by:
 - subsetter 0.2.6, https://github.com/typst/subsetter
 - svg_fmt 0.4.5, https://github.com/nical/rust_debug
 - syn 2.0.119, https://github.com/dtolnay/syn
-- syn 3.0.6, https://github.com/dtolnay/syn
+- syn 3.0.10, https://github.com/dtolnay/syn
 - thiserror-impl 1.0.69, https://github.com/dtolnay/thiserror
 - thiserror-impl 2.0.21, https://github.com/dtolnay/thiserror
 - thiserror 1.0.69, https://github.com/dtolnay/thiserror
@@ -19516,7 +19517,7 @@ static inline int silk_RSHIFT_ROUND(int a, int shift)
 
 Used by:
 
-- encoding_rs 0.8.42, https://github.com/hsivonen/encoding_rs
+- encoding_rs 0.8.44, https://github.com/hsivonen/encoding_rs
 
 ```text
 // Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
@@ -19839,7 +19840,7 @@ https://datatracker.ietf.org/ipr/1526/
 
 Used by:
 
-- encoding_rs 0.8.42, https://github.com/hsivonen/encoding_rs
+- encoding_rs 0.8.44, https://github.com/hsivonen/encoding_rs
 
 ```text
 Copyright © WHATWG (Apple, Google, Mozilla, Microsoft).
@@ -20275,7 +20276,7 @@ express Statement of Purpose.
 
 Used by:
 
-- webpki-roots 1.0.11, https://github.com/rustls/webpki-roots
+- webpki-roots 1.0.12, https://github.com/rustls/webpki-roots
 
 ```text
 # Community Data License Agreement - Permissive - Version 2.0
@@ -21371,7 +21372,7 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 Used by:
 
 - libloading 0.8.9, https://github.com/nagisa/rust_libloading/
-- libloading 0.9.0, https://github.com/nagisa/rust_libloading/
+- libloading 0.9.1, https://github.com/nagisa/rust_libloading/
 
 ```text
 Copyright © 2015, Simonas Kazlauskas
@@ -21909,7 +21910,7 @@ SOFTWARE.
 
 Used by:
 
-- mio 1.2.3, https://github.com/tokio-rs/mio
+- mio 1.2.6, https://github.com/tokio-rs/mio
 
 ```text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -22218,7 +22219,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- bytes 1.12.1, https://github.com/tokio-rs/bytes
+- bytes 1.12.2, https://github.com/tokio-rs/bytes
 
 ```text
 Copyright (c) 2018 Carl Lerche
@@ -22451,11 +22452,11 @@ SOFTWARE.
 
 Used by:
 
-- tracing-attributes 0.1.31, https://github.com/tokio-rs/tracing
+- tracing-attributes 0.1.32, https://github.com/tokio-rs/tracing
 - tracing-core 0.1.36, https://github.com/tokio-rs/tracing
 - tracing-log 0.2.0, https://github.com/tokio-rs/tracing
 - tracing-subscriber 0.3.23, https://github.com/tokio-rs/tracing
-- tracing 0.1.44, https://github.com/tokio-rs/tracing
+- tracing 0.1.45, https://github.com/tokio-rs/tracing
 
 ```text
 Copyright (c) 2019 Tokio Contributors
@@ -23828,7 +23829,7 @@ Used by:
 - objc2-foundation 0.2.2, https://github.com/madsmtm/objc2
 - objc2-foundation 0.3.2, https://github.com/madsmtm/objc2
 - objc2 0.5.2, https://github.com/madsmtm/objc2
-- objc2 0.6.4, https://github.com/madsmtm/objc2
+- objc2 0.6.5, https://github.com/madsmtm/objc2
 - realfft 3.5.0, https://github.com/HEnquist/realfft
 
 ```text
@@ -23890,7 +23891,7 @@ Used by:
 
 - tokio-stream 0.1.19, https://github.com/tokio-rs/tokio
 - tokio-util 0.7.19, https://github.com/tokio-rs/tokio
-- tokio 1.54.1, https://github.com/tokio-rs/tokio
+- tokio 1.55.0, https://github.com/tokio-rs/tokio
 
 ```text
 MIT License
@@ -24288,7 +24289,7 @@ Used by:
 
 - tracing-core 0.1.36, https://github.com/tokio-rs/tracing
 - zip 8.6.0, https://github.com/zip-rs/zip2
-- zip 9.9.0, https://github.com/zip-rs/zip2
+- zip 9.10.0, https://github.com/zip-rs/zip2
 
 ```text
 The MIT License (MIT)
@@ -24350,7 +24351,7 @@ SOFTWARE.
 
 Used by:
 
-- id3 1.17.2, https://codeberg.org/polyfloyd/rust-id3
+- id3 1.17.6, https://codeberg.org/polyfloyd/rust-id3
 
 ```text
 The MIT License (MIT)
@@ -25281,7 +25282,7 @@ SOFTWARE.
 
 Used by:
 
-- midir 0.11.1, https://github.com/Boddlnagg/midir
+- midir 0.11.2, https://github.com/Boddlnagg/midir
 
 ```text
 The MIT License (MIT)

@@ -220,6 +220,10 @@ tempfile.workspace = true
 # made in the test, on the loopback address (crate::catalog_http).
 rcgen.workspace = true
 rustls.workspace = true
+# The one place that names rustls's cryptography provider
+# (textweaver_mqtt::crypto_provider), for that test server; here so the
+# tests have it when the `mqtt` feature is off.
+textweaver-mqtt.workspace = true
 
 [lints]
 workspace = true

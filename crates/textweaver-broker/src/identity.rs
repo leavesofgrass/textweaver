@@ -110,7 +110,7 @@ fn identity(
 ) -> Result<Identity, String> {
     let pin = Pin::of_certificate(&cert)
         .ok_or("TLS error: the broker's certificate holds no readable public key.")?;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = textweaver_mqtt::crypto_provider();
     let config = ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("TLS error: {e}."))?

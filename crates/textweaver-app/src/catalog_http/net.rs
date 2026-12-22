@@ -578,6 +578,8 @@ impl Transport for IdleTransport {
         let t = NextTimeout {
             after: WireDuration::Exact(outer.min(self.idle)),
             reason: timeout.reason,
+            per_read: timeout.per_read,
+            per_write: timeout.per_write,
         };
         let r = self.inner.transmit_output(amount, t);
         if capped && matches!(r, Err(ureq::Error::Timeout(_))) {
@@ -606,6 +608,8 @@ impl Transport for IdleTransport {
             let step = NextTimeout {
                 after: WireDuration::Exact(wait),
                 reason: timeout.reason,
+                per_read: timeout.per_read,
+                per_write: timeout.per_write,
             };
             match self.inner.await_input(step) {
                 Err(ureq::Error::Timeout(_)) => continue,

@@ -86,7 +86,7 @@ pub use reason::{DisconnectReason, IoCause, MessageArg};
 pub use sanitize::{
     KeyOrder, Limits, clean_document_text, clean_text, decode_payload, decode_payload_ordered,
 };
-pub use tls::{is_tailscale_addr, is_tailscale_host};
+pub use tls::{crypto_provider, is_tailscale_addr, is_tailscale_host};
 
 /// Everything a live source needs to connect. The password is held only in
 /// memory: the app reads it from the credential store and never writes it

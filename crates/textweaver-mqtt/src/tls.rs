@@ -68,13 +68,25 @@ pub(crate) fn client_config(tls: &Tls) -> Result<Arc<ClientConfig>, Failure> {
             }
         }
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crypto_provider();
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(tls_setup_failure)?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok(Arc::new(config))
+}
+
+/// The one cryptography provider textweaver hands to rustls: *ring*, for
+/// the live documents client, the broker and the tests' servers alike.
+///
+/// rustls 0.23.48 marked this provider deprecated because it has no
+/// post-quantum key exchange. Its replacement, aws-lc-rs, is C code that
+/// needs CMake and NASM on every build, which the workspace avoids. The
+/// call is made here only, so that choice is made in one place.
+#[allow(deprecated)]
+pub fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
 }
 
 /// A TLS library error while setting up.
@@ -91,7 +103,7 @@ fn tls_setup_failure(e: rustls::Error) -> Failure {
 /// names or dates its certificate carries: the broker proves it holds the
 /// key by signing the handshake, which rustls checks with that key.
 fn pinned_config(pin: &Pin) -> Result<Arc<ClientConfig>, Failure> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = crypto_provider();
     let verifier = Arc::new(PinVerifier {
         pin: pin.clone(),
         algs: provider.signature_verification_algorithms,

@@ -320,7 +320,7 @@ pub fn pki(names: &[&str]) -> TestPki {
     let leaf = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
 
     let key = rustls::pki_types::PrivateKeyDer::try_from(leaf_key.serialize_der()).unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = textweaver_mqtt::crypto_provider();
     let server = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
