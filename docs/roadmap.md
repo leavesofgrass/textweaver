@@ -81,6 +81,10 @@ Beta 7 is about Morse code. It adds keying from a MIDI input, from keyboard keys
 
 Beta 7 also adds two ways to keep reading across sources and devices. Tools, Catalogs lists your saved OPDS book catalogs, such as Project Gutenberg or a Calibre-Web server: you browse and search them, download a book into your library, and let textweaver check quietly for new books; `tw catalog` does the same from a terminal ([Book catalogs](catalogs.md)). Position sync keeps your place in a book between devices through a KOSync server, from Tools, Catalogs and from `tw position` ([Position sync](position-sync.md)). Four dependency versions that had been withdrawn from the crate registry were replaced as well.
 
+## Beta 8
+
+Beta 8 is a small release. It puts every Morse code feature behind one checkbox, Morse code features, off for a new reader, so that readers who never use Morse code never meet it ([Turn Morse code features on](cw.md#turn-morse-code-features-on)). It adds tap keying, for keys that send press and release together, as many Bluetooth page turners do ([Tap keying](cw.md#tap-keying-keys-that-send-press-and-release-together)). It uses less memory, and it brings the dependencies up to date, among them a file watcher fix for Windows and a security fix in the HTML sanitizer.
+
 ## Morse learning, not yet built
 
 Beta 7 puts the learning tools in one menu behind a switch, and adds listening and echo practice, a choice of character orders, choosing the Koch lesson, a session reminder and a progress list ([Learning Morse code](cw.md#learning-morse-code)). These ideas came out of the same research and are not built. None is promised.

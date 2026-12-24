@@ -350,10 +350,19 @@ If you hear "Speech stopped working", textweaver restarts speech once on its own
 
 ### Morse code keying or practice does not work
 
+If no Morse code menu, command or setting is shown at all, turn on Morse code features, in Settings under Voice and speech. It is off for a new reader. A Morse command run while it is off says "Morse code features are off. Turn on Morse code features in Settings, Voice and speech." See [Turn Morse code features on](cw.md#turn-morse-code-features-on).
+
 1. Run `tw cw ports`: it lists the MIDI inputs textweaver can see. If your adapter is missing, pair or connect it first. A Bluetooth LE adapter such as the TinyMIDI needs to be paired again after you change its mode.
 2. Run `tw cw monitor` and key. It prints what the adapter sends, in words, so you can compare the note numbers with the CW dit, dah, and straight key MIDI note settings. See [Record what a key adapter sends](cw.md#record-what-a-key-adapter-sends-tw-cw-monitor).
 3. Turn keying on with Alt+Shift+F11 (Option+Shift+F11 on a Mac). Keying needs no edit mode, and it stays on until you turn it off. The command "Set up a Morse key" in Tools, Morse code, and in the command palette walks you through choosing an input and learning the dit and the dah.
 4. If you hear no sidetone, the speech engine is one that plays no audio of its own, or a screen reader is speaking for textweaver. Use your adapter's own sidetone then, or turn off CW sidetone. See also "No sidetone after the sound device changes", below.
+
+### A page turner does not key
+
+1. If the page turner changes the volume, it is in its volume key mode, and the system keeps those keys. Switch it to its arrow key or page key mode; how depends on the device.
+2. Run Set up a Morse key and press a button. When it asks about tap keying, choose "Check it for me". A device that sends press and release together needs tap keying ([Tap keying](cw.md#tap-keying-keys-that-send-press-and-release-together)).
+3. If letters break apart or run together, change CW tap letter pause in Settings, under Morse code: tap keying.
+4. Tap keying is not iambic, and in testing one page turner was slow to respond. A MIDI adapter is the most responsive way to key.
 
 ### The Morse key adapter is not found
 

@@ -246,6 +246,15 @@ Every document is audited for staleness before the beta 7 tag, in four parts, ea
 - `tw catalog` and `tw position`: command-line.md, catalogs.md, position-sync.md. Not yet marked.
 - The `textweaver-catalog` crate, the app's `catalogs` feature, the catalog fuzz targets, the catalog tests and the KOSync test values: dev/architecture.md, dev/building.md, dev/testing.md, dev/third-party-data.md, fuzz/README.md, SECURITY.md, README.md. Not yet marked.
 
+## Beta 8, checked on Thursday, December 24, 2026
+
+The guides that name Morse code were read against the code and the messages for the two features beta 8 adds, and for the dependency updates.
+
+- Morse code features, the one checkbox: cw.md (Turn Morse code features on), settings.md, speech.md, editing.md, quickstart.md, troubleshooting.md, known-limits.md, whats-new.md, roadmap.md. Checked against `cw_features.rs` and the messages. Pass.
+- Tap keying, its three settings, the key setup's question, the comfort check's offer and the terminal: cw.md (Tap keying), settings.md, troubleshooting.md, known-limits.md, whats-new.md. Checked against the messages and the settings reference. Pass.
+- The accessibility statement names release 0.1.0-beta.8: accessibility.md. Pass.
+- Not checked by a screen reader or on a Braille display in this sweep.
+
 ## Still open
 
 - The 293 keyboard actions were checked key by key against the guides by the owner, Sunday, October 4, 2026. The generated keyboard page is the key list. Pass.

@@ -201,6 +201,7 @@ The speech engine, and the settings of the engine in use. On the settings screen
 - `speech.rate`, default `265`: words per minute, from 50 to 900.
 - `speech.pitch`, default `0`: semitones above or below the voice's own pitch, from -12 to 12.
 - `speech.volume`, default `100`: a percentage, from 0 to 100.
+- `speech.cw.features`, default `false`: Morse code features. On, both apps show Morse code reading, keying and practice: CW among the speech engines, the Morse code menu and commands, and the Morse code settings. Off, none of it is shown and no key, mouse button or MIDI input is taken. textweaver turns it on once when your settings already show Morse code use. See [Turn Morse code features on](cw.md#turn-morse-code-features-on).
 - `speech.cw.prosigns`, default `true`: send structure as prosigns (BT after headings and paragraphs, AR at the end of the document), and send prosigns written in angle brackets, such as `<BT>`.
 - `speech.cw.status_line`, default `true`: show the characters being sent on the status line, so a screen reader can show them on a Braille display. Nothing extra is announced.
 - `speech.eci.dictionaries`, default `true`: load the community pronunciation dictionaries. `false` loads none. A folder path loads the dictionaries in that folder.
@@ -325,7 +326,7 @@ Braille output and input: BRF files written and read, math braille on the displa
 
 ### Morse code
 
-The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Morse code has five sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: typing](#morse-code-typing), [Morse code: learning](#morse-code-learning), and [Morse code: tree](#morse-code-tree). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
+The sound of Morse code, and the keyer, the decoder and the sidetone for keying with a key or paddle. Every Morse code section is shown only while `speech.cw.features`, Morse code features under Voice and speech, is on. Morse code has six sections on the settings screens: this one, [Morse code: keys](#morse-code-keys), [Morse code: tap keying](#morse-code-tap-keying), [Morse code: typing](#morse-code-typing), [Morse code: learning](#morse-code-learning), and [Morse code: tree](#morse-code-tree). [CW: reading in Morse code](cw.md) explains how each setting acts, and the [settings reference](settings-reference.md#morse-code) gives every setting's label, range and help as the settings screen words them. The first four settings, the speeds, the tone, and its level, are used by keying and practice whatever the speech engine; while CW is the speech engine, the settings screens list them at the top of [Voice and speech](#voice-and-speech) instead.
 
 - `speech.cw.wpm`, default `20`: the character speed, 5 to 50 words per minute. While CW is the engine, the rate keys change it by one, and `effective_wpm` with it in proportion.
 - `speech.cw.effective_wpm`, default `10`: the effective (Farnsworth) speed, 5 to 50 words per minute. The gaps between characters and words stretch so the text goes at this speed; at or above `wpm`, the spacing is standard.
@@ -359,6 +360,13 @@ Every way to key, in one section. Its first row, "Keying now", is not a setting:
 - `speech.cw.midi_channel`, default `0`: the MIDI channel keying listens to, 1 to 16, or 0 for any.
 
 A new key choice, mouse choice, MIDI input, note or channel applies at once while keying.
+
+### Morse code: tap keying
+
+For keys that send press and release together, as many Bluetooth page turners do. These settings stay on this computer. See [Tap keying](cw.md#tap-keying-keys-that-send-press-and-release-together).
+
+- `speech.cw.keys_dit_action` and `speech.cw.keys_dah_action`, default `"hold"`: what a press of the keyboard's dit key or dah key does while keying is on. `"hold"` keys while the key is down, as a paddle does. `"tap"` sends one dit or one dah for each press, and also keys in a terminal that sends no key releases. A straight key cannot tap.
+- `speech.cw.tap_letter_pause_ms`, default `400`: while a key taps, the silence that ends a letter, 150 to 1500 milliseconds in steps of 50. Raise it if letters break apart, lower it if they run together.
 
 ### Morse code: typing
 

@@ -2,6 +2,17 @@
 
 This page summarizes what each release brought, for readers who want the changes without the full record. The [changelog](https://github.com/leavesofgrass/textweaver/blob/main/CHANGELOG.md) has every detail, and it is the record to trust if the two differ.
 
+## 0.1.0-beta.8
+
+Released on Thursday, December 24, 2026.
+
+Summary: Morse code steps out of the way. One checkbox, Morse code features, shows or hides everything about Morse code, and it is off for a new reader. Keys that send press and release together, as many Bluetooth page turners do, can key by tapping. textweaver uses less memory, and its dependencies are current.
+
+- **Morse code features is one checkbox.** Settings, Voice and speech, Morse code features shows or hides the Morse code menu and its commands, CW among the speech engines, keying, the key setup, practice, the code tree and every Morse setting, in both apps. Off, no key, mouse button or MIDI input is taken. It is off for a new reader, and turned on once for a reader whose settings already show Morse code use. See [Turn Morse code features on](cw.md#turn-morse-code-features-on).
+- **Tap keying.** Two settings, Dit key action and Dah key action, make each press of a key send one dit or one dah, for keys that cannot be held like a paddle. The key setup asks about it and can check the key for you, and the comfort check offers it. Tap keys also key in a terminal that sends no key releases. Tap keying is not iambic, and in testing one page turner was slow to respond; a MIDI adapter remains the most responsive way to key. See [Tap keying](cw.md#tap-keying-keys-that-send-press-and-release-together).
+- **Less memory for every session.** The table of messages kept spare room it never used. It now keeps none, and textweaver uses less memory than beta 6 did on a small document.
+- **Dependencies are current.** Thirty-four libraries were updated, the file watcher behind hot folders moved past two versions reported to freeze on Windows when a watch stops, and the HTML sanitizer moved past a published security advisory.
+
 ## 0.1.0-beta.7
 
 Released on Friday, December 18, 2026.

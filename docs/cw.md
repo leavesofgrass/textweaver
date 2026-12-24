@@ -2,6 +2,16 @@
 
 textweaver can read a document in Morse code instead of speech. CW (continuous wave, the radio amateur's name for Morse code sent as a tone) is a speech engine like Eloquence or eSpeak NG: choose it, press Play, and the document is sent as a tone, character by character. The highlight and RSVP follow each word as it is sent, the rate keys change the speed, and audio export writes the Morse code to a file. This guide describes how CW reads, its settings, how it shows the characters on the status line for a Braille display, how to key Morse code into a document with a key or paddle, how to learn Morse code with textweaver's learning tools (practice by copying, sending, listening and echo, and the Morse code tree for finding each code), and the `tw cw monitor` command for recording what a Morse key adapter sends.
 
+## Turn Morse code features on
+
+Everything in this guide is behind one checkbox, **Morse code features**, in Settings, under Voice and speech (`speech.cw.features`). It is off for a new reader, because most readers never use Morse code. A search of the settings for "Morse" finds it.
+
+While it is off, neither app shows anything about Morse code: no Morse code menu or command, in the menus, the command palette, the keyboard help or Help's search; no CW among the speech engines; no Morse code settings; and no link to this guide in Help. Keying cannot start, so no keyboard key, mouse button or MIDI input is taken, and the list of MIDI inputs is never read. A Morse command run some other way, such as a key you bound yourself, says "Morse code features are off. Turn on Morse code features in Settings, Voice and speech." and does nothing else. The `tw cw` commands run either way.
+
+If your settings already show Morse code use when you update, textweaver turns the checkbox on once and says so: "Morse code features on. Your settings show Morse code use. Turn them off in Settings, Voice and speech." Morse code use means CW as the speech engine, any Morse setting changed from its default, a practice record, or the learning tools turned on. After that the choice is yours, and it is never changed again.
+
+Turning the checkbox off while Morse code is in use stops keying, closes the key setup, the comfort check, a practice round, the code tree and the practice progress, and moves speech from CW to the default engine, saying so. Nothing in your settings is erased: turn it on again and everything is as it was. The learning tools keep their own switch as a second level (see [Turn the learning tools on](#turn-the-learning-tools-on)).
+
 ## Choose CW
 
 CW is the engine `cw`. Choose it in Settings, under Voice and speech (Speech engine: CW (Morse code)), or in `settings.toml`:
@@ -182,6 +192,27 @@ Control held together with another key is a command, not a keyed element. A chos
 
 A screen reader stops speaking each time a Control key is pressed, and textweaver cannot prevent that. To hear speech while you key, choose the bracket keys or keys of your own.
 
+#### Tap keying: keys that send press and release together
+
+Many Bluetooth page turners, and some other small keyboards, send a key's press and its release at the same instant, however long the button is held. Such a key cannot be held like a paddle. Tap keying is for these: each press of the dit key sends one dit, and each press of the dah key sends one dah.
+
+Two settings turn it on, one for each key, in Settings, under Morse code: tap keying: **Dit key action** and **Dah key action** (`keys_dit_action` and `keys_dah_action`), each hold (the default) or tap. They apply to the keyboard's dit and dah keys, whichever keys those are. A straight key cannot tap, and is refused with the reason: "Refused: a straight key cannot tap."
+
+How taps are sent:
+
+- Taps are sent in the order pressed, at the keying speed, with your dah length and weighting. Up to eight wait in a queue. A tap beyond that is dropped and counted, never sent late: "Tap queue full. 1 press dropped."
+- Taps are not iambic. Holding both buttons sends nothing more, the dit and dah memory does not apply, and neither does the repeat pause.
+- A letter ends after a silence, **CW tap letter pause** (`tap_letter_pause_ms`), 150 to 1500 milliseconds, 400 by default, because taps cannot be timed like a hand on a paddle. A word gap is longer by the same time. Raise the pause if letters break apart; lower it if they run together.
+- A tap key keys in any terminal, since it needs no key release (see [What each program can use](#what-each-program-can-use)).
+
+The key setup asks about it. After **Set up a Morse key** hears a keyboard key, it asks "Tap keying. Does this key send press and release together, as many page turners do?" with three rows: "Check it for me", "Yes, use tap keying" and "No". "Check it for me" asks for five presses, one at a time, and answers "Instant. Tap keying is turned on." or "Key reports holds. Hold keying kept." A page turner's keys are often arrow keys or page keys, and the setup says what choosing them costs: "It no longer moves while keying is on. Lists and text stay put." or "It no longer pages while keying is on."
+
+The comfort check offers it too. When it finds a key that sends press and release together, it adds the row "Turn on tap keying for this key"; "Apply all" never sets it. In the other direction, a tap key seen held longer than 150 milliseconds three presses in a row brings, once in a session, "Hold keying may suit this key." on the status line. Nothing changes by itself.
+
+A page turner often starts in a mode that sends the volume keys, which the system keeps for itself. Switch it to its arrow key or page key mode first; how to do that depends on the device.
+
+**What to expect.** In testing with one Bluetooth page turner, tap keying worked, but it was slow to respond and could not key iambically. Tap keying makes such a device usable as a key; it does not make it a good one. A MIDI adapter remains the most responsive way to key.
+
 #### Mouse buttons
 
 The setting **Mouse buttons as a Morse key**, which the command **CW mouse keying** (Edit menu and command palette) turns on and off, makes the mouse a key while keying is on: the left button is dit, the right button is dah and the middle button is a straight key. Swap CW paddles swaps left and right. Turning it on while keying is on says "Mouse keying on. Left button dit, right dah, middle straight key." Turning it off says "Mouse keying off. The mouse works as usual." With keying off, the command says "Mouse keying is set. It starts with CW keying."
@@ -191,7 +222,7 @@ In the graphical app, every press of these three buttons anywhere in its window 
 #### What each program can use
 
 - **The graphical app** uses all three: MIDI inputs, keyboard keys (its key releases are real, and Control keys arrive) and mouse buttons.
-- **The terminal reader** uses MIDI inputs and mouse buttons. It uses keyboard keys only where the terminal reports key releases, and it never takes the terminal's word for that: it finds out from the events. The Windows console reports them, and so do terminals with the kitty keyboard protocol (kitty, foot, WezTerm and Alacritty). Keying says what it knows: "Terminal keys not proven yet. Press a Morse key to try them." until a real release arrives, then "Keyboard keys can key in this terminal." If key presses and releases arrive together three times with no real release among them, it concludes the terminal sends none and says "Keys cannot key here: this terminal sends no real key releases. Use mouse buttons or a MIDI key." A terminal that does not report key releases cannot key from the keyboard at all. `tw cw monitor --no-midi` shows what yours reports.
+- **The terminal reader** uses MIDI inputs and mouse buttons. It uses keyboard keys only where the terminal reports key releases, and it never takes the terminal's word for that: it finds out from the events. The Windows console reports them, and so do terminals with the kitty keyboard protocol (kitty, foot, WezTerm and Alacritty). Keying says what it knows: "Terminal keys not proven yet. Press a Morse key to try them." until a real release arrives, then "Keyboard keys can key in this terminal." If key presses and releases arrive together three times with no real release among them, it concludes the terminal sends none and says "Keys cannot key here: this terminal sends no real key releases. Use mouse buttons or a MIDI key." A terminal that does not report key releases cannot key from held keys at all. A key set to tap needs no release, so it keys in any terminal; keying then says "Only tap keys key here: this terminal sends no key releases. Use mouse buttons or a MIDI key for the others." `tw cw monitor --no-midi` shows what yours reports, and its first lines say what a press of the dit key and the dah key does in your settings.
 - **A Control key pressed alone gives the terminal reader no event** in the terminals tried, so the Control keys are not Morse keys there until one arrives. If Control keys are the only ones chosen, keying says "Control keys cannot key in a terminal. Choose the bracket keys in Settings." Use the bracket keys, or keys of your own, in a terminal.
 
 ### The keyer and your speed
@@ -338,7 +369,7 @@ A keyer that sends extra dits or dahs after you have let go is usually keyed too
 
 ### Settings for keying
 
-Settings are in Settings, under Morse code, Morse code: keys, and Morse code: typing. A row there, "Keying now", shows what keys at this moment in words: off, no key, the keyboard keys, the mouse, and the MIDI inputs listening. It is shown and never set.
+Settings are in Settings, under Morse code, Morse code: keys, Morse code: tap keying, and Morse code: typing. They are shown while Morse code features are on. A row there, "Keying now", shows what keys at this moment in words: off, no key, the keyboard keys, the mouse, and the MIDI inputs listening. It is shown and never set.
 
 The keyer and the decoder, which sync between computers:
 
@@ -359,6 +390,7 @@ Which keys and inputs, which stay on this computer:
 - **CW dit MIDI note** (`dit_note`, 20), **CW dah MIDI note** (`dah_note`, 21), and **CW straight key MIDI note** (`straight_note`, 30), each 0 to 127.
 - **CW MIDI channel** (`midi_channel`): 0 for any channel (the default), or 1 to 16.
 - **Keyboard keys for Morse keying** (`keys_preset`): control_and_brackets (the default), control, brackets, custom or off. **Own dit key** (`keys_dit`), **Own dah key** (`keys_dah`) and **Own straight key** (`keys_straight`) apply with custom.
+- **Dit key action** (`keys_dit_action`) and **Dah key action** (`keys_dah_action`): hold (the default) or tap; **CW tap letter pause** (`tap_letter_pause_ms`), 150 to 1500 milliseconds, 400. See [Tap keying](#tap-keying-keys-that-send-press-and-release-together).
 - **Mouse buttons as a Morse key** (`mouse_keying`), off.
 - **CW sidetone low delay** (`sidetone_low_delay`), on.
 
