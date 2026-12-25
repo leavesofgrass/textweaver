@@ -4,6 +4,8 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+## [0.1.0-beta.8] - 2026-12-24
+
 ### The app
 
 - **Less memory for every session.** The table of messages kept spare room it never used, about a megabyte once beta 7 had added its messages. It now keeps none, and textweaver uses less memory than beta 6 did on a small document. No message changed.
@@ -1555,6 +1557,7 @@ The first release with downloadable packages: Windows (x86_64) and macOS (univer
 - `tw`, the command-line tool: `text`, `info`, `search`, `speak`, `voices`, and `backends`.
 - Speech backends: espeak-ng (Linux), Omnivox, and a silent backend.
 
+[0.1.0-beta.8]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.8
 [0.1.0-beta.7]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.7
 [0.1.0-beta.6]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.6
 [0.1.0-beta.5]: https://github.com/leavesofgrass/textweaver/releases/tag/v0.1.0-beta.5
