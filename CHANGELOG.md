@@ -29,6 +29,15 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 - **Tap keys key in any terminal.** A key set to tap keys from its presses alone, so it works in a terminal that sends no key releases, where held keys cannot key; keying says "Only tap keys key here" when it turns on there. Held keys are judged as before.
 
+### Package sizes
+
+- `textweaver-0.1.0-beta.8-linux-aarch64.AppImage`: 46.4 MB (48,691,720 bytes)
+- `textweaver-0.1.0-beta.8-linux-aarch64.tar.gz`: 48.9 MB (51,311,581 bytes)
+- `textweaver-0.1.0-beta.8-linux-x86_64.AppImage`: 49.6 MB (52,025,848 bytes)
+- `textweaver-0.1.0-beta.8-linux-x86_64.tar.gz`: 52.4 MB (54,904,608 bytes)
+- `textweaver-0.1.0-beta.8-macos-universal.zip`: 83.8 MB (87,919,581 bytes)
+- `textweaver-0.1.0-beta.8-windows-x86_64.zip`: 53.2 MB (55,777,513 bytes)
+
 ## [0.1.0-beta.7] - 2026-12-18
 
 In short: beta 7 is about Morse code. You can key with a MIDI adapter, with keyboard keys or with the mouse, find your key by pressing it, and type with the key alone in the document and in every place that takes text, with no edit mode to turn on first. The keyer has six types, six codes of textweaver's own edit with the key alone, practice now covers sending as well as copying with more drills and a record of what you miss, and the Morse code tree lets you walk the code table by keyboard, key or mouse. The sound output device is a list in Settings, and the keying sidetone follows it. Books now come from catalogs too: saved servers to browse, search and download from, and position sync that keeps your place in a book between devices.

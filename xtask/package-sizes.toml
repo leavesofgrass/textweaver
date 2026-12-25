@@ -7,15 +7,15 @@
 # (docs/dev/releasing.md, "Package sizes"). Written by that step; edit only
 # the notes by hand.
 
-version = "0.1.0-beta.7"
+version = "0.1.0-beta.8"
 
 [sizes]
-"linux-aarch64.AppImage" = 48409096
-"linux-aarch64.tar.gz" = 51077952
-"linux-x86_64.AppImage" = 51816952
-"linux-x86_64.tar.gz" = 54665954
-"macos-universal.zip" = 87296275
-"windows-x86_64.zip" = 55508037
+"linux-aarch64.AppImage" = 48691720
+"linux-aarch64.tar.gz" = 51311581
+"linux-x86_64.AppImage" = 52025848
+"linux-x86_64.tar.gz" = 54904608
+"macos-universal.zip" = 87919581
+"windows-x86_64.zip" = 55777513
 
 # Why a package may grow more than 10 percent before the next release, one
 # line per package: "windows-x86_64.zip" = "why". "all" covers every
