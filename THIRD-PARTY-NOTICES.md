@@ -6052,7 +6052,7 @@ Used by:
 - codespan-reporting 0.12.0, https://github.com/brendanzab/codespan
 - cpal 0.17.3, https://github.com/RustAudio/cpal
 - minijinja 2.24.0, https://github.com/mitsuhiko/minijinja
-- ureq 3.5.2, https://github.com/algesten/ureq
+- ureq 3.6.0, https://github.com/algesten/ureq
 - zune-core 0.5.5, https://github.com/etemesi254/zune-image
 - zune-jpeg 0.5.17, https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 

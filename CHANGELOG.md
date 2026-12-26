@@ -4,6 +4,10 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+### Web requests: ureq 3.6.0, still with ring
+
+- **ureq is 3.6.0.** The HTTP library behind catalogs, citation lookups, component downloads and opening a web page, from 3.5.2. ureq 3.6 made aws-lc-rs (C code) its default cryptography; textweaver keeps ring, which is pure Rust, by the owner's decision. ureq is built without a provider of its own, and each of the four places that makes a client hands it rustls's ring provider. No aws-lc package is in the lock file.
+
 ## [0.1.0-beta.8] - 2026-12-24
 
 ### The app

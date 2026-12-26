@@ -291,7 +291,13 @@ pub(super) fn send(wire: Wire<'_>) -> Result<WireReply, WireError> {
             cancel: wire.cancel.clone(),
         })
         .chain(RustlsConnector::default());
-    let mut tls = TlsConfig::builder();
+    // ring, by hand: ureq 3.6's own `rustls` feature would bring
+    // aws-lc-rs (C code), and the workspace keeps ring.
+    // rustls marks ring deprecated for having no post-quantum key
+    // exchange; the workspace keeps it (pure Rust, the owner's decision).
+    #[allow(deprecated)]
+    let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+    let mut tls = TlsConfig::builder().unversioned_rustls_crypto_provider(ring);
     if let Some(roots) = &wire.roots {
         tls = tls.root_certs(RootCerts::Specific(Arc::clone(&roots.0)));
     }

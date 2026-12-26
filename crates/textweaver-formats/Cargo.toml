@@ -30,7 +30,7 @@ spreadsheets = ["dep:calamine"]
 # Opening a web page or file by its http or https address. Off by default:
 # it brings an HTTP client (ureq with rustls), which the reader keeps out
 # (`cargo xtask deps`); `tw` turns it on.
-url = ["dep:ureq"]
+url = ["dep:ureq", "dep:rustls"]
 # Pandoc subprocess loader for the long tail (odt, rtf, rst, org, latex, ...).
 pandoc = []
 # carta (pure Rust, MIT or Apache-2.0): reads Org, reStructuredText,
@@ -81,6 +81,7 @@ sevenz-rust2 = { workspace = true, optional = true }
 flate2 = { workspace = true, optional = true }
 calamine = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 textweaver-cite = { workspace = true, optional = true }
 # `standalone` gives the writers their document templates (a LaTeX
 # preamble, a Typst page setup), built in; no template is read from disk.
