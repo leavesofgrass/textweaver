@@ -14,7 +14,9 @@
 //! - **MP3 start delay.** Decoded MP3 starts [`MP3_DELAY`] samples late
 //!   (the encoder's and the decoder's delay), and the book's clip times
 //!   count from the recording before it was encoded; positions in MP3 files
-//!   are moved by that much.
+//!   are moved by that much. A file whose encoder wrote its delay down (a
+//!   LAME or Info tag) is the exception: symphonia 0.6 then drops the late
+//!   samples itself, so its positions are moved by nothing.
 //! - **Overlaps and gaps.** A clip that starts a little before the end of
 //!   the one before (at most [`OVERLAP`]) plays on from where the audio
 //!   is, so nothing is heard twice; a larger overlap seeks back. A gap is
@@ -38,12 +40,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{CODEC_TYPE_MP3, Decoder, DecoderOptions};
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
+use symphonia::core::codecs::audio::well_known::CODEC_ID_MP3;
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+use symphonia::core::units::Timestamp;
 use textweaver_core::{UtteranceId, Volume};
 use textweaver_speech::{ClipPlayer, EventSink, PlayerFactory, RecordedClip};
 
@@ -88,7 +91,7 @@ pub fn samples_at(d: Duration, rate: u32) -> u64 {
 pub(crate) struct Source {
     file: PathBuf,
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn Decoder>,
+    decoder: Box<dyn AudioDecoder>,
     track: u32,
     /// Its sample rate.
     pub(crate) rate: u32,
@@ -124,29 +127,35 @@ impl Source {
         }
         // Gapless trimming off: positions count every decoded sample, and
         // MP3's delay is allowed for with `MP3_DELAY`.
-        let probed = symphonia::default::get_probe()
-            .format(
+        let format = symphonia::default::get_probe()
+            .probe(
                 &hint,
                 mss,
-                &FormatOptions::default(),
-                &MetadataOptions::default(),
+                FormatOptions::default(),
+                MetadataOptions::default(),
             )
             .map_err(|e| e.to_string())?;
-        let format = probed.format;
         let track = format
-            .default_track()
+            .default_track(TrackType::Audio)
             .ok_or_else(|| "no audio track".to_owned())?;
-        let rate = track
+        let params = track
             .codec_params
+            .as_ref()
+            .and_then(|p| p.audio())
+            .ok_or_else(|| "no audio track".to_owned())?;
+        let rate = params
             .sample_rate
             .ok_or_else(|| "no sample rate".to_owned())?;
-        let delay = if track.codec_params.codec == CODEC_TYPE_MP3 {
+        // A track that states its delay has it trimmed by the decoder
+        // (measured: a click written at sample 8000 decodes at 8001 with
+        // the tag, and at 9106 without it).
+        let delay = if params.codec == CODEC_ID_MP3 && track.delay.is_none() {
             MP3_DELAY
         } else {
             0
         };
         let decoder = symphonia::default::get_codecs()
-            .make(&track.codec_params, &DecoderOptions::default())
+            .make_audio_decoder(params, &AudioDecoderOptions::default())
             .map_err(|e| e.to_string())?;
         let track = track.id;
         Ok(Source {
@@ -169,15 +178,18 @@ impl Source {
     /// Moves to stream position `to` with an accurate seek (decoding then
     /// trims to the sample). False when the file cannot seek.
     fn seek(&mut self, to: u64) -> bool {
-        let seek = SeekTo::TimeStamp {
-            ts: to,
+        let Ok(ts) = i64::try_from(to) else {
+            return false;
+        };
+        let seek = SeekTo::Timestamp {
+            ts: Timestamp::new(ts),
             track_id: self.track,
         };
         match self.format.seek(SeekMode::Accurate, seek) {
             Ok(done) => {
                 self.decoder.reset();
                 self.pending.clear();
-                self.at = done.actual_ts.min(to);
+                self.at = u64::try_from(done.actual_ts.get()).unwrap_or(0).min(to);
                 true
             }
             Err(e) => {
@@ -195,14 +207,15 @@ impl Source {
         use symphonia::core::errors::Error;
         loop {
             let packet = match self.format.next_packet() {
-                Ok(p) => p,
+                Ok(Some(p)) => p,
+                Ok(None) => return false,
                 Err(Error::ResetRequired) => {
                     self.decoder.reset();
                     continue;
                 }
                 Err(_) => return false,
             };
-            if packet.track_id() != self.track {
+            if packet.track_id != self.track {
                 continue;
             }
             let decoded = match self.decoder.decode(&packet) {
@@ -211,18 +224,21 @@ impl Source {
                 Err(Error::DecodeError(_)) => continue,
                 Err(_) => return false,
             };
-            let spec = *decoded.spec();
             let frames = decoded.frames();
             if frames == 0 {
                 continue;
             }
-            let mut buf = SampleBuffer::<i16>::new(decoded.capacity() as u64, spec);
-            buf.copy_interleaved_ref(decoded);
+            let channels = decoded.num_planes().max(1);
+            let mut buf: Vec<i16> = Vec::new();
+            decoded.copy_to_vec_interleaved(&mut buf);
             if self.pending.is_empty() {
-                self.at = packet.ts();
+                // The first sample kept is the packet's time plus what
+                // the decoder trimmed from its start.
+                let trimmed = i64::try_from(packet.trim_start.get()).unwrap_or(0);
+                let first = packet.pts.get().saturating_add(trimmed);
+                self.at = u64::try_from(first).unwrap_or(0);
             }
-            let channels = spec.channels.count().max(1);
-            for frame in buf.samples().chunks(channels).take(frames) {
+            for frame in buf.chunks(channels).take(frames) {
                 let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
                 let n = i32::try_from(frame.len()).unwrap_or(1);
                 self.pending

@@ -521,38 +521,46 @@ fn wav_carries_id3_chapters() {
 /// gapless: its sample rate and the frames it holds.
 #[cfg(feature = "mp3")]
 fn decode_mp3(path: &Path) -> (u32, usize) {
-    use symphonia::core::codecs::DecoderOptions;
-    use symphonia::core::errors::Error;
-    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
     let file = std::fs::File::open(path).unwrap();
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("mp3");
-    let formats = FormatOptions {
-        enable_gapless: true,
-        ..FormatOptions::default()
-    };
-    let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &formats, &MetadataOptions::default())
+    let mut reader = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
         .unwrap();
-    let mut reader = probed.format;
-    let track = reader.default_track().unwrap().clone();
+    let track = reader.default_track(TrackType::Audio).unwrap().clone();
+    let params = track
+        .codec_params
+        .as_ref()
+        .unwrap()
+        .audio()
+        .unwrap()
+        .clone();
     let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .unwrap();
     let mut frames = 0;
     loop {
         match reader.next_packet() {
-            Ok(p) if p.track_id() == track.id => frames += decoder.decode(&p).unwrap().frames(),
-            Ok(_) => {}
-            Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Ok(Some(p)) if p.track_id == track.id => {
+                frames += decoder.decode(&p).unwrap().frames();
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => break,
             Err(e) => panic!("{e}"),
         }
     }
-    (track.codec_params.sample_rate.unwrap_or(0), frames)
+    (params.sample_rate.unwrap_or(0), frames)
 }
 
 /// MP3 in process, with no ffmpeg: it decodes back to the timeline's

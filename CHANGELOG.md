@@ -4,6 +4,10 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 ## [Unreleased]
 
+### Recorded audio: symphonia 0.6.1
+
+- **symphonia is 0.6.1.** The decoder of a DAISY book's recorded audio, from 0.5.5, with its new interface. One change in behavior was measured and allowed for: symphonia 0.6 drops an MP3's start delay itself when the file's encoder wrote the delay down (a LAME or Info tag), so textweaver now moves clip positions by its fixed 1,105 samples only in files without that tag. The owner's listening test of a DAISY book is still owed.
+
 ## [0.1.0-beta.8] - 2026-12-24
 
 ### The app
