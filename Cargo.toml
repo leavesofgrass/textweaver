@@ -298,8 +298,8 @@ ctrlc = { version = "3.4", features = ["termination"] }
 # and rten-tensor are declared with W3f's entries below), with PDF pages
 # rendered by hayro. Models download at run time, after the user confirms,
 # and are checked by SHA-256.
-rten-imageproc = "0.26.0"
-ocrs = { version = "0.13.1", default-features = false, features = ["onnx"] }
+rten-imageproc = "0.28.0"
+ocrs = { version = "0.14.0", default-features = false, features = ["onnx"] }
 # Embedded fonts and CMaps are off: OCR renders pages that have no text.
 hayro = { version = "0.7.1", default-features = false }
 # hayro's geometry types, for the device that finds a scanned page's single
@@ -326,10 +326,10 @@ rusqlite = { version = "0.41", default-features = false, features = ["bundled", 
 # the pure-Rust ONNX runtime (ADR-0023).
 # `rten_format` (RTen's own model files) is off: the models are ONNX.
 # `random` is for the noise Piper's voice graphs draw (RandomNormalLike).
-rten = { version = "0.26", default-features = false, features = ["onnx_format", "contrib", "random"] }
-rten-tensor = "0.26"
-rten-generate = { version = "0.26", features = ["text-decoder"] }
-rten-text = "0.26"
+rten = { version = "0.28", default-features = false, features = ["onnx_format", "contrib", "random"] }
+rten-tensor = "0.28"
+rten-generate = { version = "0.28", features = ["text-decoder"] }
+rten-text = "0.28"
 # Whisper's spectrogram (the FFT crate rten itself uses).
 rustfft = "6.4"
 # Pure-Rust eSpeak NG (GPL-3.0-or-later, as textweaver): Piper's phonemizer
