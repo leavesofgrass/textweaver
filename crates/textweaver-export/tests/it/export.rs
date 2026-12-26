@@ -973,6 +973,63 @@ fn a_stop_after_the_last_sentence_leaves_no_file() {
     assert!(!out.exists(), "a stopped export leaves no file");
 }
 
+/// A stopped export never touches a file that was already at the output
+/// path: an earlier export of the same name stays, byte for byte, and no
+/// private folder is left beside it. A finished export then replaces it.
+#[test]
+fn a_stop_keeps_the_file_that_was_already_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("book.wav");
+    std::fs::write(&out, b"an earlier export").unwrap();
+    let (mut backend, _) = RecordingBackend::new();
+    // Stopped at the first question, and stopped at the last.
+    for stop_at_end in [false, true] {
+        let err = export(
+            &book(),
+            &mut backend,
+            &out,
+            None,
+            None,
+            &ExportOptions::default(),
+            &mut |p| {
+                if !stop_at_end || (p.total > 0 && p.done == p.total) {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(err, ExportError::Cancelled), "{err}");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            b"an earlier export",
+            "the earlier file is as it was"
+        );
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 1, "nothing else is left: {left:?}");
+    }
+    let (mut backend, _) = RecordingBackend::new();
+    export(
+        &book(),
+        &mut backend,
+        &out,
+        None,
+        None,
+        &ExportOptions::default(),
+        &mut no_progress,
+    )
+    .unwrap();
+    assert_ne!(
+        std::fs::read(&out).unwrap(),
+        b"an earlier export",
+        "a finished export replaces the earlier file"
+    );
+}
+
 /// A stop during FLAC encoding (asked after synthesis, with the last
 /// count again) ends as `Cancelled` with no file and no subtitles, never
 /// as written.

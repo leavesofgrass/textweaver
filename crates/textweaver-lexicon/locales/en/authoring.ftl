@@ -100,6 +100,7 @@ citations-lookup-not-started = Could not start the lookup: { $error } Wait a mom
 citations-lookup-failed = Could not look up { $input }: { $error } Check the DOI, ISBN or PMID and the connection.
 citations-no-library-to-add-to = There is no library to add to: { -brand } keeps no files in this session.
 citations-library-save-failed = Could not save the library: { $error } Check that its folder can be written to.
+citations-library-unreadable = Could not read your library. The reference was not added. { $error } Nothing was changed. Check the library file { $file }.
 # $n is how many citations the document has.
 citations-found-no-library =
     { $n ->

@@ -100,6 +100,7 @@ citations-lookup-not-started = Impossible de démarrer la recherche : { $error }
 citations-lookup-failed = Impossible de rechercher { $input } : { $error } Vérifiez le DOI, l'ISBN ou le PMID et la connexion.
 citations-no-library-to-add-to = Il n'y a aucune bibliothèque où ajouter : { -brand } ne conserve aucun fichier dans cette session.
 citations-library-save-failed = Impossible d'enregistrer la bibliothèque : { $error } Vérifiez que son dossier est accessible en écriture.
+citations-library-unreadable = La référence n'a pas été ajoutée : votre bibliothèque de références n'a pas pu être lue. { $error } Rien n'a été modifié. Vérifiez le fichier de la bibliothèque { $file }.
 # $n is how many citations the document has.
 citations-found-no-library =
     { $n ->

@@ -19,6 +19,11 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 - **ureq is 3.6.0.** The HTTP library behind catalogs, citation lookups, component downloads and opening a web page, from 3.5.2. ureq 3.6 made aws-lc-rs, Amazon's library, its default cryptography; textweaver keeps ring, which it already used, by the owner's decision. ureq is built without a provider of its own, and each of the four places that makes a client hands it rustls's ring provider. No aws-lc package is in the lock file.
 
+### Fixes: two ways to lose a file
+
+- **A stopped export leaves an earlier file alone.** Stopping an audio or video export removed the file at the output name, even one made by an earlier export. The file is now made in a private folder beside the output and moved into place only when the export has finished, so a stop or a failure leaves a file that was already there as it was.
+- **Add reference never writes over a library it cannot read.** When your reference library file could not be read, "Add reference" saved a new library that held only the new reference. It now stops and says "Could not read your library. The reference was not added.", with the reason and the file's name, and changes nothing.
+
 ## [0.1.0-beta.8] - 2026-12-24
 
 ### The app

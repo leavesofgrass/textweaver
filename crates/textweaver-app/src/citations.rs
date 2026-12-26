@@ -472,15 +472,27 @@ impl App {
                 return;
             }
         };
-        let (folder, user) = self.libraries();
+        let (folder, _) = self.libraries();
         let mut lib = match folder {
             Some(f) => f,
             None => match self.user_library_file() {
-                Some(p) => {
-                    let mut u = user;
-                    u.set_path(p);
-                    u
-                }
+                // The user library is loaded here, not taken from
+                // `libraries()`, which turns a file that cannot be read
+                // into an empty library. Saving that would write over
+                // every reference the file holds. A missing file is an
+                // empty library; an unreadable one stops the add.
+                Some(p) => match Library::load(&p) {
+                    Ok(u) => u,
+                    Err(e) => {
+                        self.speech.earcon(textweaver_speech::Earcon::Error);
+                        let msg = self.msg_args(
+                            "citations-library-unreadable",
+                            &args!["error" => e.to_string(), "file" => p.display().to_string()],
+                        );
+                        self.error(&msg);
+                        return;
+                    }
+                },
                 None => {
                     let msg = self.msg("citations-no-library-to-add-to");
                     self.error(&msg);

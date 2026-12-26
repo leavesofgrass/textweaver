@@ -130,6 +130,7 @@ citations-lookup-not-started = تعذّر بدء البحث: { $error } انتظ
 citations-lookup-failed = تعذّر البحث عن { $input }: { $error } تحقّق من رقم DOI أو ISBN أو PMID ومن الاتصال.
 citations-no-library-to-add-to = لا توجد مكتبة لإضافة إليها: لا يحتفظ { -brand } بملفات في هذه الجلسة.
 citations-library-save-failed = تعذّر حفظ المكتبة: { $error } تحقّق من إمكانية الكتابة في مجلده.
+citations-library-unreadable = لم يُضَف المرجع: تعذّرت قراءة مكتبة المراجع. { $error } لم يتغيّر شيء. تحقّق من ملف المكتبة { $file }.
 # $n is how many citations the document has.
 citations-found-no-library =
     { $n ->

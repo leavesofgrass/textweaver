@@ -40,7 +40,10 @@
 //! sentences, and during encoding: the progress callback is asked again,
 //! with the last count, between encoded blocks (and every 100 ms while
 //! ffmpeg runs, which is then stopped). A stop at any step ends in
-//! [`ExportError::Cancelled`] with no output file left behind.
+//! [`ExportError::Cancelled`] with no output file left behind. The file is
+//! made in a private folder beside the output and moved into place only
+//! on success, so a stop or a failure leaves a file that was already at
+//! the output path as it was.
 
 pub mod chapters;
 pub mod cues;
@@ -431,23 +434,44 @@ pub fn export(
         (*progress.borrow_mut())(p)
     };
     let stop = || (*progress.borrow_mut())(last.get()).is_break();
-    let result = export_inner(doc, backend, out, format, ffmpeg, opts, &mut tracked, &stop)
-        .and_then(|r| {
-            if stop() {
-                Err(ExportError::Cancelled)
-            } else {
-                Ok(r)
-            }
-        });
-    let (timeline, ffmpeg_used, video_stats) = match result {
-        Ok(r) => r,
-        Err(e) => {
-            if matches!(e, ExportError::Cancelled) {
-                let _ = std::fs::remove_file(out);
-            }
-            return Err(e);
+    // The file is made in a private folder beside `out` and moved into
+    // place only when the export has succeeded. A stop or a failure
+    // therefore never touches a file that was already at `out`: an
+    // earlier export of the same name stays as it was.
+    let out_dir = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let out_name = out
+        .file_name()
+        .ok_or_else(|| ExportError::UnsupportedFormat(out.into()))?;
+    let stage = tempfile::Builder::new()
+        .prefix(".textweaver-export-")
+        .tempdir_in(out_dir)
+        .map_err(|e| ExportError::io(out_dir, e))?;
+    let staged = stage.path().join(out_name);
+    let result = export_inner(
+        doc,
+        backend,
+        &staged,
+        format,
+        ffmpeg,
+        opts,
+        &mut tracked,
+        &stop,
+    )
+    .and_then(|r| {
+        if stop() {
+            Err(ExportError::Cancelled)
+        } else {
+            Ok(r)
         }
-    };
+    });
+    // On an error the private folder, and any partial file in it, goes
+    // when `stage` is dropped.
+    let (timeline, ffmpeg_used, video_stats) = result?;
+    std::fs::rename(&staged, out).map_err(|e| ExportError::io(out, e))?;
+    drop(stage);
     let subtitles_path = match (subtitles_to, sub_format) {
         (Some(req), Some(f)) => {
             let mut meta = opts.captions.clone();

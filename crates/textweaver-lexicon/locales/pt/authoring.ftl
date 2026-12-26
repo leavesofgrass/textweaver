@@ -100,6 +100,7 @@ citations-lookup-not-started = Não foi possível iniciar a busca: { $error } Ag
 citations-lookup-failed = Não foi possível encontrar { $input }: { $error } Verifique o DOI, o ISBN ou o PMID e a conexão.
 citations-no-library-to-add-to = Não há biblioteca para adicionar: o { -brand } não guarda arquivos nesta sessão.
 citations-library-save-failed = Não foi possível salvar a biblioteca: { $error } Verifique se a pasta dele pode ser gravada.
+citations-library-unreadable = A referência não foi adicionada: não foi possível ler a sua biblioteca de referências. { $error } Nada foi alterado. Verifique o arquivo da biblioteca { $file }.
 # $n is how many citations the document has.
 citations-found-no-library =
     { $n ->

@@ -531,6 +531,41 @@ fn a_reference_is_added_by_doi_off_the_ui_thread() {
     assert!(r.app.wait_for_background(Duration::from_secs(1)));
 }
 
+/// A reference library that cannot be read is never written over: the
+/// add is refused in words and the file stays byte for byte.
+#[test]
+fn adding_a_reference_never_writes_over_an_unreadable_library() {
+    let mut r = Rig::new();
+    r.open("paper.md", "# Paper\n");
+    let library = r.paths.data_dir.join("references.json");
+    std::fs::create_dir_all(&r.paths.data_dir).unwrap();
+    // Years of references, with one damaged character.
+    let damaged = "[{\"id\": \"dahl1988\", \"title\": \"Matilda\"},, ]";
+    std::fs::write(&library, damaged).unwrap();
+    let body =
+        std::fs::read_to_string(Rig::fixtures().join("recorded/doi-nature12373.json")).unwrap();
+    r.app.set_citation_client(Arc::new(move || {
+        Box::new(textweaver_app::cite::RecordedClient::new().with(
+            "https://doi.org/10.1038/nature12373",
+            200,
+            &body,
+        ))
+    }));
+    r.act(ActionId::AddReference);
+    r.send(Command::Answer(
+        "https://doi.org/10.1038/nature12373".into(),
+    ));
+    r.wait();
+    assert!(
+        r.status()
+            .contains("Could not read your library. The reference was not added."),
+        "{}",
+        r.status()
+    );
+    assert!(r.status().contains("references.json"), "{}", r.status());
+    assert_eq!(std::fs::read_to_string(&library).unwrap(), damaged);
+}
+
 // Export and preview.
 
 /// Wave 5, W5x: `y` and `n` answer "Open it? y or n" while a list is

@@ -100,6 +100,7 @@ citations-lookup-not-started = Das Nachschlagen konnte nicht gestartet werden: {
 citations-lookup-failed = { $input } konnte nicht nachgeschlagen werden: { $error } Prüfen Sie die DOI, ISBN oder PMID und die Verbindung.
 citations-no-library-to-add-to = Es gibt keine Bibliothek zum Hinzufügen: { -brand } hält in dieser Sitzung keine Dateien.
 citations-library-save-failed = Die Bibliothek konnte nicht gespeichert werden: { $error } Prüfen Sie, ob in seinen Ordner geschrieben werden kann.
+citations-library-unreadable = Die Quelle wurde nicht hinzugefügt: Ihre Literaturbibliothek konnte nicht gelesen werden. { $error } Es wurde nichts geändert. Prüfen Sie die Bibliotheksdatei { $file }.
 # $n is how many citations the document has.
 citations-found-no-library =
     { $n ->
