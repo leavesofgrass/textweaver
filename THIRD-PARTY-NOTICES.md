@@ -1178,7 +1178,7 @@ textweaver is built from these Rust crates. Each licence below lists the crates 
 
 Licences, with the number of crates under each:
 
-- Apache License 2.0: 589
+- Apache License 2.0: 588
 - MIT License: 199
 - BSD 3-Clause "New" or "Revised" License: 31
 - ISC License: 30
@@ -13987,7 +13987,7 @@ Used by:
 - memo-map 0.3.4, https://github.com/mitsuhiko/memo-map
 - metal 0.33.0, https://github.com/gfx-rs/metal-rs
 - minijinja 2.24.0, https://github.com/mitsuhiko/minijinja
-- muda 0.20.0, https://github.com/tauri-apps/muda
+- muda 0.22.3, https://github.com/tauri-apps/muda
 - ndarray 0.16.1, https://github.com/rust-ndarray/ndarray
 - num-bigint 0.4.8, https://github.com/rust-num/num-bigint
 - num-complex 0.4.6, https://github.com/rust-num/num-complex
@@ -18405,7 +18405,6 @@ Used by:
 - fdeflate 0.3.7, https://github.com/image-rs/fdeflate
 - fearless_simd 0.4.1, https://github.com/linebender/fearless_simd
 - finl_unicode 1.5.0, https://github.com/dahosek/finl_unicode
-- flatbuffers 24.12.23, https://github.com/google/flatbuffers
 - gpu-descriptor-types 0.2.0, https://github.com/zakarumych/gpu-descriptor
 - gpu-descriptor 0.3.2, https://github.com/zakarumych/gpu-descriptor
 - guillotiere 0.7.0, https://github.com/nical/guillotiere
@@ -18454,7 +18453,7 @@ Used by:
 - objc2-core-text 0.3.2, https://github.com/madsmtm/objc2
 - objc2-core-video 0.3.2, https://github.com/madsmtm/objc2
 - objc2-quartz-core 0.3.2, https://github.com/madsmtm/objc2
-- ocrs 0.13.1, https://github.com/robertknight/ocrs
+- ocrs 0.14.0, https://github.com/robertknight/ocrs
 - owned_ttf_parser 0.25.3, https://github.com/alexheretic/owned-ttf-parser
 - paste 1.0.15, https://github.com/dtolnay/paste
 - pdf-writer 0.15.0, https://github.com/typst/pdf-writer
@@ -18471,19 +18470,19 @@ Used by:
 - rcgen 0.14.12, https://github.com/rustls/rcgen
 - resvg 0.47.0, https://github.com/linebender/resvg
 - rodio 0.22.2, https://github.com/RustAudio/rodio
-- rten-base 0.26.0, https://github.com/robertknight/rten
-- rten-gemm 0.26.0, https://github.com/robertknight/rten
-- rten-generate 0.26.0, https://github.com/robertknight/rten
-- rten-imageproc 0.26.0, https://github.com/robertknight/rten
-- rten-model-file 0.26.0, https://github.com/robertknight/rten
-- rten-onnx 0.26.0, https://github.com/robertknight/rten
-- rten-parallel 0.26.0, https://github.com/robertknight/rten
-- rten-shape-inference 0.26.0, https://github.com/robertknight/rten
-- rten-simd 0.26.0, https://github.com/robertknight/rten
-- rten-tensor 0.26.0, https://github.com/robertknight/rten
-- rten-text 0.26.0, https://github.com/robertknight/rten
-- rten-vecmath 0.26.0, https://github.com/robertknight/rten
-- rten 0.26.0, https://github.com/robertknight/rten
+- rten-base 0.28.0, https://github.com/robertknight/rten
+- rten-gemm 0.28.0, https://github.com/robertknight/rten
+- rten-generate 0.28.0, https://github.com/robertknight/rten
+- rten-imageproc 0.28.0, https://github.com/robertknight/rten
+- rten-onnx 0.28.0, https://github.com/robertknight/rten
+- rten-parallel 0.28.0, https://github.com/robertknight/rten
+- rten-sequence 0.28.0, https://github.com/robertknight/rten
+- rten-shape-inference 0.28.0, https://github.com/robertknight/rten
+- rten-simd 0.28.0, https://github.com/robertknight/rten
+- rten-tensor 0.28.0, https://github.com/robertknight/rten
+- rten-text 0.28.0, https://github.com/robertknight/rten
+- rten-vecmath 0.28.0, https://github.com/robertknight/rten
+- rten 0.28.0, https://github.com/robertknight/rten
 - rumqttc 0.25.1, https://github.com/bytebeamio/rumqtt
 - rustc-hash 2.1.3, https://github.com/rust-lang/rustc-hash
 - rustversion 1.0.23, https://github.com/dtolnay/rustversion
@@ -24217,7 +24216,7 @@ THE SOFTWARE.
 Used by:
 
 - fancy-regex 0.16.2, https://github.com/fancy-regex/fancy-regex
-- fancy-regex 0.18.0, https://github.com/fancy-regex/fancy-regex
+- fancy-regex 0.19.2, https://github.com/fancy-regex/fancy-regex
 
 ```text
 The MIT License

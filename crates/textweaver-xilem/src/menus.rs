@@ -478,12 +478,13 @@ mod native {
     /// process: muda keeps one handler.
     pub fn listen(proxy: EventLoopProxy, window_id: WindowId) {
         let proxy = Mutex::new(proxy);
-        MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
+        // muda 0.22 takes the handler as a shared `Arc`.
+        MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
             if let Ok(p) = proxy.lock() {
                 let picked = MenuPicked(e.id().0.clone());
                 let _ = p.send_event(MasonryUserEvent::AsyncAction(window_id, Box::new(picked)));
             }
-        }));
+        })));
     }
 
     /// Shows `entries` as the window's native context menu at `at` (the
