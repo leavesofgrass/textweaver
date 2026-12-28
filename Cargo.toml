@@ -257,7 +257,10 @@ krilla = "0.8"
 # Citations (Agent P): bibliography model and CSL styles, BibTeX, blocking HTTP
 hayagriva = "0.10"
 biblatex = "0.12"
-ureq = { version = "3.4", default-features = false, features = ["rustls"] }
+# No `rustls` feature: in ureq 3.6 it brings aws-lc-rs (C code). The
+# workspace keeps ring (the owner's decision), so each agent is given
+# rustls's ring provider by hand.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # B1-c2 (Friday, October 9, 2026): the system credential store for the
 # components source's GitHub token (Windows Credential Manager, macOS
 # Keychain, Linux Secret Service through zbus, so no C library). Pinned to

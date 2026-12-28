@@ -87,6 +87,7 @@ catalogs = [
     # Basic's base64, and addresses read and joined as the catalog crate
     # reads them.
     "dep:ureq",
+    "dep:rustls",
     "dep:ring",
     "dep:md-5",
     "dep:base64",
@@ -167,6 +168,8 @@ textweaver-catalog = { workspace = true, optional = true }
 # checked resolver); md-5 and base64 for sign-in; url and
 # percent-encoding for addresses, as the catalog crate reads them.
 ureq = { workspace = true, optional = true }
+# The ring provider handed to ureq (catalog_http::net).
+rustls = { workspace = true, optional = true }
 md-5 = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
 url = { workspace = true, optional = true }

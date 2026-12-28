@@ -298,10 +298,21 @@ pub struct UreqClient {
 impl UreqClient {
     /// A client with the given overall timeout per request.
     pub fn new(timeout: Duration) -> Self {
+        // rustls marks ring deprecated for having no post-quantum key
+        // exchange; the workspace keeps it (pure Rust, the owner's decision).
+        #[allow(deprecated)]
+        let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .user_agent(USER_AGENT)
+            // ring, by hand: ureq 3.6's own `rustls` feature would bring
+            // aws-lc-rs (C code), and the workspace keeps ring.
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .unversioned_rustls_crypto_provider(ring)
+                    .build(),
+            )
             .build();
         UreqClient {
             agent: config.into(),

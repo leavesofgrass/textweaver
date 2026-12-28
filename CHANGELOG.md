@@ -8,9 +8,14 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 - **muda is 0.22.3.** The native menu library of the graphical app on Windows and macOS, from 0.20.0. Its event handler is now passed as a shared `Arc`; `menus::listen` wraps it so.
 - **ocrs is 0.14.0 and the rten crates are 0.28.** The OCR engine and the ONNX runtime it shares with dictation and the Piper voices, from 0.13.1 and 0.26. No code changed. No ocrs release uses rten 0.27.
+
 ### Recorded audio: symphonia 0.6.1
 
 - **symphonia is 0.6.1.** The decoder of a DAISY book's recorded audio, from 0.5.5, with its new interface. One change in behavior was measured and allowed for: symphonia 0.6 drops an MP3's start delay itself when the file's encoder wrote the delay down (a LAME or Info tag), so textweaver now moves clip positions by its fixed 1,105 samples only in files without that tag. The owner's listening test of a DAISY book is still owed.
+
+### Web requests: ureq 3.6.0, still with ring
+
+- **ureq is 3.6.0.** The HTTP library behind catalogs, citation lookups, component downloads and opening a web page, from 3.5.2. ureq 3.6 made aws-lc-rs, Amazon's library, its default cryptography; textweaver keeps ring, which it already used, by the owner's decision. ureq is built without a provider of its own, and each of the four places that makes a client hands it rustls's ring provider. No aws-lc package is in the lock file.
 
 ## [0.1.0-beta.8] - 2026-12-24
 

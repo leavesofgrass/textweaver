@@ -138,6 +138,10 @@ pub(crate) fn http_get(
     headers: &[(&str, String)],
 ) -> Result<Fetched, String> {
     use std::time::Duration;
+    // rustls marks ring deprecated for having no post-quantum key
+    // exchange; the workspace keeps it (pure Rust, the owner's decision).
+    #[allow(deprecated)]
+    let ring = std::sync::Arc::new(rustls::crypto::ring::default_provider());
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_recv_body(Some(Duration::from_secs(120)))
@@ -145,6 +149,13 @@ pub(crate) fn http_get(
         // go out with a request (the owner's rule).
         .user_agent(crate::USER_AGENT)
         .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
+        // ring, by hand: ureq 3.6's own `rustls` feature would bring
+        // aws-lc-rs (C code), and the workspace keeps ring.
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(ring)
+                .build(),
+        )
         .build()
         .into();
     let mut req = agent.get(address);
