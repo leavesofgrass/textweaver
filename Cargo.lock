@@ -241,7 +241,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -444,7 +444,7 @@ dependencies = [
  "nom 7.1.3",
  "num-traits",
  "rusticata-macros",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "time",
 ]
 
@@ -1381,7 +1381,7 @@ dependencies = [
  "cached_proc_macro_types",
  "hashbrown 0.16.1",
  "parking_lot",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "web-time",
 ]
 
@@ -1418,7 +1418,7 @@ dependencies = [
  "log",
  "quick-xml 0.42.0",
  "serde",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -1490,7 +1490,7 @@ dependencies = [
  "rand_distr",
  "rayon",
  "safetensors 0.7.0",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "yoke",
  "zip 7.2.0",
 ]
@@ -1526,7 +1526,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f7dae1365590d4845a713f73a2159e573a56f26f58e6d47e3478f8d8e0e344d"
 dependencies = [
  "carta-ast",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -2292,7 +2292,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote 1.0.47",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2655,7 +2655,7 @@ dependencies = [
  "serde",
  "serde_json",
  "spin 0.10.1",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 0.9.12+spec-1.1.0",
  "variadics_please",
  "wasm-bindgen-futures",
@@ -2837,7 +2837,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
 dependencies = [
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -4124,7 +4124,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "windows 0.62.2",
 ]
 
@@ -4242,7 +4242,7 @@ dependencies = [
  "smallvec",
  "strum 0.28.0",
  "strum_macros 0.28.0",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "trie-rs",
  "unicode-blocks",
  "unicode-script",
@@ -4350,7 +4350,7 @@ dependencies = [
  "roman-numerals-rs 3.1.0",
  "serde",
  "serde_yaml",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unic-langid",
  "unicode-segmentation",
  "unscanny",
@@ -5145,7 +5145,7 @@ dependencies = [
  "libloading 0.8.9",
  "log",
  "simd_cesu8",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "walkdir",
  "windows-link 0.2.1",
 ]
@@ -5235,7 +5235,7 @@ checksum = "bde5057d6143cc94e861d90f591b9303d6716c6b9602309150bd068853c10899"
 dependencies = [
  "hashbrown 0.16.1",
  "portable-atomic",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -5559,7 +5559,7 @@ dependencies = [
  "rayon",
  "sha2 0.11.0",
  "stringprep",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "weezl 0.2.1",
 ]
 
@@ -5795,7 +5795,7 @@ dependencies = [
  "sxd-xpath-no-unsafe",
  "unicode-script",
  "yaml-rust",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -6022,7 +6022,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "png",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "windows-sys 0.61.2",
 ]
 
@@ -6054,7 +6054,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unicode-ident",
 ]
 
@@ -6080,7 +6080,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unicode-ident",
 ]
 
@@ -6847,7 +6847,7 @@ dependencies = [
  "rten-imageproc",
  "rten-sequence",
  "rten-tensor",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wasm-bindgen",
 ]
 
@@ -7722,7 +7722,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "rustls",
  "socket2",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "tracing",
  "web-time",
@@ -7744,7 +7744,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tinyvec",
  "tracing",
  "web-time",
@@ -7943,7 +7943,7 @@ dependencies = [
  "palette",
  "serde",
  "strum 0.28.0",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unicode-segmentation",
  "unicode-truncate",
  "unicode-width",
@@ -8147,7 +8147,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -8325,7 +8325,7 @@ dependencies = [
  "dasp_sample",
  "num-rational",
  "rtrb",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -8568,7 +8568,7 @@ dependencies = [
  "flume",
  "futures-util",
  "log",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tokio",
  "tokio-stream",
  "tokio-util",
@@ -9263,7 +9263,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.5",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -9709,7 +9709,7 @@ dependencies = [
  "regex-syntax",
  "serde",
  "serde_derive",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "walkdir",
 ]
 
@@ -9897,11 +9897,11 @@ dependencies = [
  "textweaver-fonts",
  "textweaver-store",
  "textweaver-text",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
  "unicode-segmentation",
  "unicode-width",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -9958,13 +9958,13 @@ dependencies = [
  "textweaver-theme",
  "textweaver-vault",
  "textweaver-writers",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
  "ureq",
  "url",
  "windows 0.62.2",
  "windows-core 0.62.2",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -9981,7 +9981,7 @@ dependencies = [
  "tempfile",
  "textweaver-core",
  "textweaver-speech",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10009,7 +10009,7 @@ dependencies = [
  "roxmltree 0.21.3",
  "serde",
  "serde_json",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "url",
 ]
 
@@ -10027,7 +10027,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "ureq",
 ]
 
@@ -10079,10 +10079,10 @@ dependencies = [
  "tempfile",
  "textweaver-components",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
  "ureq",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -10106,7 +10106,7 @@ dependencies = [
  "textweaver-text",
  "textweaver-vault",
  "textweaver-writers",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "walkdir",
 ]
 
@@ -10119,7 +10119,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10157,7 +10157,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10172,7 +10172,7 @@ dependencies = [
  "textweaver-enginehost",
  "textweaver-speech",
  "textweaver-store",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10186,7 +10186,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unicode-segmentation",
 ]
 
@@ -10201,7 +10201,7 @@ dependencies = [
  "tempfile",
  "textweaver-core",
  "textweaver-speech",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "windows 0.62.2",
 ]
 
@@ -10259,7 +10259,7 @@ dependencies = [
  "textweaver-text",
  "textweaver-theme",
  "textweaver-writers",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "vorbis_rs",
 ]
 
@@ -10271,7 +10271,7 @@ dependencies = [
  "tempfile",
  "textweaver-components",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10304,10 +10304,10 @@ dependencies = [
  "textweaver-store",
  "textweaver-text",
  "textweaver-vault",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
  "ureq",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -10328,7 +10328,7 @@ dependencies = [
  "bitflags 2.13.2",
  "serde",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10349,7 +10349,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10361,7 +10361,7 @@ dependencies = [
  "serde",
  "serde_json",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10372,7 +10372,7 @@ dependencies = [
  "mathcat",
  "textweaver-core",
  "textweaver-math",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10409,7 +10409,7 @@ dependencies = [
  "tempfile",
  "textweaver-components",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "zune-jpeg",
 ]
 
@@ -10432,7 +10432,7 @@ dependencies = [
  "textweaver-core",
  "textweaver-enginehost",
  "textweaver-speech",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10443,7 +10443,7 @@ dependencies = [
  "qrcode",
  "rqrr",
  "textweaver-ocr",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10465,7 +10465,7 @@ dependencies = [
  "textweaver-math",
  "textweaver-text",
  "textweaver-theme",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "two-face",
 ]
 
@@ -10479,7 +10479,7 @@ dependencies = [
  "textweaver-core",
  "textweaver-enginehost",
  "textweaver-speech",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "windows 0.62.2",
 ]
 
@@ -10500,7 +10500,7 @@ dependencies = [
  "textweaver-math",
  "textweaver-mathcat",
  "textweaver-store",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
  "windows 0.62.2",
 ]
@@ -10517,7 +10517,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
 ]
 
@@ -10543,7 +10543,7 @@ dependencies = [
  "tempfile",
  "textweaver-core",
  "textweaver-store",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10557,7 +10557,7 @@ dependencies = [
  "serde",
  "serde_json",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "unicode-segmentation",
 ]
 
@@ -10570,7 +10570,7 @@ dependencies = [
  "serde",
  "tempfile",
  "textweaver-core",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "toml 1.1.6+spec-1.1.0",
 ]
 
@@ -10604,7 +10604,7 @@ dependencies = [
  "tempfile",
  "textweaver-core",
  "textweaver-store",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -10625,8 +10625,8 @@ dependencies = [
  "textweaver-mathcat",
  "textweaver-store",
  "textweaver-text",
- "thiserror 2.0.21",
- "zip 9.10.0",
+ "thiserror 2.0.27",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -10671,11 +10671,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
 dependencies = [
- "thiserror-impl 2.0.21",
+ "thiserror-impl 2.0.27",
 ]
 
 [[package]]
@@ -10691,13 +10691,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
 dependencies = [
  "proc-macro2 1.0.107",
  "quote 1.0.47",
  "syn 3.0.10",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -11088,7 +11089,7 @@ dependencies = [
  "bindgen",
  "cc",
  "paste",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tracel-llvm-bundler",
 ]
 
@@ -11665,7 +11666,7 @@ dependencies = [
  "png",
  "skrifa 0.40.0",
  "static_assertions",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "vello_encoding",
  "vello_shaders",
  "wgpu 28.0.0",
@@ -11696,7 +11697,7 @@ dependencies = [
  "png",
  "skrifa 0.40.0",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -11713,7 +11714,7 @@ dependencies = [
  "peniko",
  "png",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -11730,7 +11731,7 @@ dependencies = [
  "peniko",
  "png",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
 ]
 
 [[package]]
@@ -11780,7 +11781,7 @@ dependencies = [
  "bytemuck",
  "hashbrown 0.16.1",
  "log",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "vello_api",
  "vello_common 0.0.7",
  "vello_sparse_shaders",
@@ -11796,7 +11797,7 @@ dependencies = [
  "bytemuck",
  "log",
  "naga 28.0.0",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "vello_encoding",
 ]
 
@@ -11838,7 +11839,7 @@ dependencies = [
  "aotuv_lancer_vorbis_sys",
  "errno",
  "ogg_next_sys",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tinyvec",
 ]
 
@@ -12292,7 +12293,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wgpu-core-deps-apple 26.0.0",
  "wgpu-core-deps-emscripten 26.0.0",
  "wgpu-core-deps-windows-linux-android 26.0.0",
@@ -12324,7 +12325,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wgpu-core-deps-apple 28.0.0",
  "wgpu-core-deps-emscripten 28.0.0",
  "wgpu-core-deps-windows-linux-android 28.0.0",
@@ -12426,7 +12427,7 @@ dependencies = [
  "raw-window-handle",
  "renderdoc-sys",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wasm-bindgen",
  "web-sys",
  "wgpu-types 26.0.0",
@@ -12474,7 +12475,7 @@ dependencies = [
  "raw-window-handle",
  "renderdoc-sys",
  "smallvec",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "wasm-bindgen",
  "web-sys",
  "wgpu-types 28.0.0",
@@ -12492,7 +12493,7 @@ dependencies = [
  "bytemuck",
  "js-sys",
  "log",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "web-sys",
 ]
 
@@ -13062,7 +13063,7 @@ dependencies = [
  "log",
  "os_pipe",
  "rustix 1.1.5",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "tree_magic_mini",
  "wayland-backend",
  "wayland-client",
@@ -13160,7 +13161,7 @@ dependencies = [
  "oid-registry",
  "ring",
  "rusticata-macros",
- "thiserror 2.0.21",
+ "thiserror 2.0.27",
  "time",
 ]
 
@@ -13234,7 +13235,7 @@ dependencies = [
  "textweaver-sapi",
  "textweaver-sync",
  "textweaver-text",
- "zip 9.10.0",
+ "zip 9.10.1",
 ]
 
 [[package]]
@@ -13537,9 +13538,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.10.0"
+version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "bzip2",
  "constant_time_eq",
@@ -13584,15 +13585,15 @@ dependencies = [
 
 [[package]]
 name = "zune-core"
-version = "0.5.5"
+version = "0.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3514e5fd6f1c692bc739bae3db0800e91556c305919b06c4d757f69be1da4453"
+checksum = "7a0c9618cb48dd637f299644aee840956c4e0a4c758e53740bed4f0a780c595a"
 
 [[package]]
 name = "zune-jpeg"
-version = "0.5.17"
+version = "0.5.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6eb1cee40a2340f6da285a47e41ff72a40a3a62b23ded56a1612683014489165"
+checksum = "e39092388c778273591853da532df6a144145767ed5e4f7ab7c909e1bd59ca15"
 dependencies = [
  "zune-core",
 ]
