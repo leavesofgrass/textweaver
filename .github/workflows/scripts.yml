@@ -141,6 +141,8 @@ jobs:
         shell: bash
         run: |
           bash scripts/install-linux.sh --dry-run --yes --uninstall
+          # Uninstall keeps the user's data: run in a throwaway home folder.
+          bash scripts/test-uninstall-keeps-data.sh
           bash scripts/install-linux.sh --dry-run --yes --release v0.1.0-beta.8 | tee release.txt
           grep -F 'textweaver-0.1.0-beta.8-linux-x86_64' release.txt
           grep -F 'SHA256SUMS.txt' release.txt

@@ -56,7 +56,7 @@ git clone https://github.com/leavesofgrass/textweaver
 
 The app is always installed, since it is the program itself. On Windows the script offers two Start menu shortcuts: "textweaver app", which starts `textweaver.exe`, and "textweaver terminal", which opens the terminal reader, `tw.exe`, in Windows Terminal. On Linux it adds two menu entries, "textweaver" for the app and "textweaver terminal reader". An install made by an earlier release is upgraded in place: the scripts remove the old app, `textweaver-gui`, and the shortcuts, links, and menu entries they made for it, and only those. The `--gui` option is no longer needed; it still installs the separate app of a release up to beta 2 when you ask for one with `--release`. <!-- history -->
 
-Each script also accepts `--uninstall`, which removes textweaver, its links, and its shortcuts or menu entries.
+Each script also accepts `--uninstall`, which removes textweaver, its links, and its shortcuts or menu entries. It keeps your settings and your data: reading positions, notes, study cards, the library, and installed components. On Linux, where the installer's files and your data share the folder `~/.local/share/textweaver`, it removes from that folder only the install list (`install-manifest.txt`) and the helper scripts in `scripts`.
 
 To update later, run the update script for your system:
 

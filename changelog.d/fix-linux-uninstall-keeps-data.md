@@ -1,0 +1,2 @@
+### Security and privacy
+- **On Linux, uninstalling keeps your data.** `scripts/install-linux.sh --uninstall` removed the whole folder `~/.local/share/textweaver`, which with the default prefix is also where textweaver keeps reading positions, notes, study cards, the library, and installed components. It now removes from that folder only the files the installer put there, the install list and the helper scripts, and removes the folder only when it is then empty. macOS and Windows were not affected.

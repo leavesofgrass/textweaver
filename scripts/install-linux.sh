@@ -969,7 +969,8 @@ remove_path_line() {
 
 uninstall() {
   say "This removes textweaver from $PREFIX: the program and its tw link (or the AppImage), an earlier release's app, engine hosts, dictionaries, guides, manual pages, menu entries, and icon."
-  say "It keeps your settings, reading positions, and notes, and it does not remove system packages or Rust."
+  say "From $DATADIR it removes only the installer's own files: the install list and the helper scripts."
+  say "It keeps your settings and your data: reading positions, notes, study cards, the library, and installed components. It does not remove system packages or Rust."
   local tw=""
   if [ -x "$LIBDIR/tw" ]; then
     tw="$LIBDIR/tw"
@@ -980,7 +981,7 @@ uninstall() {
     say "Your settings stay here:"
     "$tw" settings path 2> /dev/null || true
   fi
-  if [ ! -e "$LIBDIR" ] && [ ! -e "$DOCDIR" ] && [ ! -e "$DATADIR" ] && [ ! -L "$BINDIR/tw" ] \
+  if [ ! -e "$LIBDIR" ] && [ ! -e "$DOCDIR" ] && [ ! -e "$MANIFEST" ] && [ ! -e "$DATADIR/scripts" ] && [ ! -L "$BINDIR/tw" ] \
     && [ ! -e "$BINDIR/textweaver.AppImage" ] && [ ! -e "$GUILIBDIR" ] \
     && [ ! -e "$BINDIR/textweaver-gui.AppImage" ] && [ "$DRY_RUN" = 0 ]; then
     say "textweaver is not installed in $PREFIX, so there is nothing to remove."
@@ -1008,8 +1009,26 @@ uninstall() {
       esac
     fi
   done
-  for f in "$LIBDIR" "$GUILIBDIR" "$DOCDIR" "$DATADIR"; do
+  for f in "$LIBDIR" "$GUILIBDIR" "$DOCDIR"; do
     if [ -e "$f" ] || [ "$DRY_RUN" = 1 ]; then ir rm -rf "$f"; fi
+  done
+  # With the default prefix, $DATADIR is also the program's own data folder
+  # (reading positions, notes, the library), so it is never removed whole:
+  # only the files the installer put there, by name, and then each folder
+  # only when it is empty.
+  for f in "$MANIFEST" "$DATADIR/scripts/install-linux.sh" "$DATADIR/scripts/update.sh" \
+    "$DATADIR/scripts/doctor.sh" "$DATADIR/scripts/speech-check.sh" \
+    "$DATADIR/scripts/convert-folder.sh" "$DATADIR/scripts/README.md"; do
+    if [ -e "$f" ] || [ "$DRY_RUN" = 1 ]; then ir rm -f "$f"; fi
+  done
+  for f in "$DATADIR/scripts" "$DATADIR"; do
+    if [ "$DRY_RUN" = 1 ]; then
+      say "Would remove $f, if it is then empty."
+    elif [ -d "$f" ] && [ -z "$(ls -A "$f" 2> /dev/null)" ]; then
+      ir rmdir "$f"
+    elif [ -d "$f" ]; then
+      say "Keeping $f: it holds files that the installer did not put there."
+    fi
   done
   for f in "$BINDIR/textweaver.AppImage" "$BINDIR/textweaver-gui.AppImage" "$MANDIR/textweaver.1" "$MANDIR/tw.1" \
     "$APPDIR/textweaver.desktop" "$APPDIR/textweaver-terminal.desktop" "$APPDIR/textweaver-gui.desktop" \
