@@ -55,7 +55,7 @@ jobs:
       # headings, labels, text alternatives, and references.
       - name: Site accessibility checks
         run: python tools/check_site_a11y.py
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-about@0.9.3
       # Every generated file, through the same command as dev-check
@@ -95,7 +95,7 @@ jobs:
         with:
           key: xtask
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2
         with:
           tool: cargo-about@0.9.3
       - name: docs/keyboard.md is current
