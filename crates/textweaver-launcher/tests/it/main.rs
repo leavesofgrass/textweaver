@@ -4,7 +4,8 @@
 //! example, which `cargo test` builds) are put in a folder of their own.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
 
 const EXE: &str = std::env::consts::EXE_SUFFIX;
 
@@ -29,6 +30,7 @@ fn fake() -> PathBuf {
 fn install(with_target: bool) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let tw = dir.path().join(format!("tw{EXE}"));
+    let _held = copy_or_start();
     std::fs::copy(launcher(), &tw).unwrap();
     if with_target {
         std::fs::copy(fake(), dir.path().join(format!("textweaver{EXE}"))).unwrap();
@@ -36,8 +38,31 @@ fn install(with_target: bool) -> (tempfile::TempDir, PathBuf) {
     (dir, tw)
 }
 
+/// Held while a program file is being copied and while a program is
+/// being started, so that the two never overlap between tests.
+///
+/// On Linux a program that is still open for writing cannot be run:
+/// the start fails with "Text file busy". The tests run on several
+/// threads. If one test started a program while another was writing
+/// its copy, the new process held that copy open for writing for an
+/// instant, and the other test's start of it could fail.
+fn copy_or_start() -> MutexGuard<'static, ()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn run(tw: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(tw).args(args).output().unwrap()
+    let child = {
+        let _held = copy_or_start();
+        Command::new(tw)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    child.wait_with_output().unwrap()
 }
 
 #[test]
