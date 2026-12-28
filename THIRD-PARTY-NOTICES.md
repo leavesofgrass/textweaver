@@ -1178,7 +1178,7 @@ textweaver is built from these Rust crates. Each licence below lists the crates 
 
 Licences, with the number of crates under each:
 
-- Apache License 2.0: 589
+- Apache License 2.0: 593
 - MIT License: 199
 - BSD 3-Clause "New" or "Revised" License: 31
 - ISC License: 30
@@ -3915,13 +3915,17 @@ Used by:
 - windows-numerics 0.3.1, https://github.com/microsoft/windows-rs
 - windows-result 0.4.1, https://github.com/microsoft/windows-rs
 - windows-strings 0.5.1, https://github.com/microsoft/windows-rs
+- windows-sys 0.45.0, https://github.com/microsoft/windows-rs
 - windows-sys 0.52.0, https://github.com/microsoft/windows-rs
 - windows-sys 0.61.2, https://github.com/microsoft/windows-rs
+- windows-targets 0.42.2, https://github.com/microsoft/windows-rs
 - windows-targets 0.52.6, https://github.com/microsoft/windows-rs
 - windows-threading 0.2.1, https://github.com/microsoft/windows-rs
 - windows 0.62.2, https://github.com/microsoft/windows-rs
+- windows_i686_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_i686_msvc 0.52.6, https://github.com/microsoft/windows-rs
 - windows_x86_64_gnu 0.52.6, https://github.com/microsoft/windows-rs
+- windows_x86_64_msvc 0.42.2, https://github.com/microsoft/windows-rs
 - windows_x86_64_msvc 0.52.6, https://github.com/microsoft/windows-rs
 
 ```text
@@ -22630,8 +22634,8 @@ SOFTWARE.
 
 Used by:
 
-- zbus 5.19.0, https://github.com/z-galaxy/zbus/
-- zbus_macros 5.19.0, https://github.com/z-galaxy/zbus/
+- zbus 5.19.1, https://github.com/z-galaxy/zbus/
+- zbus_macros 5.19.1, https://github.com/z-galaxy/zbus/
 - zbus_names 4.3.4, https://github.com/z-galaxy/zbus/
 - zbus_xml 5.2.1, https://github.com/z-galaxy/zbus/
 - zvariant 5.15.0, https://github.com/z-galaxy/zbus/

@@ -8,6 +8,7 @@ All notable changes to textweaver. Versions follow [Semantic Versioning](https:/
 
 - **muda is 0.22.3.** The native menu library of the graphical app on Windows and macOS, from 0.20.0. Its event handler is now passed as a shared `Arc`; `menus::listen` wraps it so.
 - **ocrs is 0.14.0 and the rten crates are 0.28.** The OCR engine and the ONNX runtime it shares with dictation and the Piper voices, from 0.13.1 and 0.26. No code changed. No ocrs release uses rten 0.27.
+- **zbus is 5.19.1.** The D-Bus library on Linux, from 5.19.0, for the advisory RUSTSEC-2026-0724: a message with an unknown header field could cut a program off from D-Bus.
 
 ### Recorded audio: symphonia 0.6.1
 
