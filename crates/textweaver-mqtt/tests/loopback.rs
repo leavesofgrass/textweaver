@@ -525,6 +525,37 @@ fn slow_reader_gets_a_count_not_a_blocked_connection() {
     h.stop();
 }
 
+/// The count of dropped messages reaches the reader once it has caught
+/// up, with no later message or status event to carry it.
+#[test]
+fn the_skipped_count_arrives_with_nothing_after_it() {
+    let broker = TestBroker::start(Opts::default());
+    let mut cfg = plain(broker.port, &["net/log"]);
+    cfg.queue = 16;
+    let mut h = Harness::start(cfg);
+    h.wait_for(5, |e| matches!(e, MqttEvent::Connected { .. }));
+    std::thread::sleep(Duration::from_millis(200));
+    for i in 0..100 {
+        broker.publish("net/log", format!("m{i}").as_bytes(), false);
+    }
+    // Do not read until every message has arrived: 16 are queued and 84
+    // are dropped.
+    std::thread::sleep(Duration::from_millis(1500));
+    let queued = h.wait_for(5, |e| text(e, "m15"));
+    assert_eq!(
+        count(&queued, |e| matches!(e, MqttEvent::Message { .. })),
+        16
+    );
+    // Nothing more is published. The count comes anyway.
+    let after = h.wait_for(5, |e| matches!(e, MqttEvent::Skipped { .. }));
+    assert_eq!(
+        after.last(),
+        Some(&MqttEvent::Skipped { count: 84 }),
+        "{after:#?}"
+    );
+    h.stop();
+}
+
 #[test]
 fn settings_errors_stop_before_connecting() {
     let cases: [(MqttConfig, &str); 4] = [

@@ -179,6 +179,13 @@ impl Worker {
                     let retrying = failure.kind.retry_helps();
                     self.down(&failure, retrying);
                     if !retrying {
+                        // The thread ends here: give a count still held
+                        // two seconds to find room.
+                        let until = Instant::now() + Duration::from_secs(2);
+                        while self.dropped > 0 && Instant::now() < until && !self.stopped() {
+                            self.tell_skipped_and_wake();
+                            std::thread::sleep(Duration::from_millis(20));
+                        }
                         return;
                     }
                     if was_connected {
@@ -189,6 +196,7 @@ impl Worker {
                         if self.stopped() {
                             return;
                         }
+                        self.tell_skipped_and_wake();
                         std::thread::sleep(TICK.min(until - Instant::now()));
                     }
                 }
@@ -245,18 +253,37 @@ impl Worker {
         self.emit(MqttEvent::disconnected(why, retrying));
     }
 
+    /// Reports the count of dropped messages, if there is one and the
+    /// channel has room. True when it was queued. The session and the
+    /// wait between attempts call this on every pass, so the reader is
+    /// told as soon as it has caught up, not only when the next event
+    /// happens to arrive.
+    fn tell_skipped(&mut self) -> bool {
+        if self.dropped == 0 {
+            return false;
+        }
+        let note = MqttEvent::Skipped {
+            count: self.dropped,
+        };
+        if self.tx.try_send(note).is_ok() {
+            self.dropped = 0;
+            return true;
+        }
+        false
+    }
+
+    /// [`Self::tell_skipped`], waking the reader when the count went out.
+    fn tell_skipped_and_wake(&mut self) {
+        if self.tell_skipped() {
+            (self.wake)();
+        }
+    }
+
     /// Queues an event without blocking on messages: a message that finds
     /// the channel full is counted, and the count is reported once there
     /// is room again. A status event waits for room, checking for a stop.
     fn emit(&mut self, event: MqttEvent) {
-        if self.dropped > 0 {
-            let note = MqttEvent::Skipped {
-                count: self.dropped,
-            };
-            if self.tx.try_send(note).is_ok() {
-                self.dropped = 0;
-            }
-        }
+        self.tell_skipped();
         match self.tx.try_send(event) {
             Ok(()) => {}
             Err(TrySendError::Full(MqttEvent::Message { .. })) => {
@@ -429,6 +456,10 @@ impl Worker {
                 },
                 Err(e) => return End::Failed(Failure::from_io(&e, Stage::Running, &target), true),
             }
+
+            // A count of dropped messages goes out once the reader has
+            // made room, whether or not another event follows.
+            self.tell_skipped_and_wake();
 
             // The quiet hint: once per quiet spell, timed from this
             // session's login or the topic's last message.

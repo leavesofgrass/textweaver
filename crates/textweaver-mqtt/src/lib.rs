@@ -296,6 +296,8 @@ pub enum MqttEvent {
     },
     /// Messages dropped because the reader fell more than
     /// [`MqttConfig::queue`] events behind. The connection stayed up.
+    /// Reported as soon as the reader has made room, whether or not
+    /// another event follows.
     Skipped {
         /// How many.
         count: u64,
