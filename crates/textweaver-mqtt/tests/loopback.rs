@@ -180,9 +180,12 @@ fn unreachable_is_reported_once_and_stops_quickly() {
 
 #[test]
 fn status_is_reported_once_per_change_not_per_attempt() {
-    // A listener that accepts and closes at once: every attempt fails the
-    // same way, after the TCP connection is made, so attempts can be
-    // counted.
+    // A listener that accepts, reads the client's CONNECT and closes:
+    // every attempt fails the same way, after the TCP connection is made,
+    // so attempts can be counted. Reading first matters. A socket closed
+    // with unread bytes is reset, and one closed with none is closed
+    // cleanly, so closing at once gave a different reason from one
+    // attempt to the next, by timing, and each new reason is a change.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let accepts = Arc::new(AtomicU64::new(0));
@@ -193,8 +196,14 @@ fn status_is_reported_once_per_change_not_per_attempt() {
     let server = std::thread::spawn(move || {
         while !d.load(Ordering::SeqCst) {
             match listener.accept() {
-                Ok((s, _)) => {
+                Ok((mut s, _)) => {
                     a.fetch_add(1, Ordering::SeqCst);
+                    // On Windows an accepted socket inherits the
+                    // listener's non-blocking mode.
+                    s.set_nonblocking(false).unwrap();
+                    s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    let mut connect = [0u8; 256];
+                    let _ = std::io::Read::read(&mut s, &mut connect);
                     drop(s);
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),
@@ -496,8 +505,13 @@ fn slow_reader_gets_a_count_not_a_blocked_connection() {
         broker.stats().get(&broker.stats().pingreqs) >= 1,
         "keepalive kept running while the queue was full"
     );
+    // Read what was queued first. The count of dropped messages goes out
+    // with the next event, and only when there is room for it: a "last"
+    // that arrived while the queue was still full was itself dropped, and
+    // the wait for it then timed out. Which came first was timing.
+    let mut seen = h.wait_for(5, |e| text(e, "m15"));
     broker.publish("net/log", b"last", false);
-    let seen = h.wait_for(5, |e| text(e, "last"));
+    seen.extend(h.wait_for(5, |e| text(e, "last")));
     let skipped: u64 = seen
         .iter()
         .filter_map(|e| match e {

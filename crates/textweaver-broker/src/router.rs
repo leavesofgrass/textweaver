@@ -129,6 +129,11 @@ impl Router {
         self.clients.len()
     }
 
+    /// Subscriptions held now, over every client.
+    pub(crate) fn total_subscriptions(&self) -> usize {
+        self.clients.values().map(|c| c.subs.len()).sum()
+    }
+
     /// Records a subscription, replacing one to the same filter.
     pub(crate) fn subscribe(&mut self, id: u64, filter: &str, qos: QoS) {
         if let Some(c) = self.clients.get_mut(&id) {

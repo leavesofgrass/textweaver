@@ -136,6 +136,17 @@ impl App {
             .unwrap_or_default()
     }
 
+    /// Subscriptions the app's broker holds now. For tests: a reader has
+    /// logged in before it has subscribed, and a check-in sent between
+    /// the two reaches nobody.
+    #[cfg(test)]
+    fn live_broker_subscriptions(&self) -> usize {
+        self.live_wire
+            .broker
+            .as_ref()
+            .map_or(0, |b| b.broker.subscriptions())
+    }
+
     /// The app's broker's join code, in groups of four, if it has one.
     pub fn live_broker_join_code(&self) -> Option<String> {
         let b = self.live_wire.broker.as_ref()?;
@@ -1074,10 +1085,14 @@ mod tests {
         let mut r = Side::new();
         join_through_the_form(&mut r, port, &code, "netlog/checkins");
         // The client count and the "Joined" message are two events, so wait
-        // for both: the count can arrive a tick before the message.
+        // for both: the count can arrive a tick before the message. Then
+        // wait for the reader's subscription: it logs in first, and a
+        // check-in is not retained, so one sent before the broker has the
+        // subscription reaches nobody.
         until(&mut [&mut s, &mut r], "the reader", |v| {
             v[0].app.live_broker_words().as_deref() == Some("Broker on, 1 client")
                 && v[0].any("Joined: join.")
+                && v[0].app.live_broker_subscriptions() >= 1
         });
         s.act(ActionId::SendCheckIn);
         assert!(

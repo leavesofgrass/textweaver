@@ -773,6 +773,13 @@ impl Broker {
         self.shared.router().count()
     }
 
+    /// Subscriptions held now, over every client. A client logs in
+    /// before it subscribes, so a message that is not retained reaches
+    /// only the clients counted here.
+    pub fn subscriptions(&self) -> usize {
+        self.shared.router().total_subscriptions()
+    }
+
     /// Publishes from inside the program, as the app's sharing and
     /// check-in commands will: no login, no network. QoS 1 to readers who
     /// asked for it.
